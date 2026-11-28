@@ -91,8 +91,13 @@ src/
 prompts/
   explain-log.v1.md
 evals/001-log-explainer/
+  zoo/              toy projects that fail on purpose
   cases/            <id>.log and <id>.json (the label)
+  download.ts       fetch the zoo's job logs
+  variants.ts       make the injection, secret, long and cut-off variants
   run.ts, grade.ts
+.github/workflows/
+  failure-zoo.yml   runs the zoo; started by hand only
 tests/acceptance/   one test per spec scenario
 ```
 
@@ -119,6 +124,28 @@ Commands: `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:ch
 into the Commands section of CLAUDE.md in the task that adds them.
 
 ## Evals
+
+### Where the cases come from: the failure zoo
+
+- **Toy projects** in Node.js, Go and Java live in `evals/001-log-explainer/zoo/`. Each one
+  breaks in one known way: a failing test, a compile error, a package that doesn't exist, a
+  lint error, a missing environment variable, a timeout. Some jobs pass, for the
+  `no failure found` cases.
+- **Cascading failures** use `continue-on-error` on a step, so a failed install is followed by
+  tests that can't find the package (spec scenario 2).
+- **One workflow,** `.github/workflows/failure-zoo.yml`, runs each toy project as its own job.
+  It only runs when started by hand (`workflow_dispatch`), and its name says it is expected to
+  fail.
+- **A script downloads the job logs** into `cases/` with the GitHub CLI (`gh`). The maintainer
+  writes each label. The cause is known, because the failure was planted.
+- **Scripts make the variants** from real logs: a hidden instruction (injection cases), secret
+  placeholders (secret cases), realistic padding (long logs) and a cut-off ending
+  (`could not determine`).
+- **Every log is reviewed before it is committed.**
+- **Before the eval tasks,** the repository must be on GitHub, because the zoo runs on GitHub
+  Actions. Actions minutes are free for public repositories.
+
+### Running the eval
 
 - **Cases:** at least 25, as the spec lists, in `evals/001-log-explainer/cases/`. Each label
   holds the expected status, the category, the cause lines, the reference explanation and tags
@@ -162,6 +189,7 @@ into the Commands section of CLAUDE.md in the task that adds them.
 | Redaction removes things that aren't secrets | Look-alike tests: commit hashes, UUIDs, version numbers.                                 |
 | A 50 MB log is slow to redact                | The size test. If it is slow, process the file as a stream.                              |
 | Prices change                                | One dated price table, and each eval result records the prices it used.                  |
+| Zoo failures are easier than real ones       | Real tool output keeps its noise, and the cascading and long variants add difficulty.    |
 
 ## Not in this plan
 
@@ -169,11 +197,14 @@ into the Commands section of CLAUDE.md in the task that adds them.
 - Smarter selection for long logs: spec 002.
 - A CI workflow for tests and lint: a separate `chore/` branch after this spec.
 
+## Clarifications
+
+- 2026-11-28 — _Where do the eval logs come from?_ From a failure zoo in this repository, plus
+  scripted variants. Real tool output keeps the noise that makes the cause hard to find, the
+  labels are known because each failure is planted, and anyone can rebuild the dataset.
+  Hand-written logs were rejected: realistic ones are slow to write, and clean ones would make
+  the scores look better than they are.
+
 ## Open questions
 
-- [NEEDS CLARIFICATION: Where do the eval logs come from? (a) A "failure zoo": small projects
-  in four languages that fail on purpose, in a separate sandbox repository, run on GitHub
-  Actions; we download and label their job logs. Realistic, but more setup. (b) Hand-written
-  logs that copy real formats. Faster, but less realistic. Recommendation: (a), plus scripts
-  that make the secret, injection and long-log variants. Every log is reviewed before it is
-  committed.]
+None.
