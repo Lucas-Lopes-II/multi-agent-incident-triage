@@ -1,7 +1,10 @@
 import { splitLines, type LineRange } from '../context/select.ts';
 import { REPORT_FORMAT_VERSION, Report, type ModelAnswer } from './schema.ts';
 
-/** The model's answer breaks a rule the schema can't express, so it can't become a report. */
+/**
+ * The model's answer can't become a report: it breaks the schema, or a rule the schema can't
+ * express.
+ */
 export class InvalidAnswerError extends Error {
   constructor(message: string) {
     super(message);

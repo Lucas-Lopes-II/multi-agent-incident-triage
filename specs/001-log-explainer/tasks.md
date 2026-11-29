@@ -87,7 +87,7 @@ created: 2026-11-28
   - `src/model/`: the `ModelClient` interface, the request builder (the log inside `<log>`
     tags) and a fake client for tests.
   - Refs: GR-005, FR-006, FR-008.
-- [ ] **T10 · The pipeline** — `feat(001): explain a log end to end with one retry`
+- [x] **T10 · The pipeline** — `feat(001): explain a log end to end with one retry`
   - `src/explain.ts`: read, redact, select, call, validate and assemble. One retry for an
     invalid answer, a timeout, a refusal or an API error, and never a partial report.
   - Acceptance tests with the fake model: scenarios 1–5 and 8.

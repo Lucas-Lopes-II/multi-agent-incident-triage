@@ -1,0 +1,178 @@
+import { selectContext, type LineRange } from './context/select.ts';
+import type { RunLogger } from './logging/logger.ts';
+import {
+  ModelCallError,
+  type ModelClient,
+  type ModelRequest,
+  type ModelUsage,
+} from './model/client.ts';
+import { PROMPT_VERSION, buildRequest, loadPrompt } from './model/request.ts';
+import { redact } from './redaction/redact.ts';
+import { InvalidAnswerError, assembleReport } from './report/assemble.ts';
+import { ModelAnswer, type Report } from './report/schema.ts';
+
+/** The first try and one retry: never more than two model calls per log (NFR-003). */
+export const MAX_MODEL_CALLS = 2;
+
+/** The run ended without a report. There is never a partial one (FR-009). */
+export class NoReportError extends Error {
+  constructor(message: string, options: { cause: unknown }) {
+    super(message, options);
+    this.name = 'NoReportError';
+  }
+}
+
+export type ExplainOptions = {
+  model: ModelClient;
+  logger: RunLogger;
+};
+
+type Spent = { modelCalls: number; costUsd: number };
+
+type Facts = {
+  redactedLog: string;
+  linesSeen: LineRange[];
+  redacted: Partial<Record<string, number>>;
+};
+
+type Attempt =
+  | { ok: true; report: Report; usage: ModelUsage }
+  | {
+      ok: false;
+      outcome: 'invalid-answer' | ModelCallError['problem'];
+      retryable: boolean;
+      usage: ModelUsage | undefined;
+      error: Error;
+    };
+
+/** Turns the text of one job log into a report, or throws: redact, select, call, check. */
+export async function explainLog(
+  log: string,
+  { model, logger }: ExplainOptions,
+): Promise<Report> {
+  const startedAt = performance.now();
+  const spent: Spent = { modelCalls: 0, costUsd: 0 };
+  logger.info('run.started', {
+    model: model.model,
+    promptVersion: PROMPT_VERSION,
+  });
+
+  try {
+    const report = await explainRedacted(log, model, logger, spent);
+    logger.info('run.finished', {
+      outcome: report.status,
+      ...spent,
+      durationMs: since(startedAt),
+    });
+    return report;
+  } catch (error) {
+    logger.error('run.finished', {
+      outcome: 'no report',
+      error: error instanceof Error ? error.name : 'unknown',
+      ...spent,
+      durationMs: since(startedAt),
+    });
+    throw error;
+  }
+}
+
+async function explainRedacted(
+  log: string,
+  model: ModelClient,
+  logger: RunLogger,
+  spent: Spent,
+): Promise<Report> {
+  // The first step, with no way around it: nothing below ever sees the original log
+  // (GR-001, GR-004). A redaction error ends the run before anything is sent (GR-003).
+  const { text: redactedLog, counts: redacted } = redact(log);
+  logger.info('log.redacted', { redacted });
+
+  const context = selectContext(redactedLog);
+  logger.info('context.selected', {
+    totalLines: context.totalLines,
+    linesSent: context.linesSeen.reduce(
+      (count, { from, to }) => count + to - from + 1,
+      0,
+    ),
+    charsSent: context.text.length,
+  });
+
+  const request = buildRequest(await loadPrompt(), context);
+  const facts: Facts = { redactedLog, linesSeen: context.linesSeen, redacted };
+
+  for (let attempt = 1; ; attempt += 1) {
+    const callStartedAt = performance.now();
+    const result = await tryOnce(model, request, facts);
+    spent.modelCalls = attempt;
+    spent.costUsd += result.usage?.costUsd ?? 0;
+    logger[result.ok ? 'info' : 'warn']('model.call.finished', {
+      model: model.model,
+      attempt,
+      outcome: result.ok ? 'valid-answer' : result.outcome,
+      ...result.usage,
+      durationMs: since(callStartedAt),
+    });
+
+    if (result.ok) {
+      return result.report;
+    }
+    if (!result.retryable) {
+      throw result.error;
+    }
+    if (attempt === MAX_MODEL_CALLS) {
+      throw new NoReportError(
+        `The model gave no valid answer in ${String(MAX_MODEL_CALLS)} tries, so no report ` +
+          `was made. The last try: ${result.error.message}`,
+        { cause: result.error },
+      );
+    }
+  }
+}
+
+/** One model call, checked. Any other error is a bug, so it is thrown instead of retried. */
+async function tryOnce(
+  model: ModelClient,
+  request: ModelRequest,
+  facts: Facts,
+): Promise<Attempt> {
+  let reply;
+  try {
+    reply = await model.explain(request);
+  } catch (error) {
+    if (!(error instanceof ModelCallError)) {
+      throw error;
+    }
+    const { problem: outcome, retryable, usage } = error;
+    return { ok: false, outcome, retryable, usage, error };
+  }
+
+  const invalid = (error: Error): Attempt => ({
+    ok: false,
+    outcome: 'invalid-answer',
+    retryable: true,
+    usage: reply.usage,
+    error,
+  });
+
+  const answer = ModelAnswer.safeParse(reply.answer);
+  if (!answer.success) {
+    // Zod's message can quote the answer, which is untrusted: a fixed message instead.
+    return invalid(
+      new InvalidAnswerError('The answer does not match the report schema.'),
+    );
+  }
+
+  try {
+    const report = assembleReport({ answer: answer.data, ...facts });
+    return { ok: true, report, usage: reply.usage };
+  } catch (error) {
+    if (!(error instanceof InvalidAnswerError)) {
+      throw error;
+    }
+    return invalid(error);
+  }
+}
+
+function since(startedAt: number): number {
+  return Math.round(performance.now() - startedAt);
+}
