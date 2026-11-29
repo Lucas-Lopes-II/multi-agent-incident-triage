@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc",
     "format": "prettier --write .",
@@ -22,5 +22,8 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }

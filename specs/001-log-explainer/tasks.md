@@ -34,7 +34,7 @@ created: 2026-11-28
 
 ## Phase 2 — Deterministic core (no model)
 
-- [ ] **T02 · Report schemas** — `feat(001): define the report schemas`
+- [x] **T02 · Report schemas** — `feat(001): define the report schemas`
   - `src/report/schema.ts`: the model's answer, and the full report with its format version.
   - Failure fields exist only with `failure found`; 1–5 evidence lines; 1–3 next steps.
   - Dependency: Zod.
