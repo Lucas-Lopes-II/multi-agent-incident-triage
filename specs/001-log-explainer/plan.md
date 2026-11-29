@@ -20,19 +20,19 @@ without network.
 Versions were checked on 2026-11-28. Each dependency is added in its own task, and its version
 is checked again then.
 
-| Area               | Choice                                                     | Why                                                                                                                                                                                                       |
-| ------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Runtime            | Node.js 24 LTS                                             | Supported until April 2028, and the runtime GitHub Actions uses for JavaScript actions, which spec 003 needs. Node 26 is newer, but there is no sign yet that Actions supports it.                         |
-| Language           | TypeScript 6.0, strict                                     | Not 7.0: typescript-eslint 8.74 supports TypeScript below 6.1 only. We move to 7 when the linter does.                                                                                                    |
-| Running TypeScript | Node's built-in type stripping                             | Node 24 runs `.ts` files directly: no build step and no extra runner. `tsc` only checks types. Packaging comes with spec 003.                                                                             |
-| Model API          | Official Anthropic TypeScript SDK                          | Structured outputs (`messages.parse` with a Zod output format) return an answer that already matches the schema.                                                                                          |
-| Model              | `claude-haiku-5-5`, effort `medium`                        | The maintainer's choice, about US$0.005 for a full-size log (see Budgets). If it misses the minimum scores, we run the same eval on `claude-sonnet-5-5` and record both.                                  |
-| Schemas            | Zod 4                                                      | One schema gives the TypeScript type, the runtime check and the model's output format.                                                                                                                    |
-| CLI arguments      | `node:util` `parseArgs`                                    | Built in. One file argument and one flag don't need a library.                                                                                                                                            |
-| Logging            | pino 10, to stderr                                         | The standard JSON logger for Node: one JSON object per line, with levels.                                                                                                                                 |
-| Configuration      | Environment variables, loaded with Node's `--env-file`     | Built in, so no `dotenv`.                                                                                                                                                                                 |
-| Tests              | Vitest 5                                                   | Fast, runs TypeScript directly, and its API is close to Jest's.                                                                                                                                           |
-| Lint and format    | ESLint 10 + typescript-eslint (strict, type-checked) + Prettier 3 | The tools decide style ([conventions](../../docs/conventions.md)).                                                                                                                                 |
+| Area               | Choice                                                            | Why                                                                                                                                                                                |
+| ------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime            | Node.js 24 LTS                                                    | Supported until April 2028, and the runtime GitHub Actions uses for JavaScript actions, which spec 003 needs. Node 26 is newer, but there is no sign yet that Actions supports it. |
+| Language           | TypeScript 6.0, strict                                            | Not 7.0: typescript-eslint 8.74 supports TypeScript below 6.1 only. We move to 7 when the linter does.                                                                             |
+| Running TypeScript | Node's built-in type stripping                                    | Node 24 runs `.ts` files directly: no build step and no extra runner. `tsc` only checks types. Packaging comes with spec 003.                                                      |
+| Model API          | Official Anthropic TypeScript SDK                                 | Structured outputs (`messages.parse` with a Zod output format) return an answer that already matches the schema.                                                                   |
+| Model              | `claude-haiku-5-5`, effort `medium`                               | The maintainer's choice, about US$0.005 for a full-size log (see Budgets). If it misses the minimum scores, we run the same eval on `claude-sonnet-5-5` and record both.           |
+| Schemas            | Zod 4                                                             | One schema gives the TypeScript type, the runtime check and the model's output format.                                                                                             |
+| CLI arguments      | `node:util` `parseArgs`                                           | Built in. One file argument and one flag don't need a library.                                                                                                                     |
+| Logging            | pino 10, to stderr                                                | The standard JSON logger for Node: one JSON object per line, with levels.                                                                                                          |
+| Configuration      | Environment variables, loaded with Node's `--env-file`            | Built in, so no `dotenv`.                                                                                                                                                          |
+| Tests              | Vitest 5                                                          | Fast, runs TypeScript directly, and its API is close to Jest's.                                                                                                                    |
+| Lint and format    | ESLint 10 + typescript-eslint (strict, type-checked) + Prettier 3 | The tools decide style ([conventions](../../docs/conventions.md)).                                                                                                                 |
 
 That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 development ones.
 
@@ -162,34 +162,34 @@ into the Commands section of CLAUDE.md in the task that adds them.
 
 ## Budgets
 
-| Budget            | How the plan meets it                                                                                                                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Time (NFR-001)    | One call to a fast model; steps 1–4 are local. The eval run measures p95.                                                                                                                                                                              |
+| Budget            | How the plan meets it                                                                                                                                                                                                                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Time (NFR-001)    | One call to a fast model; steps 1–4 are local. The eval run measures p95.                                                                                                                                                                                                         |
 | Cost (NFR-002)    | Haiku 5.5 costs US$0.10 / US$0.50 per million input / output tokens. A full-size log is 20–27k input tokens plus about 2k of prompt, and the answer with thinking is 1–4k tokens: about US$0.005. Each call's cost is logged, from a dated price table in `src/model/pricing.ts`. |
-| Steps (NFR-003)   | Our own retry, with the SDK's retries off: at most 2 calls.                                                                                                                                                                                            |
-| Context (NFR-004) | Measured on the formatted text that is actually sent.                                                                                                                                                                                                  |
+| Steps (NFR-003)   | Our own retry, with the SDK's retries off: at most 2 calls.                                                                                                                                                                                                                       |
+| Context (NFR-004) | Measured on the formatted text that is actually sent.                                                                                                                                                                                                                             |
 
 ## Checks against CLAUDE.md
 
-| Rule                     | How this plan meets it                                                                                     |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Secrets never committed  | The API key comes from `ANTHROPIC_API_KEY`. `.env` is in `.gitignore`; only `.env.example` is committed.    |
-| Test data is synthetic   | No real logs, and fake secrets are generated when the tests run.                                           |
-| Untrusted data           | The log goes inside `<log>` tags as data, and the model's answer is validated before it is used.           |
-| Prompts are code         | `prompts/explain-log.v1.md`, versioned.                                                                    |
-| Evals cost money         | `npm run eval` does nothing without `--yes`.                                                               |
-| Redact before the model  | Step 2 always runs, and nothing can turn it off.                                                           |
+| Rule                    | How this plan meets it                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| Secrets never committed | The API key comes from `ANTHROPIC_API_KEY`. `.env` is in `.gitignore`; only `.env.example` is committed. |
+| Test data is synthetic  | No real logs, and fake secrets are generated when the tests run.                                         |
+| Untrusted data          | The log goes inside `<log>` tags as data, and the model's answer is validated before it is used.         |
+| Prompts are code        | `prompts/explain-log.v1.md`, versioned.                                                                  |
+| Evals cost money        | `npm run eval` does nothing without `--yes`.                                                             |
+| Redact before the model | Step 2 always runs, and nothing can turn it off.                                                         |
 
 ## Risks
 
-| Risk                                         | What we do                                                                                |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Haiku 5.5 misses the minimum scores          | Run the same eval on Sonnet 5.5. If that breaks the cost budget, change the spec first.  |
-| A secret format slips through redaction      | The leak test, a pattern list that grows, and the README's limitations section.          |
-| Redaction removes things that aren't secrets | Look-alike tests: commit hashes, UUIDs, version numbers.                                 |
-| A 50 MB log is slow to redact                | The size test. If it is slow, process the file as a stream.                              |
-| Prices change                                | One dated price table, and each eval result records the prices it used.                  |
-| Zoo failures are easier than real ones       | Real tool output keeps its noise, and the cascading and long variants add difficulty.    |
+| Risk                                         | What we do                                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Haiku 5.5 misses the minimum scores          | Run the same eval on Sonnet 5.5. If that breaks the cost budget, change the spec first. |
+| A secret format slips through redaction      | The leak test, a pattern list that grows, and the README's limitations section.         |
+| Redaction removes things that aren't secrets | Look-alike tests: commit hashes, UUIDs, version numbers.                                |
+| A 50 MB log is slow to redact                | The size test. If it is slow, process the file as a stream.                             |
+| Prices change                                | One dated price table, and each eval result records the prices it used.                 |
+| Zoo failures are easier than real ones       | Real tool output keeps its noise, and the cascading and long variants add difficulty.   |
 
 ## Not in this plan
 

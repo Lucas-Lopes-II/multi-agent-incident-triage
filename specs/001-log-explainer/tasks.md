@@ -1,7 +1,7 @@
 ---
 id: '001'
 title: Log explainer — tasks
-status: draft
+status: approved
 spec: spec.md
 plan: plan.md
 created: 2026-11-28
@@ -23,7 +23,7 @@ created: 2026-11-28
 
 ## Phase 1 — Setup
 
-- [ ] **T01 · Set up the project** — `chore(001): set up TypeScript, tests, lint and format`
+- [x] **T01 · Set up the project** — `chore(001): set up TypeScript, tests, lint and format`
   - `package.json` (ES modules, Node 24 or later, scripts), `tsconfig.json` (strict, no emit,
     erasable syntax only), `eslint.config.js`, `.prettierrc`, `.nvmrc`, `.gitignore`.
   - Development dependencies: TypeScript 6.0, `@types/node` 24, Vitest, ESLint, `@eslint/js`,

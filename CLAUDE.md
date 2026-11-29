@@ -88,4 +88,10 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Commands
 
-To be added when the first plan defines the stack.
+Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
+
+- `npm install`: install the dependencies.
+- `npm test`: run the tests. They need no network and no API key.
+- `npm run lint`: ESLint, with type-aware rules.
+- `npm run typecheck`: the TypeScript type check.
+- `npm run format`: format every file with Prettier. `npm run format:check` only checks.

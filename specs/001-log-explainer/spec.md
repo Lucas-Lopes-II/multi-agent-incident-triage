@@ -99,6 +99,7 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   - **cause**: a short explanation of why the job failed;
   - **evidence**: one to five log lines, each with its line number and text;
   - **next steps**: one to three suggestions, most promising first, each with a short reason.
+
 - FR-004 — Line numbers SHALL refer to the original file, starting at 1. Redaction SHALL NOT
   change the line numbering.
 - FR-005 — Every evidence line SHALL exist in the log at its stated line number, with the same
