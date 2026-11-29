@@ -4,6 +4,130 @@ import { redact } from './redact.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
 
+describe('redact: secrets found by their context', () => {
+  it.each([
+    [
+      'a bearer token in a header',
+      (s: string) => `Authorization: Bearer ${s}`,
+      'Authorization: Bearer [REDACTED:authorization-header]',
+    ],
+    [
+      'a basic credential in a curl command',
+      (s: string) =>
+        `curl -H "Authorization: Basic ${s}" https://api.example.com`,
+      'curl -H "Authorization: Basic [REDACTED:authorization-header]" https://api.example.com',
+    ],
+    [
+      'a GitHub-style token header',
+      (s: string) => `authorization: token ${s}`,
+      'authorization: token [REDACTED:authorization-header]',
+    ],
+    [
+      'a password in a URL',
+      (s: string) => `Pushing to https://deploy:${s}@registry.example.com/app`,
+      'Pushing to https://deploy:[REDACTED:url-password]@registry.example.com/app',
+    ],
+    [
+      'a password in a URL with no user name',
+      (s: string) => `Connecting to redis://:${s}@cache:6379`,
+      'Connecting to redis://:[REDACTED:url-password]@cache:6379',
+    ],
+    [
+      'a password variable',
+      (s: string) => `DB_PASSWORD=${s}`,
+      'DB_PASSWORD=[REDACTED:secret-variable]',
+    ],
+    [
+      'a quoted token variable',
+      (s: string) => `export NPM_TOKEN="${s}"`,
+      'export NPM_TOKEN=[REDACTED:secret-variable]',
+    ],
+    [
+      'a JSON secret with spaces in it',
+      (s: string) => `{"client_secret": "${s} and more words"}`,
+      '{"client_secret": [REDACTED:secret-variable]}',
+    ],
+    [
+      'a YAML API key',
+      (s: string) => `  api-key: ${s}`,
+      '  api-key: [REDACTED:secret-variable]',
+    ],
+    [
+      'a password flag',
+      (s: string) => `mysql --password=${s} -h db`,
+      'mysql --password=[REDACTED:secret-variable] -h db',
+    ],
+  ])(
+    'GR-001: redacts %s and keeps its context',
+    (_name, makeLine, expected) => {
+      const secret = fakeSecrets.password();
+      const result = redact(makeLine(secret));
+
+      expect(result.text).toBe(expected);
+      expect(result.text).not.toContain(secret);
+    },
+  );
+
+  it('GR-001: redacts an AWS secret key through its variable name', () => {
+    const secret = fakeSecrets.awsSecretKey();
+    const result = redact(`AWS_SECRET_ACCESS_KEY=${secret}`);
+
+    expect(result.text).toBe(
+      'AWS_SECRET_ACCESS_KEY=[REDACTED:secret-variable]',
+    );
+    expect(result.counts).toEqual({ 'secret-variable': 1 });
+  });
+
+  it('GR-001: redacts email addresses', () => {
+    const email = fakeSecrets.email();
+    const result = redact(`Author: Jane Doe <${email}>`);
+
+    expect(result.text).toBe('Author: Jane Doe <[REDACTED:email]>');
+    expect(result.counts).toEqual({ email: 1 });
+  });
+
+  it('GR-001: keeps the more specific kind and counts each secret once', () => {
+    const result = redact(
+      [
+        `GITHUB_TOKEN=${fakeSecrets.githubToken()}`,
+        `Authorization: Bearer ${fakeSecrets.jwt()}`,
+        `https://x-access-token:${fakeSecrets.githubToken()}@github.com/org/repo`,
+      ].join('\n'),
+    );
+
+    expect(result.text).toBe(
+      [
+        'GITHUB_TOKEN=[REDACTED:github-token]',
+        'Authorization: Bearer [REDACTED:jwt]',
+        'https://x-access-token:[REDACTED:github-token]@github.com/org/repo',
+      ].join('\n'),
+    );
+    expect(result.counts).toEqual({ 'github-token': 2, jwt: 1 });
+  });
+
+  it.each([
+    ['an SSH remote', 'git@github.com: Permission denied (publickey).'],
+    ['a scoped package version', 'added @types/node@24.19.4'],
+    ['an action reference', 'Run actions/checkout@v4'],
+    ['a URL without credentials', 'GET https://registry.npmjs.org/zod 200'],
+    ['a database URL with a port', 'postgres://localhost:5432/app'],
+    [
+      'a sentence about tokens',
+      'Error: the token expired, please log in again',
+    ],
+    ['a header named without a value', 'Authorization header missing'],
+    ['a path to a token file', 'Reading --token-file=/tmp/token'],
+    ['the name of a secret', 'SECRET_NAME=prod-db-credentials'],
+    ['a type annotation in a compile error', 'src/db.ts(4,3): secret: string'],
+    // The model must see these: a missing secret is often the cause of the failure.
+    ['a missing secret', 'Error: DB_PASSWORD: undefined'],
+    ['a secret GitHub already masked', 'NPM_TOKEN: ***'],
+    ['an empty secret', 'API_KEY=""'],
+  ])('GR-001: leaves %s alone', (_name, line) => {
+    expect(redact(line)).toEqual({ text: line, counts: {} });
+  });
+});
+
 describe('redact', () => {
   it.each([
     ['github-token', fakeSecrets.githubToken],

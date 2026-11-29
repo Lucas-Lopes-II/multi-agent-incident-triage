@@ -53,7 +53,7 @@ created: 2026-11-28
   - Tests: each kind is caught, look-alikes survive (commit hashes, UUIDs, base64 output), and
     the line count never changes.
   - Refs: GR-001, FR-004.
-- [ ] **T05 · Redact the remaining kinds and fail closed** —
+- [x] **T05 · Redact the remaining kinds and fail closed** —
       `feat(001): redact headers, URL passwords, secret variables and emails`
   - Authorization headers, passwords in URLs, values of secret-named variables, and email
     addresses. Counts by kind.

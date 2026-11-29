@@ -41,6 +41,9 @@ export const fakeSecrets = {
       ),
       randomString(BASE64URL, 43),
     ].join('.'),
+  password: () => randomString(ALPHANUMERIC, 20),
+  awsSecretKey: () => randomString(BASE64, 40),
+  email: () => `${randomString(ALPHANUMERIC, 8).toLowerCase()}@example.com`,
   /** The lines of a PEM private key, without line breaks. */
   privateKeyLines: (bodyLines = 4) => [
     pemLine('BEGIN'),

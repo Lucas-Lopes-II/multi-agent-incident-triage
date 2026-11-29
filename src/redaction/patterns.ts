@@ -1,12 +1,39 @@
 export type SecretKind =
-  'private-key' | 'github-token' | 'aws-access-key' | 'google-api-key' | 'jwt';
+  | 'private-key'
+  | 'github-token'
+  | 'aws-access-key'
+  | 'google-api-key'
+  | 'jwt'
+  | 'authorization-header'
+  | 'url-password'
+  | 'secret-variable'
+  | 'email';
 
 export type SecretPattern = {
   kind: SecretKind;
+  /**
+   * What to find. When the secret is only recognizable by its context (a header name, a
+   * variable name), a named group `secret` marks the part to replace, and the rest stays.
+   */
   regex: RegExp;
 };
 
-// Private keys come first: they span lines, and their body must not be matched piece by piece.
+// Already-redacted text, so a later pattern doesn't redact a marker again and count it twice.
+const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
+
+const SECRET_NAME = String.raw`(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)`;
+
+// Names that end like these hold a path, a name or a setting, not a secret: TOKEN_FILE,
+// SECRET_NAME, --api-key-path.
+const NOT_A_SETTING = String.raw`(?<![_.-](?:file|path|dir|url|uri|name|id|type|length|ttl|header|count))`;
+
+// Values that say a secret is missing, masked or only typed, not the secret itself. The model
+// must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
+const NOT_A_VALUE = String.raw`(?!(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|""|'')(?![^\s"',;]))`;
+
+// The order matters. Private keys come first, because they span lines and their body must not
+// be matched piece by piece. Secrets with a known format come next, so they keep their specific
+// kind. Secrets found by their context come last, and skip anything already redacted.
 export const SECRET_PATTERNS: readonly SecretPattern[] = [
   {
     kind: 'private-key',
@@ -32,5 +59,38 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'jwt',
     // Header and payload are base64url JSON, so both start with "eyJ" ('{"').
     regex: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+  },
+  {
+    kind: 'authorization-header',
+    // Keeps the scheme ("Bearer", "Basic", "token") and replaces only the credential after it.
+    regex: new RegExp(
+      String.raw`\b(?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:(?:bearer|basic|token|digest)\s+)?` +
+        String.raw`(?<secret>${NOT_A_MARKER}(?!(?:bearer|basic|token|digest)\b)[^\s"',;]+)`,
+      'gi',
+    ),
+  },
+  {
+    kind: 'url-password',
+    // scheme://user:password@host, where the user may be empty (redis://:password@host).
+    regex: new RegExp(
+      String.raw`\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]*:(?<secret>${NOT_A_MARKER}[^\s@\/]+)@`,
+      'gi',
+    ),
+  },
+  {
+    kind: 'secret-variable',
+    // NAME=value, NAME: value, "name": "value" and --name=value. A quoted value is replaced up
+    // to its closing quote, so a secret with spaces in it doesn't leak its second half.
+    regex: new RegExp(
+      String.raw`(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*${SECRET_NAME}[A-Za-z0-9_.-]*${NOT_A_SETTING}["']?\s*[:=]\s*` +
+        String.raw`(?<secret>${NOT_A_MARKER}${NOT_A_VALUE}(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',;]+))`,
+      'gi',
+    ),
+  },
+  {
+    kind: 'email',
+    // "git@" is the user of every SSH remote (git@github.com), not a person.
+    regex:
+      /(?<![A-Za-z0-9._%+-])(?!git@)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g,
   },
 ];
