@@ -1,6 +1,12 @@
 /** The most log text the model sees in one call, counted on the formatted text (NFR-004). */
 export const CONTEXT_BUDGET_CHARS = 80_000;
 
+/**
+ * Longer lines are cut, so one minified bundle or base64 blob can't push every other line out
+ * of the budget. Error messages put what matters first, so the start of the line is kept.
+ */
+export const MAX_LINE_CHARS = 2_000;
+
 export type LineRange = { from: number; to: number };
 
 export type SelectedContext = {
@@ -58,5 +64,14 @@ export function selectContext(log: string): SelectedContext {
 }
 
 function formatLine(number: number, line: string): string {
-  return `${String(number)}\t${line.replace(ACTIONS_TIMESTAMP, '').replace(ANSI_CODES, '')}`;
+  const clean = line.replace(ACTIONS_TIMESTAMP, '').replace(ANSI_CODES, '');
+  return `${String(number)}\t${capLine(clean)}`;
+}
+
+function capLine(line: string): string {
+  if (line.length <= MAX_LINE_CHARS) {
+    return line;
+  }
+  const leftOut = line.length - MAX_LINE_CHARS;
+  return `${line.slice(0, MAX_LINE_CHARS)}… [line cut: ${String(leftOut)} more characters]`;
 }

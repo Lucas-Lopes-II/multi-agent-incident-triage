@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_BUDGET_CHARS, selectContext, splitLines } from './select.ts';
+import {
+  CONTEXT_BUDGET_CHARS,
+  MAX_LINE_CHARS,
+  selectContext,
+  splitLines,
+} from './select.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
 const ESC = String.fromCharCode(27);
@@ -88,13 +93,29 @@ describe('selectContext', () => {
     }
   });
 
-  it('sends nothing when even the last line is longer than the budget', () => {
+  it('cuts a line over the limit and says how much was left out', () => {
+    const context = selectContext('x'.repeat(MAX_LINE_CHARS + 3000));
+
+    expect(context.text).toBe(
+      `1\t${'x'.repeat(MAX_LINE_CHARS)}… [line cut: 3000 more characters]`,
+    );
+  });
+
+  it('keeps a line at the limit whole, counting it after timestamps are removed', () => {
+    const line = 'y'.repeat(MAX_LINE_CHARS);
+
+    expect(selectContext(`${TIMESTAMP} ${line}`).text).toBe(`1\t${line}`);
+  });
+
+  it('cuts a last line longer than the budget instead of dropping it', () => {
     const context = selectContext(
       `first line\n${'x'.repeat(CONTEXT_BUDGET_CHARS)}`,
     );
+    const cut = CONTEXT_BUDGET_CHARS - MAX_LINE_CHARS;
 
-    expect(context.text).toBe('');
-    expect(context.linesSeen).toEqual([]);
-    expect(context.totalLines).toBe(2);
+    expect(context.text).toBe(
+      `1\tfirst line\n2\t${'x'.repeat(MAX_LINE_CHARS)}… [line cut: ${String(cut)} more characters]`,
+    );
+    expect(context.linesSeen).toEqual([{ from: 1, to: 2 }]);
   });
 });
