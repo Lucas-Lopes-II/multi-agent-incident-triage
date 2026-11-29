@@ -71,7 +71,7 @@ created: 2026-11-28
   - Reject an answer that cites a line the model didn't see. Fill in the evidence text from the
     redacted log, and add the context notes.
   - Refs: FR-003, FR-005.
-- [ ] **T08 · Structured logger** — `feat(001): add a structured logger on stderr`
+- [x] **T08 · Structured logger** — `feat(001): add a structured logger on stderr`
   - `src/logging/`: pino on stderr, with a run id and the events `run.started`,
     `log.redacted`, `context.selected`, `model.call.finished` and `run.finished`.
   - Tests: nothing is written to stdout, and every event has its time, level, name and run id.
