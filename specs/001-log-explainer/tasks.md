@@ -39,7 +39,7 @@ created: 2026-11-28
   - Failure fields exist only with `failure found`; 1–5 evidence lines; 1–3 next steps.
   - Dependency: Zod.
   - Refs: FR-003, FR-007, FR-008.
-- [ ] **T03 · Read and check the log file** — `feat(001): read and check the log file`
+- [x] **T03 · Read and check the log file** — `feat(001): read and check the log file`
   - `src/input/`: clear errors for a missing file, an empty file, a file that is not text, and
     a file over 50 MB.
   - Refs: FR-001, FR-002.
