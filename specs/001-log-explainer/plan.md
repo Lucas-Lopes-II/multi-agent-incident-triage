@@ -43,7 +43,8 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
    before anything is sent (GR-003). No flag can skip this step (GR-004).
 3. **Select and format.** From the end of the log backwards, keep lines while they fit in
    80,000 characters. Each line keeps its original number; timestamps and color codes are
-   removed (FR-011, NFR-004).
+   removed, and a line over 2,000 characters is cut, with a note that says how much was left
+   out (FR-011, NFR-004).
 4. **Preview** (`--preview`) prints exactly what step 5 would send, then stops (FR-012).
 5. **Call the model** with the prompt file and the log inside `<log>` tags. Timeout of 60
    seconds and at most one retry (FR-009, NFR-003).
@@ -63,6 +64,10 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
 - **The model sees less noise.** GitHub Actions starts every line with a timestamp of about 29
   characters. Removing timestamps and ANSI color codes fits more log in the budget, and the
   original line numbers keep the evidence traceable.
+- **Long lines are cut, not dropped.** CI logs can hold a single line of a minified bundle or
+  a base64 blob that is longer than the whole budget. Each line keeps its first 2,000
+  characters and a note such as `… [line cut: 58000 more characters]`, so one line can't push
+  out the rest. Evidence still quotes the full line from the redacted log.
 - **We own the retry.** The SDK's automatic retries are off (`maxRetries: 0`), because they
   would add hidden calls beyond NFR-003. Our single retry covers an invalid answer, a timeout,
   a refusal and a temporary API error.
@@ -204,6 +209,9 @@ into the Commands section of CLAUDE.md in the task that adds them.
   labels are known because each failure is planted, and anyone can rebuild the dataset.
   Hand-written logs were rejected: realistic ones are slow to write, and clean ones would make
   the scores look better than they are.
+- 2026-11-29 — _What happens to a line longer than the budget?_ It is cut to its first 2,000
+  characters, with a note. Found during T06: without a cap, a last line over 80,000 characters
+  left the model with nothing, and one very long line could crowd out every useful one.
 
 ## Open questions
 
