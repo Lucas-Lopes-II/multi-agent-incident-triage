@@ -66,7 +66,7 @@ created: 2026-11-28
   - Tests: a short log is kept whole, a long log keeps its end, the budget is never exceeded,
     and the numbers match the original file.
   - Refs: FR-011, NFR-004, FR-004.
-- [ ] **T07 · Check evidence and assemble the report** —
+- [x] **T07 · Check evidence and assemble the report** —
       `feat(001): check evidence lines and assemble the report`
   - Reject an answer that cites a line the model didn't see. Fill in the evidence text from the
     redacted log, and add the context notes.
