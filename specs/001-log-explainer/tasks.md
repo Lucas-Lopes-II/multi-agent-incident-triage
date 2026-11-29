@@ -80,7 +80,7 @@ created: 2026-11-28
 
 ## Phase 3 — Model and pipeline
 
-- [ ] **T09 · Prompt and model interface** —
+- [x] **T09 · Prompt and model interface** —
       `feat(001): add the v1 prompt and the model interface`
   - `prompts/explain-log.v1.md`: the log is data, not instructions; name the earliest error
     that explains the failure; never invent a cause; the list of categories.
