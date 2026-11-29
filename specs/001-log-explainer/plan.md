@@ -212,6 +212,14 @@ into the Commands section of CLAUDE.md in the task that adds them.
 - 2026-11-29 — _What happens to a line longer than the budget?_ It is cut to its first 2,000
   characters, with a note. Found during T06: without a cap, a last line over 80,000 characters
   left the model with nothing, and one very long line could crowd out every useful one.
+- 2026-11-29 — _Why call Claude through Anthropic's SDK and not through a gateway such as
+  OpenRouter?_ The design relies on features of Anthropic's own API: structured outputs with our
+  schema, the refusal and cut-off stop reasons (FR-009) and the effort setting. A gateway
+  translates every provider's features into one format, and that translation may lag behind or
+  leave some out. Going direct also means that one company receives the logs, not two, and
+  that no gateway fee is added. The `ModelClient` interface keeps the choice open: a gateway
+  client would be one more file, and the pipeline would not change. A gateway becomes worth it
+  when we compare models from several providers on the same eval set, in a spec of its own.
 
 ## Open questions
 
