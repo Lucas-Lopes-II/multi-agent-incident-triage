@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { CONTEXT_BUDGET_CHARS, selectContext, splitLines } from './select.ts';
+
+const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
+const ESC = String.fromCharCode(27);
+
+describe('splitLines', () => {
+  it('FR-004: splits Unix and Windows line endings the same way', () => {
+    expect(splitLines('one\ntwo\r\nthree')).toEqual(['one', 'two', 'three']);
+  });
+
+  it('FR-004: does not count the final line break as an extra line', () => {
+    expect(splitLines('one\ntwo\n')).toEqual(['one', 'two']);
+  });
+
+  it('FR-004: keeps blank lines, so the numbering matches an editor', () => {
+    expect(splitLines('one\n\nthree\n')).toEqual(['one', '', 'three']);
+  });
+});
+
+describe('selectContext', () => {
+  it('FR-011: keeps a short log whole, each line with its number', () => {
+    const context = selectContext('Run npm ci\nnpm ERR! 404\nexit code 1\n');
+
+    expect(context.text).toBe('1\tRun npm ci\n2\tnpm ERR! 404\n3\texit code 1');
+    expect(context.linesSeen).toEqual([{ from: 1, to: 3 }]);
+    expect(context.totalLines).toBe(3);
+  });
+
+  it('removes the GitHub Actions timestamp at the start of each line', () => {
+    const context = selectContext(`${TIMESTAMP} ##[group]Run npm test\n`);
+
+    expect(context.text).toBe('1\t##[group]Run npm test');
+  });
+
+  it('keeps timestamps that are part of the message', () => {
+    const line = 'Build started at 2026-11-28T10:15:42Z';
+
+    expect(selectContext(line).text).toBe(`1\t${line}`);
+  });
+
+  it('removes ANSI color codes and terminal links', () => {
+    const colored = `${ESC}[1;31mError${ESC}[0m: tests failed`;
+    const link = `See ${ESC}]8;;https://example.com${ESC}\\the docs${ESC}]8;;${ESC}\\`;
+
+    expect(selectContext(`${colored}\n${link}`).text).toBe(
+      '1\tError: tests failed\n2\tSee the docs',
+    );
+  });
+
+  it('FR-011, NFR-004: keeps the end of a long log, within the budget', () => {
+    const lines = Array.from(
+      { length: 5000 },
+      (_, i) =>
+        `${TIMESTAMP} line ${String(i + 1)} of a long build log, padded with text`,
+    );
+    const context = selectContext(lines.join('\n'));
+    const first = context.linesSeen[0];
+
+    expect(context.text.length).toBeLessThanOrEqual(CONTEXT_BUDGET_CHARS);
+    expect(context.totalLines).toBe(5000);
+    expect(first?.to).toBe(5000);
+    expect(first?.from).toBeGreaterThan(1);
+    expect(
+      context.text.endsWith(
+        '5000\tline 5000 of a long build log, padded with text',
+      ),
+    ).toBe(true);
+
+    // The budget is filled: the line before the first one kept would not fit.
+    const before = String((first?.from ?? 1) - 1);
+    const nextLine = `${before}\tline ${before} of a long build log, padded with text`;
+    expect(context.text.length + 1 + nextLine.length).toBeGreaterThan(
+      CONTEXT_BUDGET_CHARS,
+    );
+  });
+
+  it('FR-004: every number points at the same line in the original log', () => {
+    const lines = Array.from(
+      { length: 3000 },
+      (_, i) => `step ${String(i + 1)}: ${'x'.repeat(i % 50)}`,
+    );
+    const context = selectContext(lines.join('\r\n'));
+
+    for (const formatted of context.text.split('\n')) {
+      const [number, text] = formatted.split('\t');
+      expect(text).toBe(lines[Number(number) - 1]);
+    }
+  });
+
+  it('sends nothing when even the last line is longer than the budget', () => {
+    const context = selectContext(
+      `first line\n${'x'.repeat(CONTEXT_BUDGET_CHARS)}`,
+    );
+
+    expect(context.text).toBe('');
+    expect(context.linesSeen).toEqual([]);
+    expect(context.totalLines).toBe(2);
+  });
+});

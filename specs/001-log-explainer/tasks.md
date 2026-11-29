@@ -59,7 +59,7 @@ created: 2026-11-28
     addresses. Counts by kind.
   - Any error stops the run, and nothing is returned. No option skips redaction.
   - Refs: GR-001, GR-003, GR-004.
-- [ ] **T06 · Select and format the context** —
+- [x] **T06 · Select and format the context** —
       `feat(001): select the log tail that fits the context budget`
   - `src/context/`: remove timestamps and ANSI color codes, keep the original line numbers,
     keep the last lines that fit in 80,000 characters, and return the line ranges.
