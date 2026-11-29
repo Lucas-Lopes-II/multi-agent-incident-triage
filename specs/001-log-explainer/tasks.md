@@ -43,7 +43,7 @@ created: 2026-11-28
   - `src/input/`: clear errors for a missing file, an empty file, a file that is not text, and
     a file over 50 MB.
   - Refs: FR-001, FR-002.
-- [ ] **T04 · Redact tokens, keys and private keys** —
+- [x] **T04 · Redact tokens, keys and private keys** —
       `feat(001): redact tokens, keys and private keys`
   - `src/redaction/`: GitHub tokens, cloud access keys, private keys and JSON Web Tokens, each
     replaced by a marker such as `[REDACTED:github-token]`. A multi-line private key becomes one
