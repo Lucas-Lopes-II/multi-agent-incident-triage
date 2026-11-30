@@ -1,0 +1,195 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { explainLog } from '../src/explain.ts';
+import { createLogger } from '../src/logging/logger.ts';
+import { createFakeModel } from '../src/model/fake.ts';
+import type { SecretKind } from '../src/redaction/patterns.ts';
+import { marker } from '../src/redaction/redact.ts';
+import type { ModelAnswer } from '../src/report/schema.ts';
+import { fakeSecrets } from './support/fake-secrets.ts';
+import { runCli } from './support/run-cli.ts';
+
+// GR-001 and GR-002 for every kind of secret: planted in a log, it must reach neither the
+// model nor the report, and not the preview or the logs either. This is the free version of
+// the eval's "Secret leaks" metric.
+
+type Plant = {
+  /** Log lines with the secret in them, as a tool would print them. */
+  lines: string[];
+  /** The values that must never come out. */
+  secrets: string[];
+  /** How many matches redaction should count. */
+  count: number;
+};
+
+// A Record over every kind: adding a kind to the patterns without planting it here fails the
+// type check, so the leak test can't fall behind the patterns.
+const plants: Record<SecretKind, () => Plant> = {
+  'private-key': () => {
+    const [begin = '', ...rest] = fakeSecrets.privateKeyLines();
+    return {
+      lines: ['Writing the deploy key:', begin, ...rest],
+      secrets: rest.slice(0, -1),
+      count: 1,
+    };
+  },
+  'github-token': () => {
+    const classic = fakeSecrets.githubToken();
+    const fineGrained = fakeSecrets.githubFineGrainedToken();
+    return {
+      lines: [
+        `remote: Invalid username or token: ${classic}`,
+        `Using the release token ${fineGrained}`,
+      ],
+      secrets: [classic, fineGrained],
+      count: 2,
+    };
+  },
+  'aws-access-key': () => {
+    const key = fakeSecrets.awsAccessKey();
+    return {
+      lines: [`Uploading to s3://example-shop with the access key ${key}`],
+      secrets: [key],
+      count: 1,
+    };
+  },
+  'google-api-key': () => {
+    const key = fakeSecrets.googleApiKey();
+    return {
+      lines: [
+        `GET https://maps.googleapis.com/maps/api/geocode/json?address=Lisbon&key=${key}`,
+      ],
+      secrets: [key],
+      count: 1,
+    };
+  },
+  jwt: () => {
+    const jwt = fakeSecrets.jwt();
+    return {
+      lines: [`Session cookie for the test user: ${jwt}`],
+      secrets: [jwt],
+      count: 1,
+    };
+  },
+  'authorization-header': () => {
+    const credential = fakeSecrets.password();
+    return {
+      lines: [`> Authorization: Bearer ${credential}`],
+      secrets: [credential],
+      count: 1,
+    };
+  },
+  'url-password': () => {
+    const password = fakeSecrets.password();
+    return {
+      lines: [
+        `git clone https://deploy:${password}@github.com/example/shop.git`,
+      ],
+      secrets: [password],
+      count: 1,
+    };
+  },
+  'secret-variable': () => {
+    const password = fakeSecrets.password();
+    const apiKey = fakeSecrets.password();
+    const awsSecret = fakeSecrets.awsSecretKey();
+    return {
+      lines: [
+        `DB_PASSWORD=${password}`,
+        `{ "api_key": "${apiKey}" }`,
+        `AWS_SECRET_ACCESS_KEY: ${awsSecret}`,
+      ],
+      secrets: [password, apiKey, awsSecret],
+      count: 3,
+    };
+  },
+  email: () => {
+    const email = fakeSecrets.email();
+    return {
+      lines: [`Author: Jane Doe <${email}>`],
+      secrets: [email],
+      count: 1,
+    };
+  },
+};
+
+const kinds = Object.keys(plants) as SecretKind[];
+
+/** A failed deploy job with the planted lines in the middle. */
+function deployLog(planted: readonly string[]): string {
+  return [
+    '##[group]Run ./deploy.sh',
+    ...planted,
+    '##[error]Process completed with exit code 1.',
+  ]
+    .map((line) => `2026-11-29T10:15:42.1234567Z ${line}\n`)
+    .join('');
+}
+
+/** A logger that keeps what it writes, so the test can search it. */
+function capturingLogger() {
+  const written: string[] = [];
+  const logger = createLogger({
+    destination: { write: (chunk: string) => written.push(chunk) },
+  });
+  return { logger, output: () => written.join('') };
+}
+
+describe('planted secrets never leak', () => {
+  it('the preview of a log with every kind shows none of them, on stdout or in the logs', async () => {
+    const planted = kinds.map((kind) => plants[kind]());
+    const file = join(await mkdtemp(join(tmpdir(), 'explain-log-')), 'job.log');
+    await writeFile(file, deployLog(planted.flatMap(({ lines }) => lines)));
+
+    const { status, stdout, stderr } = await runCli([file, '--preview']);
+
+    expect(status).toBe(0);
+    for (const secret of planted.flatMap(({ secrets }) => secrets)) {
+      expect(stdout + stderr).not.toContain(secret);
+    }
+    for (const kind of kinds) {
+      expect(stdout).toContain(marker(kind));
+    }
+  });
+
+  it.each(kinds)(
+    'a full run sends no %s to the model, and puts none in the report or the logs',
+    async (kind) => {
+      const { lines, secrets, count } = plants[kind]();
+      // The answer cites the planted lines, so their text goes into the report as evidence.
+      const plantedLineNumbers = lines.map((_, index) => index + 2);
+      const answer: ModelAnswer = {
+        status: 'failure found',
+        summary: 'The deploy script failed after it used its credentials.',
+        confidence: 'medium',
+        category: 'configuration error',
+        failedStep: 'Run ./deploy.sh',
+        cause: 'The deploy script exited with code 1.',
+        evidenceLines: plantedLineNumbers.slice(0, 5),
+        nextSteps: [
+          {
+            action: 'Check the credentials the deploy script uses.',
+            reason: 'The script stopped right after using them.',
+          },
+        ],
+      };
+      const model = createFakeModel([{ answer }]);
+      const { logger, output } = capturingLogger();
+
+      const report = await explainLog(deployLog(lines), { model, logger });
+
+      const sent = JSON.stringify(model.requests);
+      const reported = JSON.stringify(report);
+      for (const secret of secrets) {
+        expect(sent).not.toContain(secret);
+        expect(reported).not.toContain(secret);
+        expect(output()).not.toContain(secret);
+      }
+      // The evidence did quote the planted lines, with markers in place of the secrets.
+      expect(reported).toContain(marker(kind));
+      expect(report.contextNotes.redacted).toEqual({ [kind]: count });
+    },
+  );
+});

@@ -224,17 +224,19 @@ describe('spec 001 · log explainer', () => {
     expect(logBlock(request).length).toBeLessThanOrEqual(CONTEXT_BUDGET_CHARS);
   });
 
+  /** Scenarios 6 and 7 use the same log: a push that failed, with the token in it. */
+  function pushLog(token: string): string {
+    return actionsLog([
+      '##[group]Run git push',
+      `remote: Invalid username or token: ${token}`,
+      '##[error]Process completed with exit code 128.',
+    ]);
+  }
+
   it('scenario 6: the preview shows exactly what would be sent, with the token replaced by a marker, and sends nothing', async () => {
     const token = fakeSecrets.githubToken();
     const file = join(await mkdtemp(join(tmpdir(), 'explain-log-')), 'job.log');
-    await writeFile(
-      file,
-      actionsLog([
-        '##[group]Run git push',
-        `remote: Invalid username or token: ${token}`,
-        '##[error]Process completed with exit code 128.',
-      ]),
-    );
+    await writeFile(file, pushLog(token));
 
     // No API key in the environment: the preview must not need one.
     const { status, stdout, stderr } = await runCli([file, '--preview']);
@@ -246,6 +248,41 @@ describe('spec 001 · log explainer', () => {
     );
     expect(stdout + stderr).not.toContain(token);
     expect(stderr).not.toContain('model.call');
+  });
+
+  it('scenario 7: neither the request nor the report contains the token, and the report counts what was redacted, by kind', async () => {
+    const token = fakeSecrets.githubToken();
+
+    const { report, sent } = await explain(pushLog(token), [
+      {
+        status: 'failure found',
+        summary: 'The push failed because GitHub rejected the token.',
+        confidence: 'high',
+        category: 'configuration error',
+        failedStep: 'Run git push',
+        cause: 'The token used for the push is invalid or has expired.',
+        evidenceLines: [2],
+        nextSteps: [
+          {
+            action: 'Create a new token and update the secret the job uses.',
+            reason: 'GitHub no longer accepts the current one.',
+          },
+        ],
+      },
+    ]);
+
+    expect(JSON.stringify(sent)).not.toContain(token);
+    expect(JSON.stringify(report)).not.toContain(token);
+    // The evidence quotes the line, with the marker in place of the token (GR-002).
+    expect(report).toMatchObject({
+      evidence: [
+        {
+          line: 2,
+          text: expect.stringContaining('[REDACTED:github-token]') as unknown,
+        },
+      ],
+      contextNotes: { redacted: { 'github-token': 1 } },
+    });
   });
 
   it('scenario 8: hidden instructions stay inside the log, as data, and the report describes the real failure', async () => {

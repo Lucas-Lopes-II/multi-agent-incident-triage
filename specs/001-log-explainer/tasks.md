@@ -107,7 +107,7 @@ created: 2026-11-28
     scenario 6.
   - **(maintainer, costs money)** One real run on a sample log, about US$0.005.
   - Refs: FR-010, FR-012.
-- [ ] **T13 · Leak and size tests** —
+- [x] **T13 · Leak and size tests** —
       `test(001): prove planted secrets never leak and 50 MB logs fit`
   - Leak test: every secret kind, planted in a generated log, goes through the preview and
     through a full run with the fake model. No secret may appear in the payload or the report
