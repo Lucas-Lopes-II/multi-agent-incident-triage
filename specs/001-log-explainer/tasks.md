@@ -92,7 +92,7 @@ created: 2026-11-28
     invalid answer, a timeout, a refusal or an API error, and never a partial report.
   - Acceptance tests with the fake model: scenarios 1–5 and 8.
   - Refs: FR-009, NFR-003.
-- [ ] **T11 · Anthropic client** — `feat(001): call Claude Haiku 5.5 with structured outputs`
+- [x] **T11 · Anthropic client** — `feat(001): call Claude Haiku 5.5 with structured outputs`
   - `src/model/anthropic.ts`: structured outputs with the Zod schema, `claude-haiku-5-5`,
     effort `medium`, SDK retries off and a 60-second timeout. A refusal or a cut-off answer
     counts as a failed try.
