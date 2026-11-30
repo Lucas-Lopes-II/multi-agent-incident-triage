@@ -153,10 +153,12 @@ function toModelCallError(error: unknown, timeoutMs: number): unknown {
     );
   }
   if (error instanceof Anthropic.APIError) {
-    // The API's own message stays in the cause, which is shown at debug level only.
+    // Only the API's reason, such as a low credit balance or a schema it doesn't support,
+    // tells the person what to fix.
+    const reason = error.apiMessage ? `: ${error.apiMessage}` : '.';
     return new ModelCallError(
       'api-error',
-      `The Anthropic API refused the request (HTTP ${String(error.status)}).`,
+      `The Anthropic API refused the request (HTTP ${String(error.status)})${reason}`,
       { retryable: false, cause: error },
     );
   }

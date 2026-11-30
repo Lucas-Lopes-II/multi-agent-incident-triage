@@ -209,4 +209,31 @@ describe('createAnthropicModel', () => {
       expect(error.message).toMatch(message);
     },
   );
+
+  it.each([
+    [
+      {
+        message: 'Your credit balance is too low to access the Anthropic API.',
+      },
+      'The Anthropic API refused the request (HTTP 400): Your credit balance is too low to access the Anthropic API.',
+    ],
+    [{}, 'The Anthropic API refused the request (HTTP 400).'],
+  ])(
+    "adds the API's reason for refusing a request, when it gives one: %j",
+    async (reason, expected) => {
+      const { model } = modelWith(() =>
+        Response.json(
+          {
+            type: 'error',
+            error: { type: 'invalid_request_error', ...reason },
+          },
+          { status: 400 },
+        ),
+      );
+
+      const error = await failure(model.explain(request));
+
+      expect(error.message).toBe(expected);
+    },
+  );
 });
