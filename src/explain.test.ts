@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MODEL_CALLS, NoReportError, explainLog } from './explain.ts';
+import {
+  MAX_MODEL_CALLS,
+  NoReportError,
+  explainLog,
+  previewRequest,
+} from './explain.ts';
 import { createLogger } from './logging/logger.ts';
 import { ModelCallError, type ModelCallProblem } from './model/client.ts';
 import { createFakeModel, type FakeReply } from './model/fake.ts';
@@ -152,5 +157,17 @@ describe('explainLog', () => {
       outcome: 'failure found',
       modelCalls: 2,
     });
+  });
+});
+
+describe('previewRequest', () => {
+  it('FR-012: shows exactly the request that a run sends, without calling the model', async () => {
+    const logger = createLogger({ destination: { write: () => undefined } });
+    const model = createFakeModel([{ answer: validAnswer }]);
+
+    const preview = await previewRequest(log, { logger });
+    await explainLog(log, { model, logger });
+
+    expect(model.requests).toEqual([preview]);
   });
 });

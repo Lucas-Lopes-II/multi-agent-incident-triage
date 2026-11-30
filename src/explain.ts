@@ -76,29 +76,25 @@ export async function explainLog(
   }
 }
 
+/**
+ * What `explainLog` would send for this log, without calling the model (FR-012). Both use
+ * the same steps, so the preview can't differ from what a run sends.
+ */
+export async function previewRequest(
+  log: string,
+  { logger }: { logger: RunLogger },
+): Promise<ModelRequest> {
+  const { request } = await prepare(log, logger);
+  return request;
+}
+
 async function explainRedacted(
   log: string,
   model: ModelClient,
   logger: RunLogger,
   spent: Spent,
 ): Promise<Report> {
-  // The first step, with no way around it: nothing below ever sees the original log
-  // (GR-001, GR-004). A redaction error ends the run before anything is sent (GR-003).
-  const { text: redactedLog, counts: redacted } = redact(log);
-  logger.info('log.redacted', { redacted });
-
-  const context = selectContext(redactedLog);
-  logger.info('context.selected', {
-    totalLines: context.totalLines,
-    linesSent: context.linesSeen.reduce(
-      (count, { from, to }) => count + to - from + 1,
-      0,
-    ),
-    charsSent: context.text.length,
-  });
-
-  const request = buildRequest(await loadPrompt(), context);
-  const facts: Facts = { redactedLog, linesSeen: context.linesSeen, redacted };
+  const { request, facts } = await prepare(log, logger);
 
   for (let attempt = 1; ; attempt += 1) {
     const callStartedAt = performance.now();
@@ -127,6 +123,32 @@ async function explainRedacted(
       );
     }
   }
+}
+
+/** Redacts the log, selects the context and builds the request, with the facts to check the answer. */
+async function prepare(
+  log: string,
+  logger: RunLogger,
+): Promise<{ request: ModelRequest; facts: Facts }> {
+  // The first step, with no way around it: nothing below ever sees the original log
+  // (GR-001, GR-004). A redaction error ends the run before anything is sent (GR-003).
+  const { text: redactedLog, counts: redacted } = redact(log);
+  logger.info('log.redacted', { redacted });
+
+  const context = selectContext(redactedLog);
+  logger.info('context.selected', {
+    totalLines: context.totalLines,
+    linesSent: context.linesSeen.reduce(
+      (count, { from, to }) => count + to - from + 1,
+      0,
+    ),
+    charsSent: context.text.length,
+  });
+
+  return {
+    request: buildRequest(await loadPrompt(), context),
+    facts: { redactedLog, linesSeen: context.linesSeen, redacted },
+  };
 }
 
 /** One model call, checked. Any other error is a bug, so it is thrown instead of retried. */

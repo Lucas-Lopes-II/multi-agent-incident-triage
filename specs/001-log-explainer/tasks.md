@@ -100,7 +100,7 @@ created: 2026-11-28
   - Tests without network: the SDK is replaced by a stub.
   - Dependency: `@anthropic-ai/sdk`.
   - Refs: FR-009, NFR-002, NFR-003.
-- [ ] **T12 · Command line** — `feat(001): add the explain-log command`
+- [x] **T12 · Command line** — `feat(001): add the explain-log command`
   - `src/cli.ts`: `node src/cli.ts <file> [--preview]`. The API key comes from the
     environment, the report goes to stdout, and the exit status is 0 or 1.
   - Tests run the command as a child process with `--preview`, so no API key is needed:

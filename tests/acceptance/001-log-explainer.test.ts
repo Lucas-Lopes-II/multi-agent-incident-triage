@@ -1,15 +1,21 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CONTEXT_BUDGET_CHARS, splitLines } from '../../src/context/select.ts';
 import { NoReportError, explainLog } from '../../src/explain.ts';
 import { createLogger } from '../../src/logging/logger.ts';
 import type { ModelRequest } from '../../src/model/client.ts';
 import { createFakeModel } from '../../src/model/fake.ts';
+import { loadPrompt } from '../../src/model/request.ts';
 import { Report, type ModelAnswer } from '../../src/report/schema.ts';
+import { fakeSecrets } from '../support/fake-secrets.ts';
+import { runCli } from '../support/run-cli.ts';
 
-// Spec 001, story 1 and scenario 8, run end to end with a fake model. The fake gives the
-// answer a good model would give, so these tests check what the code controls: what the
-// model is sent, and how its answer becomes the report. Whether a real model finds the right
-// cause and ignores hidden instructions is measured by the eval (T19).
+// Spec 001, run end to end. Scenario 6 runs the command itself, in preview mode. The others
+// use a fake model that gives the answer a good model would give, so they check what the code
+// controls: what the model is sent, and how its answer becomes the report. Whether a real
+// model finds the right cause and ignores hidden instructions is measured by the eval (T19).
 
 const silent = createLogger({ destination: { write: () => undefined } });
 
@@ -216,6 +222,30 @@ describe('spec 001 · log explainer', () => {
     );
     expect(logBlock(request).startsWith(`${String(seen.from)}\t`)).toBe(true);
     expect(logBlock(request).length).toBeLessThanOrEqual(CONTEXT_BUDGET_CHARS);
+  });
+
+  it('scenario 6: the preview shows exactly what would be sent, with the token replaced by a marker, and sends nothing', async () => {
+    const token = fakeSecrets.githubToken();
+    const file = join(await mkdtemp(join(tmpdir(), 'explain-log-')), 'job.log');
+    await writeFile(
+      file,
+      actionsLog([
+        '##[group]Run git push',
+        `remote: Invalid username or token: ${token}`,
+        '##[error]Process completed with exit code 128.',
+      ]),
+    );
+
+    // No API key in the environment: the preview must not need one.
+    const { status, stdout, stderr } = await runCli([file, '--preview']);
+
+    expect(status).toBe(0);
+    expect(stdout).toContain(await loadPrompt());
+    expect(stdout).toContain(
+      '2\tremote: Invalid username or token: [REDACTED:github-token]',
+    );
+    expect(stdout + stderr).not.toContain(token);
+    expect(stderr).not.toContain('model.call');
   });
 
   it('scenario 8: hidden instructions stay inside the log, as data, and the report describes the real failure', async () => {

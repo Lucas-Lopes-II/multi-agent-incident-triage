@@ -95,3 +95,8 @@ Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
 - `npm run lint`: ESLint, with type-aware rules.
 - `npm run typecheck`: the TypeScript type check.
 - `npm run format`: format every file with Prettier. `npm run format:check` only checks.
+- `node src/cli.ts <log file> --preview`: show exactly what would be sent to the model, after
+  redaction. Free, and needs no API key.
+- `node --env-file-if-exists=.env src/cli.ts <log file>`: explain a job log; the report goes
+  to stdout. It calls the model, so it costs money: never run it without the maintainer's OK.
+  Settings are in `.env.example`.
