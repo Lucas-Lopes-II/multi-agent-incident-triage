@@ -57,6 +57,11 @@ describe('redact: secrets found by their context', () => {
       (s: string) => `mysql --password=${s} -h db`,
       'mysql --password=[REDACTED:secret-variable] -h db',
     ],
+    [
+      'a password variable with a long name',
+      (s: string) => `${'SERVICE_'.repeat(20)}PASSWORD=${s}`,
+      `${'SERVICE_'.repeat(20)}PASSWORD=[REDACTED:secret-variable]`,
+    ],
   ])(
     'GR-001: redacts %s and keeps its context',
     (_name, makeLine, expected) => {
@@ -149,6 +154,15 @@ describe('redact', () => {
     },
   );
 
+  it('GR-001: redacts a token that follows a dash in a word', () => {
+    const result = redact(`session-${fakeSecrets.jwt()}`);
+
+    expect(result).toEqual({
+      text: 'session-[REDACTED:jwt]',
+      counts: { jwt: 1 },
+    });
+  });
+
   it('GR-001: counts every secret, also when two share a line', () => {
     const result = redact(
       `a=${fakeSecrets.githubToken()} b=${fakeSecrets.githubToken()}`,
@@ -238,4 +252,31 @@ describe('redact', () => {
   ])('GR-001: leaves %s alone', (_name, line) => {
     expect(redact(line)).toEqual({ text: line, counts: {} });
   });
+});
+
+// A log is untrusted: the tests of a pull request can print anything into it. Each of these
+// shapes once made a pattern scan a long word again from every position in it, so the time
+// grew with the square of the word's length, and 1 MB took minutes.
+describe('redact: hostile logs', () => {
+  it.each([
+    // url-password: every "a" after a "." or "-" could start a URL scheme.
+    'a.',
+    'a-',
+    // secret-variable: every "password" could be the secret word in a variable name.
+    'password',
+    // jwt: every "eyJ" after a "-" could start a token.
+    'eyJ-',
+  ])(
+    'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
+    (unit) => {
+      const word = unit.repeat(1_000_000 / unit.length);
+
+      const startedAt = performance.now();
+      const result = redact(word);
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(result).toEqual({ text: word, counts: {} });
+      expect(elapsedMs).toBeLessThan(1_000);
+    },
+  );
 });

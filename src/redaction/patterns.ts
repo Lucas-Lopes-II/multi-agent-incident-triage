@@ -57,8 +57,12 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'jwt',
-    // Header and payload are base64url JSON, so both start with "eyJ" ('{"').
-    regex: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+    // Header and payload are base64url JSON, so both start with "eyJ" ('{"'). Only the first
+    // "eyJ" of a word can start a token: a later one ends where the first does, with a shorter
+    // header, so it fails whenever the first fails. The lookbehind skips the later ones, so a
+    // long word like eyJ-eyJ-… is not scanned again from each one.
+    regex:
+      /\beyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
   },
   {
     kind: 'authorization-header',
@@ -71,18 +75,22 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'url-password',
-    // scheme://user:password@host, where the user may be empty (redis://:password@host).
+    // scheme://user:password@host, where the user may be empty (redis://:password@host). The
+    // search finds "://" first and only then checks the scheme behind it. Starting from the
+    // scheme instead, a long word like a.a.a.… would be scanned again from every letter in it.
     regex: new RegExp(
-      String.raw`\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]*:(?<secret>${NOT_A_MARKER}[^\s@\/]+)@`,
+      String.raw`:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:@\/]*:(?<secret>${NOT_A_MARKER}[^\s@\/]+)@`,
       'gi',
     ),
   },
   {
     kind: 'secret-variable',
     // NAME=value, NAME: value, "name": "value" and --name=value. A quoted value is replaced up
-    // to its closing quote, so a secret with spaces in it doesn't leak its second half.
+    // to its closing quote, so a secret with spaces in it doesn't leak its second half. The
+    // lookahead finds the secret word in the name once. Open-ended parts on both sides of it
+    // would instead try every split of a long name, in time that grows with its square.
     regex: new RegExp(
-      String.raw`(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*${SECRET_NAME}[A-Za-z0-9_.-]*${NOT_A_SETTING}["']?\s*[:=]\s*` +
+      String.raw`(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?${SECRET_NAME})[A-Za-z0-9_.-]+${NOT_A_SETTING}["']?\s*[:=]\s*` +
         String.raw`(?<secret>${NOT_A_MARKER}${NOT_A_VALUE}(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"',;]+))`,
       'gi',
     ),
