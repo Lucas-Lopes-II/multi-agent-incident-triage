@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { transformJSONSchema } from '@anthropic-ai/sdk/lib/transform-json-schema';
+import { z } from 'zod';
 import { ModelAnswer } from '../report/schema.ts';
 import {
   ModelCallError,
@@ -20,8 +21,15 @@ const MAX_TOKENS = 16_000;
 
 // The answer's JSON Schema, built once. The SDK moves the limits that structured outputs
 // can't enforce, such as "at most 5 evidence lines", into descriptions; the pipeline checks
-// them when it validates the answer.
-const ANSWER_FORMAT = zodOutputFormat(ModelAnswer);
+// them when it validates the answer. Parts used more than once, like the confidence, are
+// written out in place: the SDK's zodOutputFormat moves them into $defs, and the API rejects
+// $defs beside the top-level anyOf of our three answer shapes.
+const ANSWER_FORMAT = {
+  type: 'json_schema',
+  schema: transformJSONSchema(
+    z.toJSONSchema(ModelAnswer, { reused: 'inline' }),
+  ),
+} as const;
 
 export type AnthropicModelOptions = {
   apiKey: string;

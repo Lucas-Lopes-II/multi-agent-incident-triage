@@ -111,6 +111,16 @@ describe('createAnthropicModel', () => {
     });
   });
 
+  it('sends a schema without $defs, which the API rejects beside anyOf', async () => {
+    const { model, calls } = modelWith(() => messageResponse());
+
+    await model.explain(request);
+
+    // The real API answered HTTP 400: "For 'anyOf', '$defs' is not supported".
+    const { format } = calls[0]?.body.output_config as { format: unknown };
+    expect(JSON.stringify(format)).not.toMatch(/\$defs|\$ref/);
+  });
+
   it('returns the answer as parsed JSON, skipping the thinking, with its tokens and cost', async () => {
     const { model } = modelWith(() => messageResponse());
 
