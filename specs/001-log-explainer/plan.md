@@ -25,7 +25,7 @@ is checked again then.
 | Runtime            | Node.js 24 LTS                                                    | Supported until April 2028, and the runtime GitHub Actions uses for JavaScript actions, which spec 003 needs. Node 26 is newer, but there is no sign yet that Actions supports it. |
 | Language           | TypeScript 6.0, strict                                            | Not 7.0: typescript-eslint 8.74 supports TypeScript below 6.1 only. We move to 7 when the linter does.                                                                             |
 | Running TypeScript | Node's built-in type stripping                                    | Node 24 runs `.ts` files directly: no build step and no extra runner. `tsc` only checks types. Packaging comes with spec 003.                                                      |
-| Model API          | Official Anthropic TypeScript SDK                                 | Structured outputs (`messages.parse` with a Zod output format) return an answer that already matches the schema.                                                                   |
+| Model API          | Official Anthropic TypeScript SDK                                 | Structured outputs (`messages.create` with a JSON Schema built from the Zod answer) return an answer that already matches the schema.                                              |
 | Model              | `claude-haiku-5-5`, effort `medium`                               | The maintainer's choice, about US$0.005 for a full-size log (see Budgets). If it misses the minimum scores, we run the same eval on `claude-sonnet-5-5` and record both.           |
 | Schemas            | Zod 4                                                             | One schema gives the TypeScript type, the runtime check and the model's output format.                                                                                             |
 | CLI arguments      | `node:util` `parseArgs`                                           | Built in. One file argument and one flag don't need a library.                                                                                                                     |
@@ -220,6 +220,13 @@ into the Commands section of CLAUDE.md in the task that adds them.
   that no gateway fee is added. The `ModelClient` interface keeps the choice open: a gateway
   client would be one more file, and the pipeline would not change. A gateway becomes worth it
   when we compare models from several providers on the same eval set, in a spec of its own.
+- 2026-11-30 — _Why `messages.create` and not `messages.parse`?_ When an answer breaks the
+  schema, `parse` throws its own error, and the call's usage is lost with it, so its cost could
+  not be logged. With `create`, the pipeline validates the answer itself, logs the cost of every
+  try and decides about the retry (FR-009). Found during T11. The JSON Schema is built from the
+  Zod answer, with the parts used more than once written out in place: the SDK's
+  `zodOutputFormat` moves them into `$defs`, which the API rejects beside the top-level `anyOf`
+  of the three answer shapes. Found in the first real run, during T12.
 
 ## Open questions
 
