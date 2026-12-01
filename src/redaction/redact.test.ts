@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
-import { redact } from './redact.ts';
+import { marker, redact } from './redact.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
 
@@ -31,6 +31,11 @@ describe('redact: secrets found by their context', () => {
       'a password in a URL with no user name',
       (s: string) => `Connecting to redis://:${s}@cache:6379`,
       'Connecting to redis://:[REDACTED:url-password]@cache:6379',
+    ],
+    [
+      'a password in a URL whose scheme has an underscore',
+      (s: string) => `Connecting to oracle+cx_oracle://scott:${s}@db/app`,
+      'Connecting to oracle+cx_oracle://scott:[REDACTED:url-password]@db/app',
     ],
     [
       'a password variable',
@@ -277,6 +282,26 @@ describe('redact: hostile logs', () => {
 
       expect(result).toEqual({ text: word, counts: {} });
       expect(elapsedMs).toBeLessThan(1_000);
+    },
+  );
+
+  // V8 runs out of backtracking stack when a repeat like {36,} runs over a few megabytes. So
+  // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
+  it.each([
+    ['ghp_', 'github-token'],
+    ['github_pat_', 'github-token'],
+    ['eyJ', undefined],
+    ['eyJhbGciOiJ.eyJ', undefined],
+  ] as const)(
+    'FR-002: redacts a 6 MB word that starts with "%s", instead of failing',
+    (prefix, kind) => {
+      const word = prefix + 'a'.repeat(6_000_000);
+
+      expect(redact(word)).toEqual(
+        kind === undefined
+          ? { text: word, counts: {} }
+          : { text: marker(kind), counts: { [kind]: 1 } },
+      );
     },
   );
 });

@@ -31,6 +31,12 @@ const NOT_A_SETTING = String.raw`(?<![_.-](?:file|path|dir|url|uri|name|id|type|
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
 const NOT_A_VALUE = String.raw`(?!(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|""|'')(?![^\s"',;]))`;
 
+// At least `min` characters from `chars`, as {min} then *, never {min,}: V8 runs out of
+// backtracking stack when a {min,} repeat runs over a few megabytes, and redaction fails.
+function atLeast(min: number, chars: string): string {
+  return `${chars}{${String(min)}}${chars}*`;
+}
+
 // The order matters. Private keys come first, because they span lines and their body must not
 // be matched piece by piece. Secrets with a known format come next, so they keep their specific
 // kind. Secrets found by their context come last, and skip anything already redacted.
@@ -44,7 +50,10 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   {
     kind: 'github-token',
     // Classic tokens (ghp_, gho_, ghu_, ghs_, ghr_) and fine-grained ones (github_pat_).
-    regex: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b/g,
+    regex: new RegExp(
+      String.raw`\b(?:gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')})\b`,
+      'g',
+    ),
   },
   {
     kind: 'aws-access-key',
@@ -61,8 +70,10 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // "eyJ" of a word can start a token: a later one ends where the first does, with a shorter
     // header, so it fails whenever the first fails. The lookbehind skips the later ones, so a
     // long word like eyJ-eyJ-… is not scanned again from each one.
-    regex:
-      /\beyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
+    regex: new RegExp(
+      String.raw`\beyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)${atLeast(8, '[A-Za-z0-9_-]')}\.eyJ${atLeast(8, '[A-Za-z0-9_-]')}\.[A-Za-z0-9_-]*`,
+      'g',
+    ),
   },
   {
     kind: 'authorization-header',
@@ -78,8 +89,9 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // scheme://user:password@host, where the user may be empty (redis://:password@host). The
     // search finds "://" first and only then checks the scheme behind it. Starting from the
     // scheme instead, a long word like a.a.a.… would be scanned again from every letter in it.
+    // The scheme may hold "_", which URLs don't allow but SQLAlchemy uses: oracle+cx_oracle://.
     regex: new RegExp(
-      String.raw`:\/\/(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s:@\/]*:(?<secret>${NOT_A_MARKER}[^\s@\/]+)@`,
+      String.raw`:\/\/(?<=\b[a-z][a-z0-9+._-]*:\/\/)[^\s:@\/]*:(?<secret>${NOT_A_MARKER}[^\s@\/]+)@`,
       'gi',
     ),
   },
