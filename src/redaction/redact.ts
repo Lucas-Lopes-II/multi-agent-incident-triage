@@ -18,6 +18,10 @@ export class RedactionError extends Error {
   }
 }
 
+// Color codes written as text, as JSON and Python print them: \u001b[0m, \x1b[0m, \033[0m, \e[0m.
+const WRITTEN_COLOR_CODES =
+  /(?<!\\)\\+(?:u001b|x1b|033|e|u\{1b\})(?:\[[\d;:?]*[a-z]|\([0ab])/gi;
+
 // Color codes (CSI sequences), terminal links (OSC sequences) and the shorter escape codes. All
 // start with the ESC control character, which is why the control-character lint rule is off here.
 // None of them matches a line break, so every line keeps its number (FR-004).
@@ -37,7 +41,9 @@ export function marker(kind: SecretKind): string {
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    let redacted = text.replace(ANSI_CODES, '');
+    let redacted = text
+      .replace(ANSI_CODES, '')
+      .replace(WRITTEN_COLOR_CODES, '');
 
     for (const pattern of SECRET_PATTERNS) {
       const result = replaceSecrets(redacted, pattern);
