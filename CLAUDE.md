@@ -38,6 +38,9 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Branch names start with their type: `feature/` (a spec), `fix/` (a bug fix), `docs/`
   (documentation only) or `chore/` (tooling, dependencies, maintenance). A spec's branch is
   named after its folder, for example `feature/001-log-explainer`. `main` always works.
+- Work reaches `main` only through a pull request: open it, review the code, fix what the review
+  finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
+  `main`, not even to get around a tool's limit.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:
