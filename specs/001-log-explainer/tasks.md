@@ -157,6 +157,7 @@ created: 2026-11-28
 - [ ] **T20 · README and close the spec** —
       `docs(001): write the README and mark spec 001 implemented`
   - README: what it does, a short demo, how it works, how to run it, the results table, and
-    security and limitations.
+    security and limitations, with the formats that redaction doesn't cover (spec,
+    clarifications).
   - Check that every acceptance scenario has a passing test and every score meets its minimum.
     Then set the spec, the plan and these tasks to `implemented`.

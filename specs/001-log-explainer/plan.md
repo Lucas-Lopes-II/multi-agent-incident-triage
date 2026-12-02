@@ -39,13 +39,14 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
 ## How it works
 
 1. **Read** the file. Stop if it is empty, is not text, or is over 50 MB (FR-001, FR-002).
-2. **Redact** the whole log: remove the color codes, then replace the secrets and count the
-   matches by kind (GR-001). Any error stops the run before anything is sent (GR-003). No flag
-   can skip this step (GR-004).
+2. **Redact** the whole log: remove the color codes, real or written as text (`\u001b[0m`), then
+   replace the secrets and count the matches by kind (GR-001). Any error stops the run before
+   anything is sent (GR-003). No flag can skip this step (GR-004).
 3. **Select and format.** From the end of the log backwards, keep lines while they fit in
-   80,000 characters. Each line keeps its original number; timestamps are removed, a line over
-   2,000 characters is cut, with a note that says how much was left out, and text that looks
-   like our `<log>` tags is escaped. The budget counts the result (FR-011, NFR-004).
+   80,000 characters and 85,000 bytes. Each line keeps its original number; timestamps are
+   removed, a line over 2,000 characters is cut, with a note that says how much was left out, and
+   text that looks like our `<log>` tags is escaped. The budget counts the result (FR-011,
+   NFR-004).
 4. **Preview** (`--preview`) prints exactly what step 5 would send, then stops (FR-012).
 5. **Call the model** with the prompt file and the log inside `<log>` tags. Timeout of 60
    seconds, which covers reading the whole answer, and at most one retry (FR-009, NFR-003). There
@@ -80,7 +81,8 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
   for what it must catch and for look-alikes it must leave alone, such as commit hashes and
   UUIDs. A marker replaces text inside its line, and a multi-line private key becomes one
   marker per line, so the numbering never changes (FR-004). When a value's end is unclear, the
-  pattern takes more, not less: too much redacted is a nuisance, too little is a leak.
+  pattern takes more, not less: too much redacted is a nuisance, too little is a leak. The formats
+  we don't cover are listed in the spec's clarifications.
 - **The prompt is a versioned file,** `prompts/explain-log.v1.md`. It says the log is data, not
   instructions (GR-005), lists the categories, and asks for the earliest error that explains
   the failure (FR-006). Changing it means a new version and a new eval run.
@@ -173,12 +175,12 @@ into the Commands section of CLAUDE.md in the task that adds them.
 
 ## Budgets
 
-| Budget            | How the plan meets it                                                                                                                                                                                                                                                             |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Time (NFR-001)    | One call to a fast model; steps 1–4 are local. The eval run measures p95.                                                                                                                                                                                                         |
-| Cost (NFR-002)    | Haiku 5.5 costs US$0.10 / US$0.50 per million input / output tokens. A full-size log is 20–27k input tokens plus about 2k of prompt, and the answer with thinking is 1–4k tokens: about US$0.005. Each call's cost is logged, from a dated price table in `src/model/pricing.ts`. |
-| Steps (NFR-003)   | Our own retry, with the SDK's retries off: at most 2 calls.                                                                                                                                                                                                                       |
-| Context (NFR-004) | Measured on the formatted text that is actually sent.                                                                                                                                                                                                                             |
+| Budget            | How the plan meets it                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Time (NFR-001)    | One call to a fast model; steps 1–4 are local. The eval run measures p95.                                                                                                                                                                                                                                                                                                   |
+| Cost (NFR-002)    | Haiku 5.5 costs US$0.10 / US$0.50 per million input / output tokens. A full-size log is 20–27k input tokens plus about 2k of prompt, and the answer with thinking is 1–4k tokens: about US$0.005. Each call's cost is logged, from a dated price table in `src/model/pricing.ts`. The byte limit keeps the worst case, two full calls, under US$0.04, and a test checks it. |
+| Steps (NFR-003)   | Our own retry, with the SDK's retries off: at most 2 calls.                                                                                                                                                                                                                                                                                                                 |
+| Context (NFR-004) | Characters and bytes, measured on the formatted text that is actually sent.                                                                                                                                                                                                                                                                                                 |
 
 ## Checks against CLAUDE.md
 
@@ -237,6 +239,12 @@ into the Commands section of CLAUDE.md in the task that adds them.
   and its value hides the secret from the patterns: `DB_PASSWORD` in color, then `=value`. It
   happens inside `redact()`, so no caller can forget it. Evidence is quoted from the redacted
   log, so it has no color codes either (FR-005). Found in the review of pull request 1.
+- 2026-12-02 — _Why a limit in bytes too?_ A token covers at least one byte, so bytes are an upper
+  limit for tokens, and characters are not: one emoji is two characters and up to four tokens. The
+  prompt, the answer schema and the note about the lines are about 7,000 bytes, so 85,000 bytes of
+  log keep a request under 100,000 input tokens, with some room for what the API adds for
+  structured outputs. Above that the price is five times higher. Found in the review of pull
+  request 1.
 
 ## Open questions
 
