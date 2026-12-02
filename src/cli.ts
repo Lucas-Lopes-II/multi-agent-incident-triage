@@ -104,5 +104,14 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : inspect(error);
 }
 
+// The reader can close early, as in "--preview | head". The output was cut, so the status is 1
+// (FR-010), but it isn't a crash, so there is no stack trace.
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  if (error.code !== 'EPIPE') {
+    throw error;
+  }
+  process.exit(1);
+});
+
 // Setting the exit code, not calling process.exit(), lets stdout finish writing first.
 process.exitCode = await main();

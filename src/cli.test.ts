@@ -1,8 +1,10 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runCli } from '../tests/support/run-cli.ts';
 import { Report } from './report/schema.ts';
@@ -142,6 +144,28 @@ describe('the explain-log command', () => {
       expect(stderr).toContain('Usage: node src/cli.ts <log file> [--preview]');
     },
   );
+
+  it('FR-010: stops quietly with 1 when the reader closes early, as in "--preview | head"', async () => {
+    const long = join(
+      await mkdtemp(join(tmpdir(), 'explain-log-')),
+      'long.log',
+    );
+    // Much more than a pipe holds, so the command is still writing when the reader leaves.
+    await writeFile(long, `${'x'.repeat(100)}\n`.repeat(5_000));
+    const cli = fileURLToPath(new URL('./cli.ts', import.meta.url));
+    // A real shell pipe: the ones Node opens for a child process hold the whole preview.
+    const script =
+      '{ "$0" "$1" "$2" --preview; echo "status $?" >&2; } | head -c 1';
+    const child = spawn('sh', ['-c', script, process.execPath, cli, long]);
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    await new Promise((resolve) => child.on('close', resolve));
+
+    expect(stderr).not.toMatch(/EPIPE|\n\s+at /);
+    expect(stderr).toContain('status 1');
+  });
 
   it('shows a stack trace only at debug level', async () => {
     const quiet = await runCli([missingLog, '--preview']);

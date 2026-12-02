@@ -1,7 +1,7 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { MAX_LOG_BYTES } from '../src/input/read-log.ts';
 import { fakeSecrets } from './support/fake-secrets.ts';
 import { runCli } from './support/run-cli.ts';
@@ -44,7 +44,10 @@ function largestLog(): { text: string; lineCount: number } {
 
 it('NFR-001: a 50 MB log is read, redacted and selected well within the time budget', async () => {
   const { text, lineCount } = largestLog();
-  const file = join(await mkdtemp(join(tmpdir(), 'explain-log-')), 'big.log');
+  const dir = await mkdtemp(join(tmpdir(), 'explain-log-'));
+  // Without this, every run would leave 50 MB in the temp folder.
+  onTestFinished(() => rm(dir, { recursive: true }));
+  const file = join(dir, 'big.log');
   await writeFile(file, text);
 
   // The whole preview command, from start to output, as a user would run it.
