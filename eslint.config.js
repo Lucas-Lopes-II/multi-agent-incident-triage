@@ -3,7 +3,8 @@ import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['node_modules/', 'coverage/'] },
+  // The failure zoo's toy projects have their own lint setup, and one breaks it on purpose.
+  { ignores: ['node_modules/', 'coverage/', 'evals/*/zoo/'] },
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
