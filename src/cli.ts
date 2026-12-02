@@ -52,6 +52,14 @@ function readSettings(args: string[], env: NodeJS.ProcessEnv): Settings {
         '--preview to see what would be sent, without calling the model.',
     );
   }
+  // The key goes in an HTTP header. An invalid character there makes fetch fail with an error that
+  // can hold the key, and that looks like a network problem.
+  if (!/^[\x21-\x7e]+$/.test(apiKey)) {
+    throw new Error(
+      'ANTHROPIC_API_KEY has a character that no key has, such as a space, a line break or "…". ' +
+        'Copy the key again.',
+    );
+  }
   return { file, logLevel, preview: false, apiKey };
 }
 

@@ -125,6 +125,19 @@ describe('the explain-log command', () => {
     expect(stderr).not.toContain('run.started');
   });
 
+  it('stops before any work when ANTHROPIC_API_KEY has a character no key has, without showing it', async () => {
+    const { status, stdout, stderr } = await runCli(['does-not-exist.log'], {
+      ANTHROPIC_API_KEY: 'sk-test…key',
+      LOG_LEVEL: 'debug',
+    });
+
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('ANTHROPIC_API_KEY');
+    expect(stderr).toContain('Copy the key again');
+    expect(stderr).not.toContain('sk-test');
+  });
+
   it('stops before any work when LOG_LEVEL is not a level, and names the setting', async () => {
     const { status, stderr } = await runCli([failedLog, '--preview'], {
       LOG_LEVEL: 'loud',
