@@ -134,7 +134,9 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   personal data with a marker that names their kind, such as `[REDACTED:github-token]`. It
   covers at least: GitHub tokens, cloud access keys, private keys, JSON Web Tokens,
   authorization headers, passwords in URLs, values of variables whose names suggest a secret
-  (such as `PASSWORD`, `SECRET`, `TOKEN` or `API_KEY`), and email addresses.
+  (such as `PASSWORD`, `DB_PASS`, `SECRET`, `TOKEN`, `API_KEY` or `ENCRYPTION_KEY`), values of
+  command-line flags with such a name (`--password=value` and `--password value`), and email
+  addresses. Color codes in the log SHALL NOT hide a secret.
 - GR-002 — The report SHALL NOT contain anything that was redacted.
 - GR-003 — IF redaction fails for any reason, THEN the explainer SHALL stop with an error and
   send nothing.
@@ -188,7 +190,8 @@ attack. The README's limitations section will say so.
 ### Budgets
 
 - NFR-001 — Time: p95 under 30 seconds per log, from start to report.
-- NFR-002 — Cost: under US$0.03 of model usage per log on average, and never over US$0.10.
+- NFR-002 — Cost: under US$0.03 of model usage per log on average, and never over US$0.10. IF a
+  retry could pass US$0.10, THEN the explainer SHALL stop with a clear error instead of retrying.
 - NFR-003 — Steps: at most two model calls per log (the first try and one retry, FR-009).
 - NFR-004 — Context: at most 80,000 characters of log sent to the model per call.
 - NFR-005 — Evals: a full eval run costs under US$1, and it runs only with the maintainer's OK.
@@ -201,6 +204,17 @@ attack. The README's limitations section will say so.
 - 2026-11-28 — _Are the budgets right?_ Yes, as proposed. The cost budget points the plan to a
   small, fast model. If that model can't reach the minimum scores, we change the budget here
   first.
+- 2026-12-02 — _Does the name of a missing secret stay visible?_ Yes, when the value is itself
+  the name of a secret variable: all capitals, with an underscore before a secret word, as in
+  `Missing required secret: NPM_TOKEN`. The name is often the cause of the failure. Anything else
+  after `secret:` is redacted. The risk we accept is a real password with exactly that shape.
+- 2026-12-02 — _Are flags with a space, such as `--password value`, redacted?_ Yes. The word after
+  the flag may be harmless, as in an error message about the flag, and redacting too much is the
+  safer mistake. Short flags such as `-p` are out of scope, because they mean too many things.
+- 2026-12-02 — _Is "never over US$0.10" enforced?_ Before the retry, yes (NFR-002): a retry sends
+  the same request, so it is expected to cost what the first try did. The risk we accept is one
+  first call on very unusual text: over 100,000 input tokens, higher prices apply, and that call
+  alone could come close to the limit or pass it. A normal full-size log costs about US$0.005.
 
 ## Open questions
 

@@ -117,7 +117,7 @@ created: 2026-11-28
 
 ## Phase 4 — Eval set and results
 
-- [ ] **(maintainer)** Push the repository to GitHub, so the failure zoo can run there.
+- [x] **(maintainer)** Push the repository to GitHub, so the failure zoo can run there.
 - [ ] **T14 · Failure zoo: workflow and Node.js projects** —
       `test(001): add the failure zoo with Node.js cases`
   - `evals/001-log-explainer/zoo/node/`: one small project per failure (a failing test, a

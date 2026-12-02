@@ -39,15 +39,17 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
 ## How it works
 
 1. **Read** the file. Stop if it is empty, is not text, or is over 50 MB (FR-001, FR-002).
-2. **Redact** the whole log and count the matches by kind (GR-001). Any error stops the run
-   before anything is sent (GR-003). No flag can skip this step (GR-004).
+2. **Redact** the whole log: remove the color codes, then replace the secrets and count the
+   matches by kind (GR-001). Any error stops the run before anything is sent (GR-003). No flag
+   can skip this step (GR-004).
 3. **Select and format.** From the end of the log backwards, keep lines while they fit in
-   80,000 characters. Each line keeps its original number; timestamps and color codes are
-   removed, and a line over 2,000 characters is cut, with a note that says how much was left
-   out (FR-011, NFR-004).
+   80,000 characters. Each line keeps its original number; timestamps are removed, a line over
+   2,000 characters is cut, with a note that says how much was left out, and text that looks
+   like our `<log>` tags is escaped. The budget counts the result (FR-011, NFR-004).
 4. **Preview** (`--preview`) prints exactly what step 5 would send, then stops (FR-012).
 5. **Call the model** with the prompt file and the log inside `<log>` tags. Timeout of 60
-   seconds and at most one retry (FR-009, NFR-003).
+   seconds, which covers reading the whole answer, and at most one retry (FR-009, NFR-003). There
+   is no retry when it could take the log over US$0.10 (NFR-002).
 6. **Validate** the answer against the schema and check every evidence line (FR-003, FR-005).
 7. **Assemble** the report: the model's part plus context notes computed by code. Print it and
    exit with 0; any failure exits with 1 (FR-010).
@@ -70,11 +72,15 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
   out the rest. Evidence still quotes the full line from the redacted log.
 - **We own the retry.** The SDK's automatic retries are off (`maxRetries: 0`), because they
   would add hidden calls beyond NFR-003. Our single retry covers an invalid answer, a timeout,
-  a refusal and a temporary API error.
+  a refusal, a temporary API error and an answer that can't be read, such as a dropped
+  connection.
+- **We own the time limit too.** The SDK's timeout stops counting when the response headers
+  arrive, so a stalled body would wait forever. Our limit covers the whole call.
 - **Redaction is our own code.** There is one pattern per kind in GR-001. Each pattern has tests
   for what it must catch and for look-alikes it must leave alone, such as commit hashes and
   UUIDs. A marker replaces text inside its line, and a multi-line private key becomes one
-  marker per line, so the numbering never changes (FR-004).
+  marker per line, so the numbering never changes (FR-004). When a value's end is unclear, the
+  pattern takes more, not less: too much redacted is a nuisance, too little is a leak.
 - **The prompt is a versioned file,** `prompts/explain-log.v1.md`. It says the log is data, not
   instructions (GR-005), lists the categories, and asks for the earliest error that explains
   the failure (FR-006). Changing it means a new version and a new eval run.
@@ -227,6 +233,10 @@ into the Commands section of CLAUDE.md in the task that adds them.
   Zod answer, with the parts used more than once written out in place: the SDK's
   `zodOutputFormat` moves them into `$defs`, which the API rejects beside the top-level `anyOf`
   of the three answer shapes. Found in the first real run, during T12.
+- 2026-12-02 — _Why are color codes removed before redaction, not after?_ A code between a name
+  and its value hides the secret from the patterns: `DB_PASSWORD` in color, then `=value`. It
+  happens inside `redact()`, so no caller can forget it. Evidence is quoted from the redacted
+  log, so it has no color codes either (FR-005). Found in the review of pull request 1.
 
 ## Open questions
 
