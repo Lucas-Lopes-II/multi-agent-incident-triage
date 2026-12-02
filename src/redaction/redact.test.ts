@@ -3,6 +3,7 @@ import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { marker, redact } from './redact.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
+const ESC = String.fromCharCode(27);
 
 describe('redact: secrets found by their context', () => {
   it.each([
@@ -78,6 +79,108 @@ describe('redact: secrets found by their context', () => {
     },
   );
 
+  // Redacting more than the secret is fine in these, so they only check that it is gone.
+  it.each([
+    ['a value with a comma', (s: string) => `DB_PASSWORD=ab,${s}`],
+    ['a value with a semicolon', (s: string) => `DB_PASSWORD=ab;${s}`],
+    ['a value after a mask', (s: string) => `DB_PASSWORD=***,${s}`],
+    ['escaped JSON', (s: string) => `{\\"password\\":\\"${s}\\"}`],
+    ['escaped JSON, spaced', (s: string) => `{\\"password\\": \\"a ${s}\\"}`],
+    ['an escaped quote', (s: string) => `{"password":"ab\\"${s}"}`],
+    [
+      'an escaped quote in escaped JSON',
+      (s: string) => `{\\"password\\":\\"ab\\\\\\"${s}\\"}`,
+    ],
+    ['a quoted value cut off by the line', (s: string) => `PASSWORD="a ${s}`],
+    [
+      'JSON inside a secret field',
+      (s: string) => `credentials: {"api_key": "a ${s}"}`,
+    ],
+    ['a nested object', (s: string) => `secret = { user: bob, pin: ${s} }`],
+    ['a name after a name', (s: string) => `token: password: ${s}`],
+    ['a chained assignment', (s: string) => `token = api_key = ${s}`],
+    ['a Ruby hash', (s: string) => `"password" => "a ${s}"`],
+    ['a Go assignment', (s: string) => `password := "a ${s}"`],
+    ['a URL password with "@"', (s: string) => `postgres://app:pa@${s}@db/x`],
+    ['a URL password with "/"', (s: string) => `postgres://app:pa/${s}@db/x`],
+    ['an ApiKey header', (s: string) => `Authorization: ApiKey ${s}`],
+    ['a Negotiate header', (s: string) => `Authorization: Negotiate ${s}`],
+    [
+      'an AWS signature header',
+      (s: string) =>
+        `Authorization: AWS4-HMAC-SHA256 Credential=x/eu, SignedHeaders=host, Signature=${s}`,
+    ],
+    [
+      'a digest header in a curl command',
+      (s: string) =>
+        `curl -H 'Authorization: Digest username="bob", response="${s}"' https://x`,
+    ],
+    ['a JSON array', (s: string) => `{"Authorization":["Bearer ${s}"]}`],
+    [
+      'Go headers',
+      (s: string) => `map[Authorization:[Bearer ${s}] Accept:[*]]`,
+    ],
+    ['a repeated scheme', (s: string) => `Authorization: Bearer Bearer ${s}`],
+    ['a short name', (s: string) => `DB_PASS=${s}`],
+    ['a camel-case name', (s: string) => `dbPass: ${s}`],
+    ['MYSQL_PWD', (s: string) => `MYSQL_PWD=${s}`],
+    ['an ODBC string', (s: string) => `Server=db;Uid=app;Pwd=${s};`],
+    ['a passphrase', (s: string) => `SSH_PASSPHRASE=${s}`],
+    ['an encryption key', (s: string) => `ENCRYPTION_KEY=${s}`],
+    [
+      'an Azure connection string',
+      (s: string) => `AccountName=shop;AccountKey=${s}==;EndpointSuffix=x`,
+    ],
+    ['a flag with a space', (s: string) => `mysql --password ${s} -h db`],
+    ['a quoted flag value', (s: string) => `cli --api-key "a ${s}" --json`],
+  ])('GR-001: no part of the secret survives in %s', (_name, makeLine) => {
+    const secret = fakeSecrets.password();
+
+    expect(redact(makeLine(secret)).text).not.toContain(secret);
+  });
+
+  it('GR-001: color codes do not hide a secret', () => {
+    const password = fakeSecrets.password();
+    const credential = fakeSecrets.password();
+    const email = fakeSecrets.email();
+    const [user, host] = email.split('@') as [string, string];
+    const log = [
+      `${ESC}[32mDB_PASSWORD${ESC}[0m=${password}`,
+      `${ESC}[1mAuthorization${ESC}(B${ESC}[m: ${ESC}[33mBearer ${credential}${ESC}[0m`,
+      `Author: ${ESC}[36m${user}${ESC}[0m@${host}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        'DB_PASSWORD=[REDACTED:secret-variable]',
+        'Authorization: Bearer [REDACTED:authorization-header]',
+        'Author: [REDACTED:email]',
+      ].join('\n'),
+      counts: { 'secret-variable': 1, 'authorization-header': 1, email: 1 },
+    });
+  });
+
+  it('removes color codes and terminal links, and keeps the text', () => {
+    const colored = `${ESC}[1;31mError${ESC}[0m: tests failed`;
+    const link = `See ${ESC}]8;;https://example.com${ESC}\\the docs${ESC}]8;;${ESC}\\`;
+
+    expect(redact(`${colored}\n${link}`).text).toBe(
+      'Error: tests failed\nSee the docs',
+    );
+  });
+
+  it('FR-004: a terminal link that never ends does not swallow the next lines', () => {
+    const log = `See ${ESC}]8;;https://example.com\nsecond\nthird${ESC}\\`;
+
+    expect(redact(log).text.split('\n')).toHaveLength(3);
+  });
+
+  it('GR-001: redacts a value that only looks like a variable name in part', () => {
+    expect(redact('Wrong secret: MY-SECRET_TOKEN')).toMatchObject({
+      counts: { 'secret-variable': 1 },
+    });
+  });
+
   it('GR-001: redacts an AWS secret key through its variable name', () => {
     const secret = fakeSecrets.awsSecretKey();
     const result = redact(`AWS_SECRET_ACCESS_KEY=${secret}`);
@@ -133,6 +236,33 @@ describe('redact: secrets found by their context', () => {
     ['a missing secret', 'Error: DB_PASSWORD: undefined'],
     ['a secret GitHub already masked', 'NPM_TOKEN: ***'],
     ['an empty secret', 'API_KEY=""'],
+    ['an empty secret in escaped JSON', '{\\"token\\":\\"\\"}'],
+    ['a null secret in compact JSON', '{"password":null,"user":"bob"}'],
+    [
+      'the name of a missing secret',
+      'Error: Missing required secret: NPM_TOKEN',
+    ],
+    ['a list of missing secrets', 'Missing secrets: NPM_TOKEN, DB_PASSWORD'],
+    // File names and line numbers are the clue the model needs most.
+    [
+      'a file name with a line number',
+      'src/auth/token.ts:12:5 - error TS2322: wrong type',
+    ],
+    ['a Go file with a line number', '    password_test.go:42: got 1, want 2'],
+    ['a stack frame', '    at check (/app/src/secret.js:10:3)'],
+    ['the line after a label', 'Missing credentials:\nRun npm login first'],
+    ['the working folder', 'PWD=/home/runner/work/shop'],
+    ['the previous folder', 'OLDPWD=/home/runner'],
+    ['words that contain "pass"', 'tests passed: 12, bypass=on, compass: x'],
+    ['other keys', 'cache-key: node-24, primary_key=id, key: value'],
+    [
+      'a password read from stdin',
+      'docker login --password-stdin ghcr.io -u bot',
+    ],
+    [
+      'a registry URL with a port and a scope',
+      'GET http://localhost:4873/@types/node 200',
+    ],
   ])('GR-001: leaves %s alone', (_name, line) => {
     expect(redact(line)).toEqual({ text: line, counts: {} });
   });
@@ -271,6 +401,8 @@ describe('redact: hostile logs', () => {
     'password',
     // jwt: every "eyJ" after a "-" could start a token.
     'eyJ-',
+    // url-password: every URL could have a password that ends much later.
+    'x://u:',
   ])(
     'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
     (unit) => {

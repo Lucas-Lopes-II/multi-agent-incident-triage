@@ -18,18 +18,26 @@ export class RedactionError extends Error {
   }
 }
 
+// Color codes (CSI sequences), terminal links (OSC sequences) and the shorter escape codes. All
+// start with the ESC control character, which is why the control-character lint rule is off here.
+// None of them matches a line break, so every line keeps its number (FR-004).
+const ANSI_CODES =
+  // eslint-disable-next-line no-control-regex
+  /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\r\n]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?/g;
+
 export function marker(kind: SecretKind): string {
   return `[REDACTED:${kind}]`;
 }
 
 /**
- * Replaces every secret with a marker that names its kind, keeping the number of lines.
+ * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
+ * codes are removed first: one between a name and its value would hide the secret.
  * It returns the whole redacted text or throws a RedactionError: never a partial result.
  */
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    let redacted = text;
+    let redacted = text.replace(ANSI_CODES, '');
 
     for (const pattern of SECRET_PATTERNS) {
       const result = replaceSecrets(redacted, pattern);

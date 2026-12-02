@@ -117,6 +117,8 @@ const plants: Record<SecretKind, () => Plant> = {
 
 const kinds = Object.keys(plants) as SecretKind[];
 
+const ESC = String.fromCharCode(27);
+
 /** A failed deploy job with the planted lines in the middle. */
 function deployLog(planted: readonly string[]): string {
   return [
@@ -192,4 +194,38 @@ describe('planted secrets never leak', () => {
       expect(report.contextNotes.redacted).toEqual({ [kind]: count });
     },
   );
+
+  it('a full run sends no colored secret to the model, and puts none in the report', async () => {
+    const password = fakeSecrets.password();
+    const credential = fakeSecrets.password();
+    const log = deployLog([
+      `${ESC}[32mDB_PASSWORD${ESC}[0m=${password}`,
+      `${ESC}[1mAuthorization${ESC}[0m: Bearer ${credential}`,
+    ]);
+    const model = createFakeModel([
+      {
+        answer: {
+          status: 'failure found',
+          summary: 'The deploy script failed.',
+          confidence: 'medium',
+          category: 'configuration error',
+          failedStep: 'Run ./deploy.sh',
+          cause: 'The deploy script exited with code 1.',
+          evidenceLines: [2, 3],
+          nextSteps: [
+            { action: 'Check the credentials.', reason: 'Used last.' },
+          ],
+        } satisfies ModelAnswer,
+      },
+    ]);
+
+    const report = await explainLog(log, {
+      model,
+      logger: capturingLogger().logger,
+    });
+
+    const everything = JSON.stringify([model.requests, report]);
+    expect(everything).not.toContain(password);
+    expect(everything).not.toContain(credential);
+  });
 });
