@@ -10,7 +10,10 @@ export const MAX_LINE_CHARS = 2_000;
 export type LineRange = { from: number; to: number };
 
 export type SelectedContext = {
-  /** What the model sees: one line per log line, as "<number><tab><text>". */
+  /**
+   * What the model sees: one line per log line, as "<number><tab><text>", with anything that
+   * looks like our <log> tags escaped.
+   */
   text: string;
   /** The original line numbers the model sees. One range for now; spec 002 may send several. */
   linesSeen: LineRange[];
@@ -19,11 +22,6 @@ export type SelectedContext = {
 
 // GitHub Actions starts every line with a timestamp like "2026-11-28T10:15:42.1234567Z ".
 const ACTIONS_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z /;
-
-// Color codes (CSI sequences) and terminal links (OSC sequences). Both start with the ESC
-// control character, which is why the control-character lint rule is off here.
-// eslint-disable-next-line no-control-regex
-const ANSI_CODES = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
 /**
  * Splits a log into lines the way editors number them, so "line 412" means the same thing in
@@ -64,14 +62,23 @@ export function selectContext(log: string): SelectedContext {
 }
 
 function formatLine(number: number, line: string): string {
-  const clean = line.replace(ACTIONS_TIMESTAMP, '').replace(ANSI_CODES, '');
-  return `${String(number)}\t${capLine(clean)}`;
+  const text = capLine(line.replace(ACTIONS_TIMESTAMP, ''));
+  return `${String(number)}\t${escapeLogTags(text)}`;
 }
 
 function capLine(line: string): string {
   if (line.length <= MAX_LINE_CHARS) {
     return line;
   }
-  const leftOut = line.length - MAX_LINE_CHARS;
-  return `${line.slice(0, MAX_LINE_CHARS)}… [line cut: ${String(leftOut)} more characters]`;
+  // An emoji takes two characters here, and half of one is not valid text.
+  const cutsAnEmoji = /[\uD800-\uDBFF]/.test(line.charAt(MAX_LINE_CHARS - 1));
+  const end = cutsAnEmoji ? MAX_LINE_CHARS - 1 : MAX_LINE_CHARS;
+  return `${line.slice(0, end)}… [line cut: ${String(line.length - end)} more characters]`;
+}
+
+// A log line that looks like one of our tags could end the log early and pose as instructions
+// (GR-005). It happens here, before the budget is counted, because it makes the text longer
+// (NFR-004). Only the text sent changes: evidence is quoted from the redacted log itself.
+function escapeLogTags(text: string): string {
+  return text.replace(/<(\/?log\b)/gi, '&lt;$1');
 }

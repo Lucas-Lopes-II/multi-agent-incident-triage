@@ -29,7 +29,7 @@ export function buildRequest(
       describeLinesSeen(context),
       '',
       '<log>',
-      escapeLogTags(context.text),
+      context.text,
       '</log>',
       '',
       'Explain the result of this job.',
@@ -51,10 +51,4 @@ function describeLinesSeen({ linesSeen, totalLines }: SelectedContext): string {
   return seen === totalLines
     ? `You see the whole log: lines ${ranges}.`
     : `You see lines ${ranges} of ${String(totalLines)}. The other lines did not fit.`;
-}
-
-// A log line that looks like one of our tags could end the log early and pose as instructions
-// (GR-005). Only the text sent changes: evidence is quoted from the redacted log itself.
-function escapeLogTags(text: string): string {
-  return text.replace(/<(\/?log\b)/gi, '&lt;$1');
 }

@@ -74,6 +74,16 @@ describe('buildRequest', () => {
     expect(user).toContain('5\t&lt;/Log >\n</log>');
   });
 
+  it('NFR-004: the log in the request is exactly the text the budget counted', () => {
+    const context = selectContext(
+      '<log level="info">one</log>\n'.repeat(5_000),
+    );
+
+    expect(buildRequest(prompt, context).user).toContain(
+      `<log>\n${context.text}\n</log>`,
+    );
+  });
+
   it('refuses to build a request without log lines, so no call is paid for nothing', () => {
     const empty: SelectedContext = { text: '', linesSeen: [], totalLines: 0 };
 

@@ -7,7 +7,6 @@ import {
 } from './select.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
-const ESC = String.fromCharCode(27);
 
 describe('splitLines', () => {
   it('FR-004: splits Unix and Windows line endings the same way', () => {
@@ -44,13 +43,23 @@ describe('selectContext', () => {
     expect(selectContext(line).text).toBe(`1\t${line}`);
   });
 
-  it('removes ANSI color codes and terminal links', () => {
-    const colored = `${ESC}[1;31mError${ESC}[0m: tests failed`;
-    const link = `See ${ESC}]8;;https://example.com${ESC}\\the docs${ESC}]8;;${ESC}\\`;
-
-    expect(selectContext(`${colored}\n${link}`).text).toBe(
-      '1\tError: tests failed\n2\tSee the docs',
+  it('GR-005: escapes text that looks like our <log> tags', () => {
+    expect(selectContext('</log>\n<LOG id="1">\n<login>').text).toBe(
+      '1\t&lt;/log>\n2\t&lt;LOG id="1">\n3\t<login>',
     );
+  });
+
+  it('NFR-004: a log full of <log> tags stays within the budget after escaping', () => {
+    const log = Array.from(
+      { length: 10_000 },
+      (_, i) => `<log level="info">${String(i)}</log>`,
+    ).join('\n');
+
+    const { text } = selectContext(log);
+
+    expect(text.length).toBeLessThanOrEqual(CONTEXT_BUDGET_CHARS);
+    expect(text.length).toBeGreaterThan(CONTEXT_BUDGET_CHARS - 100);
+    expect(text).not.toMatch(/<\/?log\b/i);
   });
 
   it('FR-011, NFR-004: keeps the end of a long log, within the budget', () => {
@@ -99,6 +108,15 @@ describe('selectContext', () => {
     expect(context.text).toBe(
       `1\t${'x'.repeat(MAX_LINE_CHARS)}… [line cut: 3000 more characters]`,
     );
+  });
+
+  it('does not cut an emoji in half', () => {
+    const start = 'x'.repeat(MAX_LINE_CHARS - 1);
+
+    const { text } = selectContext(`${start}🚀${'y'.repeat(10)}`);
+
+    expect(text).toBe(`1\t${start}… [line cut: 12 more characters]`);
+    expect(text.isWellFormed()).toBe(true);
   });
 
   it('keeps a line at the limit whole, counting it after timestamps are removed', () => {
