@@ -6,14 +6,20 @@ import type {
 } from './client.ts';
 
 /** One scripted call: the answer to return, or the error to throw. */
-export type FakeReply = { answer: unknown } | { error: ModelCallError };
+export type FakeReply =
+  { answer: unknown; usage?: ModelUsage } | { error: ModelCallError };
 
 export type FakeModel = ModelClient & {
   /** Every request received, in order, so tests can check what would have been sent. */
   readonly requests: readonly ModelRequest[];
 };
 
-const NO_USAGE: ModelUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+/** What a call costs unless the script says otherwise. Never 0, so a lost cost shows in tests. */
+export const FAKE_USAGE: ModelUsage = {
+  inputTokens: 1_000,
+  outputTokens: 100,
+  costUsd: 0.001,
+};
 
 /** A model for tests. It replays a script, so tests never call the network or pay for a call. */
 export function createFakeModel(script: readonly FakeReply[]): FakeModel {
@@ -36,7 +42,8 @@ export function createFakeModel(script: readonly FakeReply[]): FakeModel {
       if ('error' in reply) {
         return Promise.reject(reply.error);
       }
-      return Promise.resolve({ answer: reply.answer, usage: NO_USAGE });
+      const { answer, usage = FAKE_USAGE } = reply;
+      return Promise.resolve({ answer, usage });
     },
   };
 }

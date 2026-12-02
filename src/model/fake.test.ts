@@ -23,6 +23,20 @@ describe('createFakeModel', () => {
     expect(model.requests).toEqual([request, request]);
   });
 
+  it('NFR-002: every answer costs something, and the script can say how much', async () => {
+    const usage = { inputTokens: 1, outputTokens: 2, costUsd: 0.5 };
+    const model = createFakeModel([
+      { answer: 'one' },
+      { answer: 'two', usage },
+    ]);
+
+    const first = await model.explain(request);
+    const second = await model.explain(request);
+
+    expect(first.usage.costUsd).toBeGreaterThan(0);
+    expect(second.usage).toEqual(usage);
+  });
+
   it('fails a call the way the script says, such as a timeout', async () => {
     const timeout = new ModelCallError(
       'timeout',

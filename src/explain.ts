@@ -14,6 +14,9 @@ import { ModelAnswer, type Report } from './report/schema.ts';
 /** The first try and one retry: never more than two model calls per log (NFR-003). */
 export const MAX_MODEL_CALLS = 2;
 
+/** The most one log may cost (NFR-002). */
+export const MAX_COST_USD = 0.1;
+
 /** The run ended without a report. There is never a partial one (FR-009). */
 export class NoReportError extends Error {
   constructor(message: string, options: { cause: unknown }) {
@@ -119,6 +122,14 @@ async function explainRedacted(
       throw new NoReportError(
         `The model gave no valid answer in ${String(MAX_MODEL_CALLS)} tries, so no report ` +
           `was made. The last try: ${result.error.message}`,
+        { cause: result.error },
+      );
+    }
+    // A retry sends the same request, so it costs about what this try did.
+    if (spent.costUsd + (result.usage?.costUsd ?? 0) > MAX_COST_USD) {
+      throw new NoReportError(
+        `The model gave no valid answer, and another try could take this log over ` +
+          `US$${MAX_COST_USD.toFixed(2)}, so no report was made. This try: ${result.error.message}`,
         { cause: result.error },
       );
     }

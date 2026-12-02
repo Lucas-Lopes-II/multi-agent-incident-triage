@@ -7,7 +7,7 @@ import {
 } from './explain.ts';
 import { createLogger } from './logging/logger.ts';
 import { ModelCallError, type ModelCallProblem } from './model/client.ts';
-import { createFakeModel, type FakeReply } from './model/fake.ts';
+import { FAKE_USAGE, createFakeModel, type FakeReply } from './model/fake.ts';
 import type { ModelAnswer } from './report/schema.ts';
 
 const log = [
@@ -147,9 +147,7 @@ describe('explainLog', () => {
       model: 'fake',
       attempt: 2,
       outcome: 'valid-answer',
-      inputTokens: 0,
-      outputTokens: 0,
-      costUsd: 0,
+      ...FAKE_USAGE,
       durationMs: expect.any(Number) as unknown,
     });
     expect(events.at(-1)).toMatchObject({
@@ -157,6 +155,51 @@ describe('explainLog', () => {
       outcome: 'failure found',
       modelCalls: 2,
     });
+  });
+});
+
+describe('explainLog: the cost of a run', () => {
+  const costing = (costUsd: number) => ({
+    inputTokens: 1_000,
+    outputTokens: 100,
+    costUsd,
+  });
+
+  it('NFR-002: adds up the cost of every try, refused ones included', async () => {
+    const refused = new ModelCallError('refusal', 'The model declined.', {
+      retryable: true,
+      usage: costing(0.01),
+    });
+
+    const { events } = await explainWith([
+      { error: refused },
+      { answer: validAnswer, usage: costing(0.02) },
+    ]);
+
+    expect(events.at(-1)).toMatchObject({ event: 'run.finished' });
+    expect(events.at(-1)?.costUsd).toBeCloseTo(0.03, 6);
+  });
+
+  it('NFR-002: stops instead of retrying when the retry could pass the limit', async () => {
+    const { report, error, calls } = await explainWith([
+      { answer: 'not a report', usage: costing(0.06) },
+      { answer: validAnswer },
+    ]);
+
+    expect(calls).toBe(1);
+    expect(report).toBeUndefined();
+    expect(error).toBeInstanceOf(NoReportError);
+    expect((error as Error).message).toMatch(/US\$0\.10/);
+  });
+
+  it('NFR-002: retries when both tries fit in the limit', async () => {
+    const { report, calls } = await explainWith([
+      { answer: 'not a report', usage: costing(0.05) },
+      { answer: validAnswer },
+    ]);
+
+    expect(calls).toBe(2);
+    expect(report?.status).toBe('failure found');
   });
 });
 
