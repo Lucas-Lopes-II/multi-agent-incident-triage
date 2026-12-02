@@ -46,28 +46,45 @@ export function createAnthropicModel({
   fetch,
 }: AnthropicModelOptions): ModelClient {
   // The pipeline owns the single retry. The SDK's own retries would add calls beyond the
-  // two that NFR-003 allows.
+  // two that NFR-003 allows. Its logs are off because ANTHROPIC_LOG=debug prints the prompt on
+  // stdout, which must hold only the report.
   const client = new Anthropic({
     apiKey,
     maxRetries: 0,
-    timeout: timeoutMs,
+    logLevel: 'off',
     fetch,
   });
 
   return {
     model: MODEL,
     async explain(request: ModelRequest) {
+      // The SDK's own timeout stops counting when the response headers arrive. This one also
+      // covers the body, so an answer that stalls halfway counts as a failed try.
+      const timeLimit = AbortSignal.timeout(timeoutMs);
       let message;
       try {
-        message = await client.messages.create({
-          model: MODEL,
-          max_tokens: MAX_TOKENS,
-          output_config: { effort: 'medium', format: ANSWER_FORMAT },
-          system: request.system,
-          messages: [{ role: 'user', content: request.user }],
-        });
+        message = await client.messages.create(
+          {
+            model: MODEL,
+            max_tokens: MAX_TOKENS,
+            output_config: { effort: 'medium', format: ANSWER_FORMAT },
+            system: request.system,
+            messages: [{ role: 'user', content: request.user }],
+          },
+          { signal: timeLimit },
+        );
       } catch (error) {
-        throw toModelCallError(error, timeoutMs);
+        if (timeLimit.aborted) {
+          throw new ModelCallError(
+            'timeout',
+            `The model did not answer within ${String(timeoutMs / 1000)} seconds.`,
+            { retryable: true, cause: error },
+          );
+        }
+        throw toModelCallError(error);
+      }
+      if (!isMessage(message)) {
+        throw unreadableAnswer();
       }
 
       const usage = usageOf(message.usage);
@@ -99,6 +116,26 @@ export function createAnthropicModel({
   };
 }
 
+// The SDK returns whatever the server sent, such as a proxy's HTML page, typed as a message.
+function isMessage(value: unknown): value is Anthropic.Message {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'content' in value &&
+    Array.isArray(value.content) &&
+    'usage' in value
+  );
+}
+
+function unreadableAnswer(cause?: unknown): ModelCallError {
+  return new ModelCallError(
+    'api-error',
+    "The Anthropic API's answer could not be read: the connection dropped, or something else " +
+      'answered, such as a proxy. Check the network connection.',
+    { retryable: true, cause },
+  );
+}
+
 // The pipeline checks the answer against the schema. Text that isn't JSON is passed on as it
 // is, so it fails that check and the call is retried.
 function parseJson(text: string): unknown {
@@ -118,16 +155,14 @@ function usageOf(usage: Anthropic.Usage): ModelUsage {
   return { ...tokens, costUsd: callCostUsd(MODEL, tokens) };
 }
 
-/** Says whether another try could work. An error that isn't from the API is a bug, so it passes through. */
-function toModelCallError(error: unknown, timeoutMs: number): unknown {
-  // Subclasses before their parents: a timeout is a connection error, and both are API errors.
-  if (error instanceof Anthropic.APIConnectionTimeoutError) {
-    return new ModelCallError(
-      'timeout',
-      `The model did not answer within ${String(timeoutMs / 1000)} seconds.`,
-      { retryable: true, cause: error },
-    );
+/** Says whether another try could work. Any other error is a bug, so it passes through. */
+function toModelCallError(error: unknown): unknown {
+  // Reading the body failed: fetch throws a TypeError when the connection drops, and a
+  // SyntaxError when the body isn't JSON. The SDK passes both on as they are.
+  if (error instanceof TypeError || error instanceof SyntaxError) {
+    return unreadableAnswer(error);
   }
+  // Subclasses before their parents: a connection error is an API error too.
   if (error instanceof Anthropic.APIConnectionError) {
     return new ModelCallError(
       'api-error',

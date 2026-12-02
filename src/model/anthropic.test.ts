@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAnthropicModel } from './anthropic.ts';
 import { ModelCallError, type ModelRequest } from './client.ts';
 
@@ -86,6 +86,26 @@ async function failure(promise: Promise<unknown>): Promise<ModelCallError> {
     throw new Error('Expected the call to fail with a ModelCallError.');
   }
   return error;
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+/** A response whose body starts like an answer, and then does what `then` says. */
+function brokenResponse(
+  then: (body: ReadableStreamDefaultController<Uint8Array>) => void,
+): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"id": "msg_test", '));
+      then(controller);
+    },
+  });
+  return new Response(body, {
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 describe('createAnthropicModel', () => {
@@ -193,6 +213,102 @@ describe('createAnthropicModel', () => {
     const error = await failure(model.explain(request));
 
     expect(error).toMatchObject({ problem: 'timeout', retryable: true });
+  });
+
+  it('FR-009: gives the model 60 seconds', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const { model } = modelWith(() => messageResponse());
+
+    await model.explain(request);
+
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(60_000);
+  });
+
+  it('FR-009: an answer that starts and then stalls is a timeout too', async () => {
+    const stall = (_input: string | URL | Request, init?: RequestInit) =>
+      Promise.resolve(
+        brokenResponse((body) => {
+          init?.signal?.addEventListener('abort', () => {
+            body.error(new DOMException('Aborted.', 'AbortError'));
+          });
+        }),
+      );
+    const model = createAnthropicModel({
+      apiKey: 'test-key',
+      fetch: stall,
+      timeoutMs: 20,
+    });
+
+    const error = await failure(model.explain(request));
+
+    expect(error).toMatchObject({ problem: 'timeout', retryable: true });
+  });
+
+  it.each([
+    [
+      'a connection that drops in the middle of the answer',
+      () =>
+        brokenResponse((body) => {
+          body.error(new TypeError('terminated'));
+        }),
+    ],
+    [
+      'a JSON answer that is cut short',
+      () =>
+        brokenResponse((body) => {
+          body.close();
+        }),
+    ],
+    [
+      "a proxy's HTML page",
+      () =>
+        new Response('<html>Sign in</html>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+    ],
+    [
+      'JSON that is not a message',
+      () => Response.json({ status: 'please sign in' }),
+    ],
+  ])('FR-009: %s is a failed try, worth a retry', async (_name, respond) => {
+    const { model } = modelWith(respond);
+
+    const error = await failure(model.explain(request));
+
+    expect(error).toMatchObject({ problem: 'api-error', retryable: true });
+    expect(error.message).toMatch(/could not be read/);
+  });
+
+  it('FR-009: a rate limit (HTTP 429) is worth a retry', async () => {
+    const { model } = modelWith(() => errorResponse(429, 'rate_limit_error'));
+
+    const error = await failure(model.explain(request));
+
+    expect(error).toMatchObject({ problem: 'api-error', retryable: true });
+  });
+
+  it('FR-009: a network error is worth a retry', async () => {
+    const model = createAnthropicModel({
+      apiKey: 'test-key',
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+
+    const error = await failure(model.explain(request));
+
+    expect(error).toMatchObject({ problem: 'api-error', retryable: true });
+    expect(error.message).toMatch(/Could not reach/);
+  });
+
+  it('keeps the SDK quiet, so its debug logs never reach stdout', async () => {
+    vi.stubEnv('ANTHROPIC_LOG', 'debug');
+    const printed = (['debug', 'info', 'log'] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined),
+    );
+    const { model } = modelWith(() => messageResponse());
+
+    await model.explain(request);
+
+    for (const spy of printed) expect(spy).not.toHaveBeenCalled();
   });
 
   it.each([
