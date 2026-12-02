@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CONTEXT_BUDGET_BYTES,
   CONTEXT_BUDGET_CHARS,
   MAX_LINE_CHARS,
   selectContext,
@@ -87,6 +88,18 @@ describe('selectContext', () => {
     expect(context.text.length + 1 + nextLine.length).toBeGreaterThan(
       CONTEXT_BUDGET_CHARS,
     );
+  });
+
+  it('NFR-004: keeps a log full of symbols within the budget in bytes', () => {
+    // "✓" is one character and three bytes.
+    const lines = Array.from({ length: 5000 }, () => '✓'.repeat(40));
+
+    const { text, linesSeen } = selectContext(lines.join('\n'));
+    const bytes = Buffer.byteLength(text);
+
+    expect(bytes).toBeLessThanOrEqual(CONTEXT_BUDGET_BYTES);
+    expect(bytes).toBeGreaterThan(CONTEXT_BUDGET_BYTES - 200);
+    expect(linesSeen[0]?.to).toBe(5000);
   });
 
   it('FR-004: every number points at the same line in the original log', () => {

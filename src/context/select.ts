@@ -2,6 +2,12 @@
 export const CONTEXT_BUDGET_CHARS = 80_000;
 
 /**
+ * The same limit in bytes. A token covers at least one byte, so this keeps the request under the
+ * 100,000 tokens where the model's price goes up, whatever the log holds (NFR-002, NFR-004).
+ */
+export const CONTEXT_BUDGET_BYTES = 85_000;
+
+/**
  * Longer lines are cut, so one minified bundle or base64 blob can't push every other line out
  * of the budget. Error messages put what matters first, so the start of the line is kept.
  */
@@ -39,18 +45,20 @@ export function splitLines(log: string): string[] {
 export function selectContext(log: string): SelectedContext {
   const lines = splitLines(log);
   const kept: string[] = [];
-  let size = 0;
+  let chars = 0;
+  let bytes = 0;
 
   // From the end backwards, formatting only the lines that are kept: a 50 MB log has far more
   // lines than the budget holds.
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const formatted = formatLine(index + 1, lines[index] ?? '');
-    const added = formatted.length + (kept.length > 0 ? 1 : 0);
-    if (size + added > CONTEXT_BUDGET_CHARS) {
+    const lineBreak = kept.length > 0 ? 1 : 0;
+    chars += formatted.length + lineBreak;
+    bytes += Buffer.byteLength(formatted) + lineBreak;
+    if (chars > CONTEXT_BUDGET_CHARS || bytes > CONTEXT_BUDGET_BYTES) {
       break;
     }
     kept.push(formatted);
-    size += added;
   }
 
   const firstKept = lines.length - kept.length + 1;
