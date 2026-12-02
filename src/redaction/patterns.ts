@@ -26,12 +26,15 @@ const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
 // hold one.
 const VALUE_END = String.raw`(?:\\+[nrt]|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,\\*["']|&)`;
 
-// A marker that is the whole value, or a URL's password with the host after "@". One with other
-// text after it may have the rest of a secret there.
-const NOT_ONLY_A_MARKER = String.raw`(?!\\*["']?\[REDACTED:[a-z-]+\](?:@|${VALUE_END}))`;
+const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
-// A name can start here too: after an escape written as text, such as \n, \t or \u003c.
-const AFTER_ESCAPE = String.raw`(?<=\\(?:[nrt]|u[0-9a-f]{4}|x[0-9a-f]{2}))`;
+// A marker that is the whole value, alone or after "Bearer", or a URL's password with the host after
+// "@". One with other text after it may have the rest of a secret there.
+const NOT_ONLY_A_MARKER = String.raw`(?!b?\\*["']?(?:${AUTH_SCHEME}[ \t]+)?\[REDACTED:[a-z-]+\](?:@|${VALUE_END}))`;
+
+// An escape written as text, such as \n, \t or \u003c. A name can start right after one.
+const WRITTEN_ESCAPE = String.raw`\\(?:[nrt]|u[0-9a-f]{4}|x[0-9a-f]{2})`;
+const AFTER_ESCAPE = `(?<=${WRITTEN_ESCAPE})`;
 
 const SECRET_NAME = [
   'password',
@@ -71,30 +74,43 @@ const NOT_A_METHOD_LINE =
   String.raw`(?!(?:[a-z0-9_]{1,60}\.){0,20}(?-i:[A-Z])[a-z0-9_]{0,200}\.` +
   String.raw`(?![a-z0-9_]*?(?:${SECRET_NAME}))(?-i:[a-z])[a-z0-9_]{0,200}:\d{1,5}(?:->|[\s),]|$))`;
 
+// "pass: 12, fail: 3" counts tests. It needs another count next to it, since a password can be a
+// number too.
+const OTHER_COUNT = String.raw`\b(?:fail(?:ed|s|ures?)?|skip(?:ped|s)?|errors?|total|todo|tests)(?:\\*["'])?[ \t]{0,3}[:=][ \t]{0,3}`;
+const PASS_COUNT = String.raw`pass(?:\\*["'])?[ \t]{0,3}[:=][ \t]{0,3}\d{1,6}`;
+const NOT_A_TEST_COUNT =
+  String.raw`(?!${PASS_COUNT}[^a-z0-9\r\n]{1,8}${OTHER_COUNT}\d)` +
+  String.raw`(?!(?<=${OTHER_COUNT}\d{1,6}[^a-z0-9\r\n]{1,8})${PASS_COUNT}${VALUE_END})`;
+
 // PWD is also the shell's current folder.
 const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*[:=][ \t]*["']?(?:[\/~]|[a-z]:[\\\/]))`;
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-const NOT_A_VALUE = String.raw`(?!(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|\\*"\\*"|\\*'\\*')${VALUE_END})`;
+const NOT_A_VALUE = String.raw`(?!(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*')${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
 // says that it is missing: "Missing required secret: NPM_TOKEN" or "secret: NPM_TOKEN is not set".
 // It has only capitals and underscores, and comes after ": " (or in a list there), never after "=".
+// A quoted name needs a message without other quotes before it: {"type":"required","password": "…"}
+// is not such a message.
 const MISSING = String.raw`(?:missing|required|not[ ]set)\b`;
 const VARIABLE_NAME = '(?-i:(?:[A-Z]{1,40}_){1,10}[A-Z]{1,40})';
 const NOT_A_MISSING_NAME =
   String.raw`(?!(?<=\b${MISSING}[^\r\n:=]{0,80}:[ ])${VARIABLE_NAME}\.?${VALUE_END})` +
-  String.raw`(?!(?<=:[ ])${VARIABLE_NAME}[ ](?:(?:is|was|are)[ ])?${MISSING})`;
-const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=\b${MISSING}[^\r\n:=]{0,80}:[ ][^\r\n:=]{0,400})\\*["']${VARIABLE_NAME}\\*["'])`;
+  String.raw`(?!(?<=\b${MISSING}[^\r\n:="']{0,80}:[ ])\\*["']${VARIABLE_NAME}\\*["']\.?${VALUE_END})` +
+  String.raw`(?!(?<=:[ ])(?:\\*["'])?${VARIABLE_NAME}(?:\\*["'])?[ ](?:(?:is|was|are)[ ])?${MISSING})`;
+const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=\b${MISSING}[^\r\n:="']{0,80}:[ ][^\r\n:=]{0,400})\\*["']${VARIABLE_NAME}\\*["'])`;
 
-// The quote that closes a value is not an escaped one, and it has none of these after it:
-// - a letter, a digit or another quoted text, which the shell joins to the value;
+// The quote that closes a value is not an escaped one, nor one right after ": ", which opens another
+// value. It has none of these after it:
+// - a letter, a digit or another quoted text, which the shell joins to the value, unless it is part
+//   of an escape written as text, as in 'value'\nError;
 // - ": " and a quote, as in "{"api_key": "…"}", where a name would be taken for the value;
 // - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value.
 const CLOSING_QUOTE =
-  String.raw`(?<!\\|\\'|'\\*")\k<quote>` +
-  String.raw`(?!\\*["']?[a-z0-9]|[ \t]*[:=]+>?[ \t]*\\*["']|\\+''|\\*"'\\*")`;
+  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?)\k<quote>` +
+  String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|[ \t]*[:=]+>?[ \t]*b?\\*["']|\\+''|\\*"'\\*")`;
 
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`;
@@ -102,9 +118,11 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line when the quote never closes. An unquoted one ends at the next space, unless it opens a
 // bracket or names another value, as in credentials: {"api_key": "…"}: then the secret is further
-// on, and the rest of the line goes too. Bash writes a value with a line break as $'…'.
+// on, and the rest of the line goes too. "Bearer" or "Basic" goes together with the value after it.
+// Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
-  String.raw`(?:\$?(?<quote>\\*["'])(?:[^\r\n]*?${CLOSING_QUOTE}|[^\r\n]*)` +
+  String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
+  String.raw`(?:[$b]?(?<quote>\\*["'])(?:[^\r\n]*?${CLOSING_QUOTE}|[^\r\n]*)` +
   String.raw`|(?:[{[(]|\S*[:=>{[(](?=[ \t])|\S+(?=[ \t]+[:=]))[^\r\n]*|\S+)`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
@@ -116,7 +134,6 @@ const SEPARATOR =
   String.raw`|(?:\\*["'])?[ \t]*(?!::)[:=]+>?[ \t]*(?![:=>\s]))`;
 
 // "Bearer" and the like stay visible, and only the credential after them is replaced.
-const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 const AUTH_NAME = '(?:proxy-)?authorization';
 const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ONLY_A_MARKER}(?!${AUTH_SCHEME}(?:[ \t\r\n\\"'\]]|$))`;
 
@@ -182,7 +199,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // "Authorization":["Bearer …"], up to the "]", since the list can hold several credentials or
     // name the header again, as Node does: authorization: [ 'Authorization', 'Bearer …' ].
     regex: new RegExp(
-      String.raw`${AUTH_NAME}(?:\\*["'])?[ \t]*[:=]+>?[ \t]*\[[ \t]*\\*["'](?:${AUTH_SCHEME}[ \t]+){0,3}` +
+      String.raw`${AUTH_NAME}(?:\\*["'])?[ \t]*[:=]+>?[ \t]*\[[ \t]*b?\\*["'](?:${AUTH_SCHEME}[ \t]+){0,3}` +
         String.raw`(?![\s\\"']|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]\\*["'][ \t]*\])` +
         String.raw`(?<secret>[^\r\n]+?(?=\\*["'][ \t]*\])|[^\r\n]+)`,
       'gi',
@@ -192,7 +209,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // "Authorization": "Bearer …", and ['Authorization', 'Bearer …']
     regex: new RegExp(
-      String.raw`${AUTH_NAME}(?:(?:\\*["'])?[ \t]*[:=]+>?|\\*["'][ \t]*,)[ \t]*(?<quote>\\*["'])${AUTH_SECRET_START}${SECRET_TO_CLOSING_QUOTE}`,
+      String.raw`${AUTH_NAME}(?:(?:\\*["'])?[ \t]*[:=]+>?|\\*["'][ \t]*,)[ \t]*b?(?<quote>\\*["'])${AUTH_SECRET_START}${SECRET_TO_CLOSING_QUOTE}`,
       'gi',
     ),
   },
@@ -241,7 +258,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'secret-variable',
     // NAME=value, NAME: value, "name": "value", "name" => "value" and --name=value.
     regex: new RegExp(
-      String.raw`(?<![A-Za-z0-9_.-])${nameWith(SECRET_NAME_OR_PASS, NOT_A_FILE_LINE + NOT_A_METHOD_LINE + NOT_A_FOLDER)}` +
+      String.raw`(?<![A-Za-z0-9_.-])${nameWith(SECRET_NAME_OR_PASS, NOT_A_FILE_LINE + NOT_A_METHOD_LINE + NOT_A_FOLDER + NOT_A_TEST_COUNT)}` +
         String.raw`${SEPARATOR}${NOT_A_MISSING_NAME}${SECRET_VALUE}`,
       'gi',
     ),
@@ -257,11 +274,23 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'secret-variable',
-    // Lists: ['--name', 'value'] and ['x-api-key', 'value'] anywhere in them, and ['name', 'value']
-    // only at the start, since 'password', 'email' can also be a list of fields.
+    // The name and the value in separate fields: {"name":"DB_PASSWORD","value":"…"}, as AWS and
+    // Kubernetes print settings, and ParameterKey=DbPassword,ParameterValue=… The second field can
+    // have any name that ends in "value".
     regex: new RegExp(
-      String.raw`(?<!\\)(?:(?<=[[(][ \t]{0,4})|(?=\\*["'][a-z0-9_.]*-))(?<name>\\*["'])${nameWith(SECRET_NAME)}\k<name>` +
-        String.raw`(?:[ \t]*,[ \t]*|[ \t]+)(?=\\*["'])${NOT_A_MISSING_NAME_IN_A_LIST}${SECRET_VALUE}`,
+      String.raw`(?:name|key)(?:\\*["'])?[ \t]*[:=][ \t]*(?:b?\\*["'])?${nameWith(`${SECRET_NAME_OR_PASS}|authorization`)}` +
+        String.raw`(?:\\*["'])?(?:[ \t]*[,;][^\r\n{}]{0,100}?|[ \t]+[a-z_]{0,40}?)value(?:\\*["'])?[ \t]*[:=][ \t]*(?=\S)${SECRET_VALUE}`,
+      'gi',
+    ),
+  },
+  {
+    kind: 'secret-variable',
+    // Lists: ['--name', 'value'] and ['x-api-key', 'value'] anywhere in them, and ['name', 'value']
+    // only at the start, since 'password', 'email' can also be a list of fields. A "value" field that
+    // the pattern above has checked is not an item of a list.
+    regex: new RegExp(
+      String.raw`(?<!\\)(?:(?<=[[(][ \t]{0,4})b?|(?=\\*["'][a-z0-9_.]*-))(?<name>\\*["'])${nameWith(SECRET_NAME)}\k<name>` +
+        String.raw`(?:[ \t]*,[ \t]*|[ \t]+)(?=b?\\*["'])(?!\\*["'][a-z_]{0,40}value\\*["'][ \t]*:[ \t]*(?:\[REDACTED:|null\b|\\*"\\*"))${NOT_A_MISSING_NAME_IN_A_LIST}${SECRET_VALUE}`,
       'gi',
     ),
   },

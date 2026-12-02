@@ -162,6 +162,73 @@ describe('redact: secrets found by their context', () => {
       (s: string) => `rawHeaders: [ 'Host', 'x', 'X-Api-Key', '${s}' ]`,
     ],
     ['a Python pair', (s: string) => `data=[('password', '${s}')]`],
+    // Python's byte strings: b'…'.
+    [
+      'a header pair of byte strings',
+      (s: string) => `(b'authorization', b'Bearer ${s}')`,
+    ],
+    [
+      'an argument list of byte strings',
+      (s: string) => `[b'cli', b'--password', b'a ${s}']`,
+    ],
+    ['a pair of byte strings', (s: string) => `[(b'password', b'a ${s}')]`],
+    [
+      'a dictionary of byte strings',
+      (s: string) => `{b'Authorization': b'Bearer ${s}', b'token': b'a ${s}'}`,
+    ],
+    [
+      'a list in a dictionary of byte strings',
+      (s: string) => `{b'Authorization': [b'Bearer ${s}']}`,
+    ],
+    // The name and the value in separate fields.
+    [
+      'an AWS ECS setting',
+      (s: string) => `{"name":"DB_PASSWORD","value":"a ${s}"}`,
+    ],
+    [
+      'a name and a value in escaped JSON',
+      (s: string) => `{\\"name\\": \\"api-key\\", \\"value\\": \\"a ${s}\\"}`,
+    ],
+    [
+      'a header with a name and a value',
+      (s: string) => `{ name: 'Authorization', value: 'Bearer ${s}' }`,
+    ],
+    [
+      'a name and a value with a field between them',
+      (s: string) => `{"name":"DB_PASSWORD","type":"string","value":"${s}"}`,
+    ],
+    [
+      'a Go struct with a name and a value',
+      (s: string) => `{Name:DB_PASSWORD Value:${s} ValueFrom:nil}`,
+    ],
+    [
+      'a CloudFormation parameter',
+      (s: string) => `ParameterKey=DbPassword,ParameterValue=${s}`,
+    ],
+    [
+      'a field that ends in "value"',
+      (s: string) => `{"name":"db_password","default_value":"a ${s}"}`,
+    ],
+    [
+      'a Go struct with a field that ends in "Value"',
+      (s: string) => `{Key:API_KEY StringValue:${s} Type:text}`,
+    ],
+    ['a pair with the plain name "pass"', (s: string) => `key=pass,value=${s}`],
+    ['a scheme before the value', (s: string) => `x-api-key: Bearer ${s}`],
+    ['a scheme and a name', (s: string) => `auth-token: Basic pin : ${s}`],
+    [
+      'a scheme and a flag',
+      (s: string) => `--credentials basic --password ${s}`,
+    ],
+    ['a scheme and a quote', (s: string) => `x-api-key: Bearer "a ${s}"`],
+    [
+      'byte strings inside a byte string',
+      (s: string) => `b'credentials': b'{b'api_key': b'(${s}'}'`,
+    ],
+    [
+      'a header value that starts with a written line break',
+      (s: string) => `{"header":"Authorization","content":"\\nBearer ${s}"}`,
+    ],
     // The plain name "pass".
     [
       'a config object with "pass"',
@@ -306,6 +373,56 @@ describe('redact: secrets found by their context', () => {
     });
   });
 
+  it.each([
+    ['\\n', 'a written line break after a quoted value'],
+    ['\\r\\n', 'a written Windows line break'],
+    ['\\t', 'a written tab'],
+    ['\\u003c', "Go's escaped <"],
+  ])('GR-001: keeps what comes after %s (%s)', (escaped) => {
+    const secret = fakeSecrets.password();
+    const rest = `${escaped}Error: connection refused"}`;
+
+    expect(redact(`{"out":"Login with password: '${secret}'${rest}`)).toEqual({
+      text: `{"out":"Login with password: [REDACTED:secret-variable]${rest}`,
+      counts: { 'secret-variable': 1 },
+    });
+  });
+
+  it('GR-001: counts each byte string once, and keeps what comes after it', () => {
+    const log = [
+      `{b'Authorization': b'Bearer ${fakeSecrets.password()}', b'status': 401}`,
+      `{b'Authorization': [b'Bearer ${fakeSecrets.password()}'], b'status': 401}`,
+      `{b'token': b'${fakeSecrets.githubToken()}', b'secret': b''}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        "{b'Authorization': b'Bearer [REDACTED:authorization-header]', b'status': 401}",
+        "{b'Authorization': [b'Bearer [REDACTED:authorization-header]'], b'status': 401}",
+        "{b'token': b'[REDACTED:github-token]', b'secret': b''}",
+      ].join('\n'),
+      counts: { 'authorization-header': 2, 'github-token': 1 },
+    });
+  });
+
+  it('GR-001: counts a name and a value in separate fields once, and keeps the fields', () => {
+    const secret = fakeSecrets.password();
+    const log = [
+      `{"name":"db-password","value":"${secret}","type":"string"}`,
+      `{"name":"x-token","value":null,"id":"a-1"}`,
+      `x-api-key: Bearer ${fakeSecrets.jwt()}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        '{"name":"db-password","value":[REDACTED:secret-variable],"type":"string"}',
+        '{"name":"x-token","value":null,"id":"a-1"}',
+        'x-api-key: Bearer [REDACTED:jwt]',
+      ].join('\n'),
+      counts: { 'secret-variable': 1, jwt: 1 },
+    });
+  });
+
   it('GR-001: keeps what comes after a quoted assignment or a list', () => {
     const secret = fakeSecrets.password();
     const log = [
@@ -357,11 +474,23 @@ describe('redact: secrets found by their context', () => {
     ],
     ['a JSON value', '{"required": true, "password": "MY_PASS_WORD"}'],
     ['a flag', 'Missing argument: --token NPM_TOKEN'],
+    ['a JSON field', '{"type":"required","password": "MY_PASS_WORD"}'],
     ['a list of other things', "Wrong values: ['API_KEY', 'MY_PASS_WORD']"],
   ])(
     'GR-001: redacts a word that looks like a name after %s',
     (_name, line) => {
       expect(redact(line).counts).toEqual({ 'secret-variable': 1 });
+    },
+  );
+
+  it.each([
+    'user: bot, pass: 1234',
+    'pass: 1234, failover: on',
+    'pass: 1234 failed',
+  ])(
+    'GR-001: redacts a number after "pass" that is not a test count: %s',
+    (line) => {
+      expect(redact(line).text).not.toContain('1234');
     },
   );
 
@@ -439,6 +568,8 @@ describe('redact: secrets found by their context', () => {
     ['a missing secret in JSON', '{"msg":"Missing secret: NPM_TOKEN"}'],
     ['a secret that is not set', 'Error: secret: NPM_TOKEN is not set'],
     ['a secret that is required', 'Error: secret: NPM_TOKEN is required'],
+    ['a quoted name that is not set', 'secret: "NPM_TOKEN" is not set'],
+    ['a quoted name that is missing', "Missing required secret: 'NPM_TOKEN'"],
     [
       'a Python list of missing variables',
       "Missing variables: ['NPM_TOKEN', 'DB_PASSWORD']",
@@ -469,6 +600,10 @@ describe('redact: secrets found by their context', () => {
     ['words that contain "pass"', 'tests passed: 12, bypass=on, compass: x'],
     ['a Go test that passes', '--- PASS: TestRefresh (0.00s)'],
     ['a pass rate', 'pass-rate: 90%, pass_count=12'],
+    ['an empty value field', '{"name":"x-token","value":"","id":"a-1"}'],
+    ['a test count', 'pass: 12, fail: 3'],
+    ['a test count at the end', 'tests=15 failed=3 pass=12'],
+    ['a test count in JSON', '{"pass":12,"skipped":0}'],
     ['a list of test results', "expected one of ['pass', 'fail']"],
     ['a list of fields', "required fields: 'password', 'email'"],
     ['the quoted name of a flag', "option '--password' is required"],
