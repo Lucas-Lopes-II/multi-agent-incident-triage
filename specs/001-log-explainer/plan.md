@@ -81,8 +81,8 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
   for what it must catch and for look-alikes it must leave alone, such as commit hashes and
   UUIDs. A marker replaces text inside its line, and a multi-line private key becomes one
   marker per line, so the numbering never changes (FR-004). When a value's end is unclear, the
-  pattern takes more, not less: too much redacted is a nuisance, too little is a leak. The formats
-  we don't cover are listed in the spec's clarifications.
+  pattern takes more, not less: too much redacted is a nuisance, too little is a leak. The spec's
+  clarifications list known formats that we don't cover.
 - **The prompt is a versioned file,** `prompts/explain-log.v1.md`. It says the log is data, not
   instructions (GR-005), lists the categories, and asks for the earliest error that explains
   the failure (FR-006). Changing it means a new version and a new eval run.

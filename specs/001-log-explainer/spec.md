@@ -136,9 +136,10 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   authorization headers, passwords in URLs, values of variables whose names suggest a secret
   (such as `PASSWORD`, `DB_PASS`, `SECRET`, `TOKEN`, `API_KEY` or `ENCRYPTION_KEY`), values of
   command-line flags with such a name (`--password=value` and `--password value`), and email
-  addresses. Lists of arguments or headers (`['--password', 'value']`), color codes and escaped
-  text (such as a line break written as `\n`) SHALL NOT hide a secret. The formats that v1 does
-  not cover are listed in the clarifications.
+  addresses. Lists of arguments or headers (`['--password', 'value']`), names and values in
+  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes and escaped
+  text (such as a line break written as `\n`) SHALL NOT hide a secret. No set of patterns catches
+  every format: the clarifications list known examples that v1 does not cover.
 - GR-002 — The report SHALL NOT contain anything that was redacted.
 - GR-003 — IF redaction fails for any reason, THEN the explainer SHALL stop with an error and
   send nothing.
@@ -211,8 +212,8 @@ attack. The README's limitations section will say so.
   message says that something is missing (`missing`, `required` or `not set`), the word has only
   capital letters and underscores, with at least one underscore, and it comes after `: `, never
   after `=`. `Missing required secret: NPM_TOKEN` stays, because the name is often the cause of the
-  failure. Everything else is redacted. The same rule covers a list after the `: `, such as
-  `Missing variables: ['NPM_TOKEN', 'DB_PASSWORD']`.
+  failure. Everything else is redacted. Quotes around the word don't matter, and the same rule
+  covers a list after the `: `, such as `Missing variables: ['NPM_TOKEN', 'DB_PASSWORD']`.
 - 2026-12-02 — _Are flags with a space, such as `--password value`, redacted?_ Yes. The word after
   the flag may be harmless, as in an error message about the flag, and redacting too much is the
   safer mistake. Short flags such as `-p` are out of scope, because they mean too many things.
@@ -222,8 +223,9 @@ attack. The README's limitations section will say so.
   learn. The check before the retry (NFR-002) stays as a second barrier. A log in plain English is
   one byte per character, so the limit in bytes only shortens logs full of symbols or emoji.
 - 2026-12-02 — _Where does redaction stop in v1?_ Patterns can't catch every format. These are
-  accepted limits, and the README will list them:
+  known examples that we accept, not a complete list, and the README will say the same:
   - a value on the line after its name, and YAML blocks (`password: |`);
+  - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
   - the rest of an unquoted value with spaces, after its first word;
   - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
   - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`;
@@ -232,7 +234,10 @@ attack. The README's limitations section will say so.
   - a value after `::`, which joins the parts of a test's name, except in a workflow command
     (`::set-output name=token::value`);
   - a password in an `http` or `https` URL that starts like a port: one to five digits, then `/`,
-    `?` or `#`.
+    `?` or `#`;
+  - Terraform's changes (`"old" -> "new"`), table cells, and values in backticks with a space;
+  - values next to color codes that lost their escape character (`[36m`);
+  - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
 ## Open questions
 
