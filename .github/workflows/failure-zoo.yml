@@ -1,0 +1,135 @@
+# The failure zoo: toy projects that break on purpose, one per job, so the eval set of spec 001
+# has real job logs with a known cause. Most jobs fail by design.
+#
+# The logs show job and folder names, so they name a part of a shop, never what breaks: the
+# model must find the cause on its own. What each job plants is written only in these comments.
+name: Failure zoo (expected to fail)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Passes.
+  node-inventory:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/inventory
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+
+  # Test failure: cartTotal ignores each item's quantity, so one test gets the wrong subtotal.
+  node-cart:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/cart
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+
+  # Dependency error: package.json asks for left-pad ^2.0.0, a version that doesn't exist.
+  node-receipts:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/receipts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm install
+      - run: npm test
+
+  # Static check: a typo ("mathces") that ESLint reports before the tests run.
+  node-catalog:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/catalog
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  # Configuration error: the repository has no DATABASE_URL secret, so the migration gets an
+  # empty connection string. The tests before it pass.
+  node-orders:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/orders
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+      - run: npm run migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  # Infrastructure (timeout): a test waits for a payment sandbox that the job never starts,
+  # until the step's one-minute limit stops it.
+  node-payments:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/payments
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test
+        timeout-minutes: 1
+
+  # Cascading dependency error: currency.js was added to package.json but not to the lockfile,
+  # so `npm ci` fails. continue-on-error lets the job go on, and the tests fail too, because the
+  # package is missing. The cause is the install, not the last error.
+  node-invoices:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/node/invoices
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: npm ci
+        continue-on-error: true
+      - run: npm test

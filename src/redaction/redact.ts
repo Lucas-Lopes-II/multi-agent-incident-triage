@@ -1,0 +1,91 @@
+import {
+  SECRET_PATTERNS,
+  type SecretKind,
+  type SecretPattern,
+} from './patterns.ts';
+
+export type RedactionResult = {
+  text: string;
+  /** How many secrets of each kind were replaced. Kinds that were not found are left out. */
+  counts: Partial<Record<SecretKind, number>>;
+};
+
+export class RedactionError extends Error {
+  constructor(cause: unknown) {
+    // A fixed message: an error must never carry log text, which may hold the secret itself.
+    super('Redaction failed, so the log was not used.', { cause });
+    this.name = 'RedactionError';
+  }
+}
+
+// Color codes written as text, as JSON and Python print them: \u001b[0m, \x1b[0m, \033[0m, \e[0m.
+const WRITTEN_COLOR_CODES =
+  /(?<!\\)\\+(?:u001b|x1b|033|e|u\{1b\})(?:\[[\d;:?]*[a-z]|\([0ab])/gi;
+
+// Color codes (CSI sequences), terminal links (OSC sequences) and the shorter escape codes. All
+// start with the ESC control character, which is why the control-character lint rule is off here.
+// None of them matches a line break, so every line keeps its number (FR-004).
+const ANSI_CODES =
+  // eslint-disable-next-line no-control-regex
+  /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\r\n]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?/g;
+
+export function marker(kind: SecretKind): string {
+  return `[REDACTED:${kind}]`;
+}
+
+/**
+ * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
+ * codes are removed first: one between a name and its value would hide the secret.
+ * It returns the whole redacted text or throws a RedactionError: never a partial result.
+ */
+export function redact(text: string): RedactionResult {
+  try {
+    const counts: Partial<Record<SecretKind, number>> = {};
+    let redacted = text
+      .replace(ANSI_CODES, '')
+      .replace(WRITTEN_COLOR_CODES, '');
+
+    for (const pattern of SECRET_PATTERNS) {
+      const result = replaceSecrets(redacted, pattern);
+      redacted = result.text;
+      if (result.count > 0) {
+        counts[pattern.kind] = (counts[pattern.kind] ?? 0) + result.count;
+      }
+    }
+
+    return { text: redacted, counts };
+  } catch (error) {
+    throw new RedactionError(error);
+  }
+}
+
+function replaceSecrets(
+  text: string,
+  { kind, regex }: SecretPattern,
+): { text: string; count: number } {
+  // matchAll needs the global flag (g), and the indices flag (d) gives the position of the
+  // `secret` group, so patterns don't have to remember either.
+  const search = new RegExp(regex, [...new Set(`${regex.flags}gd`)].join(''));
+  let output = '';
+  let end = 0;
+  let count = 0;
+
+  for (const match of text.matchAll(search)) {
+    const [secretStart, secretEnd] = match.indices?.groups?.secret ?? [
+      match.index,
+      match.index + match[0].length,
+    ];
+    output +=
+      text.slice(end, secretStart) +
+      markLines(text.slice(secretStart, secretEnd), kind);
+    end = secretEnd;
+    count += 1;
+  }
+
+  return { text: output + text.slice(end), count };
+}
+
+// One marker per line, so every later line keeps its original number (FR-004).
+function markLines(secret: string, kind: SecretKind): string {
+  return secret.replace(/[^\r\n]+/g, marker(kind));
+}

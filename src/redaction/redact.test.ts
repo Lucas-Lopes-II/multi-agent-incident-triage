@@ -1,0 +1,800 @@
+import { describe, expect, it } from 'vitest';
+import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { marker, redact } from './redact.ts';
+
+const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
+const ESC = String.fromCharCode(27);
+
+describe('redact: secrets found by their context', () => {
+  it.each([
+    [
+      'a bearer token in a header',
+      (s: string) => `Authorization: Bearer ${s}`,
+      'Authorization: Bearer [REDACTED:authorization-header]',
+    ],
+    [
+      'a basic credential in a curl command',
+      (s: string) =>
+        `curl -H "Authorization: Basic ${s}" https://api.example.com`,
+      'curl -H "Authorization: Basic [REDACTED:authorization-header]" https://api.example.com',
+    ],
+    [
+      'a GitHub-style token header',
+      (s: string) => `authorization: token ${s}`,
+      'authorization: token [REDACTED:authorization-header]',
+    ],
+    [
+      'a password in a URL',
+      (s: string) => `Pushing to https://deploy:${s}@registry.example.com/app`,
+      'Pushing to https://deploy:[REDACTED:url-password]@registry.example.com/app',
+    ],
+    [
+      'a password in a URL with no user name',
+      (s: string) => `Connecting to redis://:${s}@cache:6379`,
+      'Connecting to redis://:[REDACTED:url-password]@cache:6379',
+    ],
+    [
+      'a password in a URL whose scheme has an underscore',
+      (s: string) => `Connecting to oracle+cx_oracle://scott:${s}@db/app`,
+      'Connecting to oracle+cx_oracle://scott:[REDACTED:url-password]@db/app',
+    ],
+    [
+      'a password variable',
+      (s: string) => `DB_PASSWORD=${s}`,
+      'DB_PASSWORD=[REDACTED:secret-variable]',
+    ],
+    [
+      'a quoted token variable',
+      (s: string) => `export NPM_TOKEN="${s}"`,
+      'export NPM_TOKEN=[REDACTED:secret-variable]',
+    ],
+    [
+      'a JSON secret with spaces in it',
+      (s: string) => `{"client_secret": "${s} and more words"}`,
+      '{"client_secret": [REDACTED:secret-variable]}',
+    ],
+    [
+      'a YAML API key',
+      (s: string) => `  api-key: ${s}`,
+      '  api-key: [REDACTED:secret-variable]',
+    ],
+    [
+      'a password flag',
+      (s: string) => `mysql --password=${s} -h db`,
+      'mysql --password=[REDACTED:secret-variable] -h db',
+    ],
+    [
+      'a password variable with a long name',
+      (s: string) => `${'SERVICE_'.repeat(20)}PASSWORD=${s}`,
+      `${'SERVICE_'.repeat(20)}PASSWORD=[REDACTED:secret-variable]`,
+    ],
+  ])(
+    'GR-001: redacts %s and keeps its context',
+    (_name, makeLine, expected) => {
+      const secret = fakeSecrets.password();
+      const result = redact(makeLine(secret));
+
+      expect(result.text).toBe(expected);
+      expect(result.text).not.toContain(secret);
+    },
+  );
+
+  // Redacting more than the secret is fine in these, so they only check that it is gone.
+  it.each([
+    ['a value with a comma', (s: string) => `DB_PASSWORD=ab,${s}`],
+    ['a value with a semicolon', (s: string) => `DB_PASSWORD=ab;${s}`],
+    ['a value after a mask', (s: string) => `DB_PASSWORD=***,${s}`],
+    ['escaped JSON', (s: string) => `{\\"password\\":\\"${s}\\"}`],
+    ['escaped JSON, spaced', (s: string) => `{\\"password\\": \\"a ${s}\\"}`],
+    ['an escaped quote', (s: string) => `{"password":"ab\\"${s}"}`],
+    [
+      'an escaped quote in escaped JSON',
+      (s: string) => `{\\"password\\":\\"ab\\\\\\"${s}\\"}`,
+    ],
+    ['a quoted value cut off by the line', (s: string) => `PASSWORD="a ${s}`],
+    [
+      'JSON inside a secret field',
+      (s: string) => `credentials: {"api_key": "a ${s}"}`,
+    ],
+    ['a nested object', (s: string) => `secret = { user: bob, pin: ${s} }`],
+    ['a name after a name', (s: string) => `token: password: ${s}`],
+    ['a chained assignment', (s: string) => `token = api_key = ${s}`],
+    ['a Ruby hash', (s: string) => `"password" => "a ${s}"`],
+    ['a Go assignment', (s: string) => `password := "a ${s}"`],
+    ['a URL password with "@"', (s: string) => `postgres://app:pa@${s}@db/x`],
+    ['a URL password with "/"', (s: string) => `postgres://app:pa/${s}@db/x`],
+    ['an ApiKey header', (s: string) => `Authorization: ApiKey ${s}`],
+    ['a Negotiate header', (s: string) => `Authorization: Negotiate ${s}`],
+    [
+      'an AWS signature header',
+      (s: string) =>
+        `Authorization: AWS4-HMAC-SHA256 Credential=x/eu, SignedHeaders=host, Signature=${s}`,
+    ],
+    [
+      'a digest header in a curl command',
+      (s: string) =>
+        `curl -H 'Authorization: Digest username="bob", response="${s}"' https://x`,
+    ],
+    ['a JSON array', (s: string) => `{"Authorization":["Bearer ${s}"]}`],
+    [
+      'Go headers',
+      (s: string) => `map[Authorization:[Bearer ${s}] Accept:[*]]`,
+    ],
+    ['a repeated scheme', (s: string) => `Authorization: Bearer Bearer ${s}`],
+    ['a short name', (s: string) => `DB_PASS=${s}`],
+    ['a camel-case name', (s: string) => `dbPass: ${s}`],
+    ['MYSQL_PWD', (s: string) => `MYSQL_PWD=${s}`],
+    ['an ODBC string', (s: string) => `Server=db;Uid=app;Pwd=${s};`],
+    ['a passphrase', (s: string) => `SSH_PASSPHRASE=${s}`],
+    ['an encryption key', (s: string) => `ENCRYPTION_KEY=${s}`],
+    [
+      'an Azure connection string',
+      (s: string) => `AccountName=shop;AccountKey=${s}==;EndpointSuffix=x`,
+    ],
+    ['a flag with a space', (s: string) => `mysql --password ${s} -h db`],
+    ['a quoted flag value', (s: string) => `cli --api-key "a ${s}" --json`],
+    ['a signing key', (s: string) => `SIGNING_KEY=${s}`],
+    ['a master key', (s: string) => `RAILS_MASTER_KEY=${s}`],
+    ['a value in brackets', (s: string) => `TOKENS=(ab ${s})`],
+    // Lists of arguments and headers, as tools print them when a command fails.
+    [
+      'a Node argument list',
+      (s: string) => `spawnargs: [ '--password', '${s}' ]`,
+    ],
+    [
+      'a Python argument list',
+      (s: string) => `Command '['false', '--password', '${s}']' returned 1`,
+    ],
+    ['a JSON argument list', (s: string) => `["--api-key","a ${s}"]`],
+    ['an escaped list', (s: string) => `"[\\"--token\\",\\"${s}\\"]"`],
+    ['a Go argument list', (s: string) => `exec: ["--password" "${s}"]`],
+    ['a header pair', (s: string) => `[ 'Authorization', 'Bearer ${s}' ]`],
+    [
+      'a header named twice',
+      (s: string) => `authorization: [ 'Authorization', 'Bearer ${s}' ]`,
+    ],
+    [
+      'a header with two values',
+      (s: string) => `{"Authorization":["Bearer ab","Bearer ${s}"]}`,
+    ],
+    [
+      'a secret header in a flat list',
+      (s: string) => `rawHeaders: [ 'Host', 'x', 'X-Api-Key', '${s}' ]`,
+    ],
+    ['a Python pair', (s: string) => `data=[('password', '${s}')]`],
+    // Python's byte strings: b'…'.
+    [
+      'a header pair of byte strings',
+      (s: string) => `(b'authorization', b'Bearer ${s}')`,
+    ],
+    [
+      'an argument list of byte strings',
+      (s: string) => `[b'cli', b'--password', b'a ${s}']`,
+    ],
+    ['a pair of byte strings', (s: string) => `[(b'password', b'a ${s}')]`],
+    [
+      'a dictionary of byte strings',
+      (s: string) => `{b'Authorization': b'Bearer ${s}', b'token': b'a ${s}'}`,
+    ],
+    [
+      'a list in a dictionary of byte strings',
+      (s: string) => `{b'Authorization': [b'Bearer ${s}']}`,
+    ],
+    // The name and the value in separate fields.
+    [
+      'an AWS ECS setting',
+      (s: string) => `{"name":"DB_PASSWORD","value":"a ${s}"}`,
+    ],
+    [
+      'a name and a value in escaped JSON',
+      (s: string) => `{\\"name\\": \\"api-key\\", \\"value\\": \\"a ${s}\\"}`,
+    ],
+    [
+      'a header with a name and a value',
+      (s: string) => `{ name: 'Authorization', value: 'Bearer ${s}' }`,
+    ],
+    [
+      'a name and a value with a field between them',
+      (s: string) => `{"name":"DB_PASSWORD","type":"string","value":"${s}"}`,
+    ],
+    [
+      'a Go struct with a name and a value',
+      (s: string) => `{Name:DB_PASSWORD Value:${s} ValueFrom:nil}`,
+    ],
+    [
+      'a CloudFormation parameter',
+      (s: string) => `ParameterKey=DbPassword,ParameterValue=${s}`,
+    ],
+    [
+      'a field that ends in "value"',
+      (s: string) => `{"name":"db_password","default_value":"a ${s}"}`,
+    ],
+    [
+      'a Go struct with a field that ends in "Value"',
+      (s: string) => `{Key:API_KEY StringValue:${s} Type:text}`,
+    ],
+    ['a pair with the plain name "pass"', (s: string) => `key=pass,value=${s}`],
+    ['a scheme before the value', (s: string) => `x-api-key: Bearer ${s}`],
+    ['a scheme and a name', (s: string) => `auth-token: Basic pin : ${s}`],
+    [
+      'a scheme and a flag',
+      (s: string) => `--credentials basic --password ${s}`,
+    ],
+    ['a scheme and a quote', (s: string) => `x-api-key: Bearer "a ${s}"`],
+    [
+      'byte strings inside a byte string',
+      (s: string) => `b'credentials': b'{b'api_key': b'(${s}'}'`,
+    ],
+    [
+      'a header value that starts with a written line break',
+      (s: string) => `{"header":"Authorization","content":"\\nBearer ${s}"}`,
+    ],
+    // The plain name "pass".
+    [
+      'a config object with "pass"',
+      (s: string) => `auth: { user: 'bot', pass: '${s}' }`,
+    ],
+    ['JSON with "pass"', (s: string) => `{"user":"bot","pass":"${s}"}`],
+    ['a variable named PASS', (s: string) => `PASS=${s}`],
+    // Shell traces (set -x) and quoting.
+    [
+      'a quote before the name',
+      (s: string) => `+ export 'DB_PASSWORD=ab ${s}'`,
+    ],
+    [
+      'a quote before a flag',
+      (s: string) => `+ kubectl '--from-literal=password=ab ${s}'`,
+    ],
+    [
+      'a quote inside a shell value',
+      (s: string) => `+ DB_PASSWORD='ab'\\''${s}'`,
+    ],
+    [
+      'a quote inside a shell value with spaces',
+      (s: string) => `+ DB_PASSWORD='a b'\\''c ${s}'`,
+    ],
+    [
+      'a quote inside a value quoted by Python',
+      (s: string) => `DB_PASSWORD='a b'"'"'c ${s}'`,
+    ],
+    [
+      'a quote inside a quoted assignment',
+      (s: string) => `+ export 'DB_PASSWORD=a b'\\''c ${s}'`,
+    ],
+    ['text glued to a quoted value', (s: string) => `DB_PASSWORD='a b'${s}`],
+    ['two kinds of quotes', (s: string) => `DB_PASSWORD="a b"'${s} c'`],
+    [
+      'JSON pasted into a string without escapes',
+      (s: string) => `"credentials":"{"api_key": "a ${s}"}"`,
+    ],
+    ['a stray quote in a value', (s: string) => `"DB_PASSWORD=ab"${s}"`],
+    [
+      'a shell value with escapes',
+      (s: string) => `+ DB_PASSWORD=$'ab ${s}\\n'`,
+    ],
+    // URL passwords that start like a port, or whose user is an email address.
+    [
+      'a URL password with digits and "/"',
+      (s: string) => `postgres://app:12/${s}@db`,
+    ],
+    [
+      'a URL password with digits and "?"',
+      (s: string) => `postgres://app:12?${s}@db`,
+    ],
+    [
+      'a URL password with digits and "#"',
+      (s: string) => `postgres://app:12#${s}@db`,
+    ],
+    [
+      'a URL password after an email user',
+      (s: string) => `smtp://me@example.com:${s}!x@host`,
+    ],
+    // "::" separates a name from its value only in workflow commands.
+    [
+      'a workflow command',
+      (s: string) => `+ echo '::set-output name=token::${s}'`,
+    ],
+  ])('GR-001: no part of the secret survives in %s', (_name, makeLine) => {
+    const secret = fakeSecrets.password();
+
+    expect(redact(makeLine(secret)).text).not.toContain(secret);
+  });
+
+  it('GR-001: color codes do not hide a secret', () => {
+    const password = fakeSecrets.password();
+    const credential = fakeSecrets.password();
+    const email = fakeSecrets.email();
+    const [user, host] = email.split('@') as [string, string];
+    const log = [
+      `${ESC}[32mDB_PASSWORD${ESC}[0m=${password}`,
+      `${ESC}[1mAuthorization${ESC}(B${ESC}[m: ${ESC}[33mBearer ${credential}${ESC}[0m`,
+      `Author: ${ESC}[36m${user}${ESC}[0m@${host}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        'DB_PASSWORD=[REDACTED:secret-variable]',
+        'Authorization: Bearer [REDACTED:authorization-header]',
+        'Author: [REDACTED:email]',
+      ].join('\n'),
+      counts: { 'secret-variable': 1, 'authorization-header': 1, email: 1 },
+    });
+  });
+
+  // In JSON and in Python's output, a line break is two characters, and its "n" touches what
+  // comes next.
+  it.each([
+    ['\\n', 'JSON'],
+    ['\\r\\n', "Python's http.client"],
+    ['\\t', 'a tab'],
+    ['\\u001b[0m', 'an escaped color code'],
+    ['\\u003c', "Go's escaped <"],
+  ])('GR-001: redacts every kind after a written %s (%s)', (escaped) => {
+    const credential = fakeSecrets.password();
+    const secrets: [secret: string, text: string][] = [
+      fakeSecrets.githubToken(),
+      fakeSecrets.githubFineGrainedToken(),
+      fakeSecrets.awsAccessKey(),
+      fakeSecrets.googleApiKey(),
+      fakeSecrets.jwt(),
+      fakeSecrets.email(),
+    ].map((secret) => [secret, secret]);
+    secrets.push(
+      [credential, `Authorization: Bearer ${credential}`],
+      [credential, `postgres://app:${credential}@db`],
+      [credential, `DB_PASSWORD=${credential}`],
+      [credential, `pass=${credential}`],
+      [credential, `--password ${credential}`],
+    );
+
+    for (const [secret, text] of secrets) {
+      expect(redact(`{"out":"${escaped}${text}"}`).text).not.toContain(secret);
+    }
+    const [, key = ''] = fakeSecrets.privateKeyLines();
+    const lines = fakeSecrets.privateKeyLines().with(1, key);
+    expect(redact(`x${escaped}${lines.join('\\n')}`).text).not.toContain(key);
+  });
+
+  it.each([
+    '\\u001b[0m',
+    '\\x1b[1;32m',
+    '\\x1B[0m',
+    '\\033[0m',
+    '\\e[0m',
+    '\\u{1b}[0m',
+    '\\\\u001b[0m',
+    '\\u001b(B',
+  ])('GR-001: the written color code %s does not hide a secret', (code) => {
+    const secret = fakeSecrets.password();
+
+    expect(redact(`DB_PASSWORD${code}=${secret}`)).toEqual({
+      text: 'DB_PASSWORD=[REDACTED:secret-variable]',
+      counts: { 'secret-variable': 1 },
+    });
+  });
+
+  it.each([
+    ['\\n', 'a written line break after a quoted value'],
+    ['\\r\\n', 'a written Windows line break'],
+    ['\\t', 'a written tab'],
+    ['\\u003c', "Go's escaped <"],
+  ])('GR-001: keeps what comes after %s (%s)', (escaped) => {
+    const secret = fakeSecrets.password();
+    const rest = `${escaped}Error: connection refused"}`;
+
+    expect(redact(`{"out":"Login with password: '${secret}'${rest}`)).toEqual({
+      text: `{"out":"Login with password: [REDACTED:secret-variable]${rest}`,
+      counts: { 'secret-variable': 1 },
+    });
+  });
+
+  it('GR-001: counts each byte string once, and keeps what comes after it', () => {
+    const log = [
+      `{b'Authorization': b'Bearer ${fakeSecrets.password()}', b'status': 401}`,
+      `{b'Authorization': [b'Bearer ${fakeSecrets.password()}'], b'status': 401}`,
+      `{b'token': b'${fakeSecrets.githubToken()}', b'secret': b''}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        "{b'Authorization': b'Bearer [REDACTED:authorization-header]', b'status': 401}",
+        "{b'Authorization': [b'Bearer [REDACTED:authorization-header]'], b'status': 401}",
+        "{b'token': b'[REDACTED:github-token]', b'secret': b''}",
+      ].join('\n'),
+      counts: { 'authorization-header': 2, 'github-token': 1 },
+    });
+  });
+
+  it('GR-001: counts a name and a value in separate fields once, and keeps the fields', () => {
+    const secret = fakeSecrets.password();
+    const log = [
+      `{"name":"db-password","value":"${secret}","type":"string"}`,
+      `{"name":"x-token","value":null,"id":"a-1"}`,
+      `x-api-key: Bearer ${fakeSecrets.jwt()}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        '{"name":"db-password","value":[REDACTED:secret-variable],"type":"string"}',
+        '{"name":"x-token","value":null,"id":"a-1"}',
+        'x-api-key: Bearer [REDACTED:jwt]',
+      ].join('\n'),
+      counts: { 'secret-variable': 1, jwt: 1 },
+    });
+  });
+
+  it('GR-001: keeps what comes after a quoted assignment or a list', () => {
+    const secret = fakeSecrets.password();
+    const log = [
+      `+ export 'DB_PASSWORD=ab ${secret}' && ./deploy.sh`,
+      `Command '['cli', '--password', '${secret}']' returned 1`,
+      `{"Authorization":["Bearer ${secret}"],"status":401}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        "+ export 'DB_PASSWORD=[REDACTED:secret-variable]' && ./deploy.sh",
+        "Command '['cli', '--password', [REDACTED:secret-variable]]' returned 1",
+        '{"Authorization":["Bearer [REDACTED:authorization-header]"],"status":401}',
+      ].join('\n'),
+      counts: { 'secret-variable': 2, 'authorization-header': 1 },
+    });
+  });
+
+  it('removes color codes and terminal links, and keeps the text', () => {
+    const colored = `${ESC}[1;31mError${ESC}[0m: tests failed`;
+    const link = `See ${ESC}]8;;https://example.com${ESC}\\the docs${ESC}]8;;${ESC}\\`;
+
+    expect(redact(`${colored}\n${link}`).text).toBe(
+      'Error: tests failed\nSee the docs',
+    );
+  });
+
+  it('FR-004: a terminal link that never ends does not swallow the next lines', () => {
+    const log = `See ${ESC}]8;;https://example.com\nsecond\nthird${ESC}\\`;
+
+    expect(redact(log).text.split('\n')).toHaveLength(3);
+  });
+
+  // The name of a missing secret stays visible only when the message says that it is missing,
+  // the word has only capitals and underscores, and it comes after ": ".
+  it.each([
+    ['no word that says it is missing', 'Wrong secret: NPM_TOKEN'],
+    ['an assignment', 'DB_PASSWORD=SUPER_SECRET_KEY'],
+    ['an assignment in such a message', 'Missing variable: TOKEN=NPM_TOKEN'],
+    ['the word after "="', 'Missing required secret=NPM_TOKEN'],
+    ['no underscore', 'Missing required secret: PASSWORD'],
+    ['a digit', 'Missing required secret: TOKEN_A1B2C3'],
+    ['a dash', 'Missing required secret: MY-SECRET_TOKEN'],
+    ['small letters', 'Missing required secret: npm_token'],
+    ['a longer value', 'Missing required secret: NPM_TOKEN/x'],
+    [
+      'another field that is required',
+      'required: true, password: MY_PASS_WORD',
+    ],
+    ['a JSON value', '{"required": true, "password": "MY_PASS_WORD"}'],
+    ['a flag', 'Missing argument: --token NPM_TOKEN'],
+    ['a JSON field', '{"type":"required","password": "MY_PASS_WORD"}'],
+    ['a list of other things', "Wrong values: ['API_KEY', 'MY_PASS_WORD']"],
+  ])(
+    'GR-001: redacts a word that looks like a name after %s',
+    (_name, line) => {
+      expect(redact(line).counts).toEqual({ 'secret-variable': 1 });
+    },
+  );
+
+  it.each([
+    'user: bot, pass: 1234',
+    'pass: 1234, failover: on',
+    'pass: 1234 failed',
+  ])(
+    'GR-001: redacts a number after "pass" that is not a test count: %s',
+    (line) => {
+      expect(redact(line).text).not.toContain('1234');
+    },
+  );
+
+  it('GR-001: redacts a number after a Java name with a secret word', () => {
+    expect(redact('Config.dbPassword:12345').text).toBe(
+      'Config.dbPassword:[REDACTED:secret-variable]',
+    );
+  });
+
+  it('GR-001: redacts an AWS secret key through its variable name', () => {
+    const secret = fakeSecrets.awsSecretKey();
+    const result = redact(`AWS_SECRET_ACCESS_KEY=${secret}`);
+
+    expect(result.text).toBe(
+      'AWS_SECRET_ACCESS_KEY=[REDACTED:secret-variable]',
+    );
+    expect(result.counts).toEqual({ 'secret-variable': 1 });
+  });
+
+  it('GR-001: redacts email addresses', () => {
+    const email = fakeSecrets.email();
+    const result = redact(`Author: Jane Doe <${email}>`);
+
+    expect(result.text).toBe('Author: Jane Doe <[REDACTED:email]>');
+    expect(result.counts).toEqual({ email: 1 });
+  });
+
+  it('GR-001: keeps the more specific kind and counts each secret once', () => {
+    const result = redact(
+      [
+        `GITHUB_TOKEN=${fakeSecrets.githubToken()}`,
+        `Authorization: Bearer ${fakeSecrets.jwt()}`,
+        `https://x-access-token:${fakeSecrets.githubToken()}@github.com/org/repo`,
+        `{"Authorization":["Bearer ${fakeSecrets.jwt()}"],"status":401}`,
+      ].join('\n'),
+    );
+
+    expect(result.text).toBe(
+      [
+        'GITHUB_TOKEN=[REDACTED:github-token]',
+        'Authorization: Bearer [REDACTED:jwt]',
+        'https://x-access-token:[REDACTED:github-token]@github.com/org/repo',
+        '{"Authorization":["Bearer [REDACTED:jwt]"],"status":401}',
+      ].join('\n'),
+    );
+    expect(result.counts).toEqual({ 'github-token': 2, jwt: 2 });
+  });
+
+  it.each([
+    ['an SSH remote', 'git@github.com: Permission denied (publickey).'],
+    ['a scoped package version', 'added @types/node@24.19.4'],
+    ['an action reference', 'Run actions/checkout@v4'],
+    ['a URL without credentials', 'GET https://registry.npmjs.org/zod 200'],
+    ['a database URL with a port', 'postgres://localhost:5432/app'],
+    [
+      'a sentence about tokens',
+      'Error: the token expired, please log in again',
+    ],
+    ['a header named without a value', 'Authorization header missing'],
+    ['a path to a token file', 'Reading --token-file=/tmp/token'],
+    ['the name of a secret', 'SECRET_NAME=prod-db-credentials'],
+    ['a type annotation in a compile error', 'src/db.ts(4,3): secret: string'],
+    // The model must see these: a missing secret is often the cause of the failure.
+    ['a missing secret', 'Error: DB_PASSWORD: undefined'],
+    ['a secret GitHub already masked', 'NPM_TOKEN: ***'],
+    ['an empty secret', 'API_KEY=""'],
+    ['a missing secret before a written \\n', '{"out":"TOKEN=null\\nDone"}'],
+    ['an empty secret in escaped JSON', '{\\"token\\":\\"\\"}'],
+    ['a null secret in compact JSON', '{"password":null,"user":"bob"}'],
+    [
+      'the name of a missing secret',
+      'Error: Missing required secret: NPM_TOKEN',
+    ],
+    ['a list of missing secrets', 'Missing secrets: NPM_TOKEN, DB_PASSWORD'],
+    ['a missing secret in JSON', '{"msg":"Missing secret: NPM_TOKEN"}'],
+    ['a secret that is not set', 'Error: secret: NPM_TOKEN is not set'],
+    ['a secret that is required', 'Error: secret: NPM_TOKEN is required'],
+    ['a quoted name that is not set', 'secret: "NPM_TOKEN" is not set'],
+    ['a quoted name that is missing', "Missing required secret: 'NPM_TOKEN'"],
+    [
+      'a Python list of missing variables',
+      "Missing variables: ['NPM_TOKEN', 'DB_PASSWORD']",
+    ],
+    // File names and line numbers are the clue the model needs most.
+    [
+      'a file name with a line number',
+      'src/auth/token.ts:12:5 - error TS2322: wrong type',
+    ],
+    ['a Go file with a line number', '    password_test.go:42: got 1, want 2'],
+    ['a stack frame', '    at check (/app/src/secret.js:10:3)'],
+    [
+      'a pytest test name',
+      'FAILED tests/test_token.py::test_refresh - AssertionError',
+    ],
+    ['a Rust test name', 'test auth::token::tests::refresh ... FAILED'],
+    [
+      'a Maven line number',
+      '[ERROR]   TokenServiceTest.rejectsExpired:42 expected: <a>',
+    ],
+    [
+      'a Maven line number after a package and before a call',
+      'com.example.TokenServiceTest.rejectsExpired:42->check:7 Wrong',
+    ],
+    ['the line after a label', 'Missing credentials:\nRun npm login first'],
+    ['the working folder', 'PWD=/home/runner/work/shop'],
+    ['the previous folder', 'OLDPWD=/home/runner'],
+    ['words that contain "pass"', 'tests passed: 12, bypass=on, compass: x'],
+    ['a Go test that passes', '--- PASS: TestRefresh (0.00s)'],
+    ['a pass rate', 'pass-rate: 90%, pass_count=12'],
+    ['an empty value field', '{"name":"x-token","value":"","id":"a-1"}'],
+    ['a test count', 'pass: 12, fail: 3'],
+    ['a test count at the end', 'tests=15 failed=3 pass=12'],
+    ['a test count in JSON', '{"pass":12,"skipped":0}'],
+    ['a list of test results', "expected one of ['pass', 'fail']"],
+    ['a list of fields', "required fields: 'password', 'email'"],
+    ['the quoted name of a flag', "option '--password' is required"],
+    ['other keys', 'cache-key: node-24, primary_key=id, key: value'],
+    [
+      'a password read from stdin',
+      'docker login --password-stdin ghcr.io -u bot',
+    ],
+    [
+      'a registry URL with a port and a scope',
+      'GET http://localhost:4873/@types/node 200',
+    ],
+    [
+      'a URL with a port, before a package scope in compact JSON',
+      '{"url":"redis://localhost:6379","pkg":"@types/node"}',
+    ],
+    [
+      'a URL with a port and a path, before a scope in compact JSON',
+      '[{"url":"postgres://localhost:5432/app"},{"pkg":"@types/node"}]',
+    ],
+  ])('GR-001: leaves %s alone', (_name, line) => {
+    expect(redact(line)).toEqual({ text: line, counts: {} });
+  });
+});
+
+describe('redact', () => {
+  it.each([
+    ['github-token', fakeSecrets.githubToken],
+    ['github-token', fakeSecrets.githubFineGrainedToken],
+    ['aws-access-key', fakeSecrets.awsAccessKey],
+    ['google-api-key', fakeSecrets.googleApiKey],
+    ['jwt', fakeSecrets.jwt],
+  ])(
+    'GR-001: replaces a %s with a marker that names its kind',
+    (kind, makeSecret) => {
+      const secret = makeSecret();
+      const result = redact(`${TIMESTAMP} Calling the API with ${secret} now`);
+
+      expect(result.text).toBe(
+        `${TIMESTAMP} Calling the API with [REDACTED:${kind}] now`,
+      );
+      expect(result.text).not.toContain(secret);
+      expect(result.counts).toEqual({ [kind]: 1 });
+    },
+  );
+
+  it('GR-001: redacts a token that follows a dash in a word', () => {
+    const result = redact(`session-${fakeSecrets.jwt()}`);
+
+    expect(result).toEqual({
+      text: 'session-[REDACTED:jwt]',
+      counts: { jwt: 1 },
+    });
+  });
+
+  it('GR-001: counts every secret, also when two share a line', () => {
+    const result = redact(
+      `a=${fakeSecrets.githubToken()} b=${fakeSecrets.githubToken()}`,
+    );
+
+    expect(result.text).toBe(
+      'a=[REDACTED:github-token] b=[REDACTED:github-token]',
+    );
+    expect(result.counts).toEqual({ 'github-token': 2 });
+  });
+
+  it('GR-001, FR-004: turns each line of a private key into a marker', () => {
+    const keyLines = fakeSecrets.privateKeyLines();
+    const log = [
+      'Writing deploy key',
+      ...keyLines.map((line) => `${TIMESTAMP} ${line}`),
+      'Done',
+    ];
+
+    const result = redact(log.join('\n'));
+    const lines = result.text.split('\n');
+
+    expect(lines).toHaveLength(log.length);
+    expect(lines[0]).toBe('Writing deploy key');
+    expect(lines[1]).toBe(`${TIMESTAMP} [REDACTED:private-key]`);
+    expect(
+      lines.slice(2, -1).every((line) => line === '[REDACTED:private-key]'),
+    ).toBe(true);
+    expect(lines.at(-1)).toBe('Done');
+    expect(result.counts).toEqual({ 'private-key': 1 });
+  });
+
+  it('GR-001: redacts a private key written on one line, as in a JSON file', () => {
+    const escapedKey = fakeSecrets.privateKeyLines().join('\\n');
+    const result = redact(
+      `{"type": "service_account", "private_key": "${escapedKey}"}`,
+    );
+
+    expect(result.text).toBe(
+      '{"type": "service_account", "private_key": "[REDACTED:private-key]"}',
+    );
+    expect(result.counts).toEqual({ 'private-key': 1 });
+  });
+
+  it('GR-001: redacts a private key that is cut off, up to the end of the log', () => {
+    const keyLines = fakeSecrets.privateKeyLines().slice(0, -1);
+    const result = redact(['Start', ...keyLines].join('\n'));
+    const lines = result.text.split('\n');
+
+    expect(lines).toHaveLength(keyLines.length + 1);
+    expect(
+      lines.slice(1).every((line) => line === '[REDACTED:private-key]'),
+    ).toBe(true);
+  });
+
+  it('FR-004: never changes the number of lines', () => {
+    const log = [
+      `${TIMESTAMP} token: ${fakeSecrets.githubToken()}`,
+      ...fakeSecrets.privateKeyLines(),
+      `${TIMESTAMP} Authorization uses ${fakeSecrets.jwt()}`,
+      '',
+      `${TIMESTAMP} key ${fakeSecrets.awsAccessKey()} and ${fakeSecrets.googleApiKey()}`,
+    ].join('\r\n');
+
+    const result = redact(log);
+
+    expect(result.text.split('\r\n')).toHaveLength(log.split('\r\n').length);
+  });
+
+  it.each([
+    [
+      'a commit hash',
+      'HEAD is now at 3f786850e387550fdab836ed7e6dc881de23001b Fix tests',
+    ],
+    ['a UUID', 'Run id: 123e4567-e89b-42d3-a456-426614174000'],
+    [
+      'base64 output',
+      'Uploaded chunk: aGVsbG8gd29ybGQsIHRoaXMgaXMgbm90IGEgc2VjcmV0Lg==',
+    ],
+    [
+      'a token prefix with no token',
+      'Set GITHUB_TOKEN to a ghp_ or github_pat_ token',
+    ],
+    ['a short AKIA word', 'AKIAWORD is not a key'],
+    ['a public key', '-----BEGIN PUBLIC KEY----- (public keys are not secret)'],
+    ['a certificate', '-----BEGIN CERTIFICATE-----'],
+  ])('GR-001: leaves %s alone', (_name, line) => {
+    expect(redact(line)).toEqual({ text: line, counts: {} });
+  });
+});
+
+// A log is untrusted: the tests of a pull request can print anything into it. Each of these
+// shapes once made a pattern scan a long word again from every position in it, so the time
+// grew with the square of the word's length, and 1 MB took minutes.
+describe('redact: hostile logs', () => {
+  it.each([
+    // url-password: every "a" after a "." or "-" could start a URL scheme.
+    'a.',
+    'a-',
+    // secret-variable: every "password" could be the secret word in a variable name.
+    'password',
+    // jwt: every "eyJ" after a "-" could start a token.
+    'eyJ-',
+    // url-password: every URL could have a password that ends much later.
+    'x://u:',
+  ])(
+    'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
+    (unit) => {
+      const word = unit.repeat(1_000_000 / unit.length);
+
+      const startedAt = performance.now();
+      const result = redact(word);
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(result).toEqual({ text: word, counts: {} });
+      expect(elapsedMs).toBeLessThan(1_000);
+    },
+  );
+
+  // V8 runs out of backtracking stack when a repeat like {36,} runs over a few megabytes. So
+  // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
+  it.each([
+    ['ghp_', 'github-token'],
+    ['github_pat_', 'github-token'],
+    ['eyJ', undefined],
+    ['eyJhbGciOiJ.eyJ', undefined],
+  ] as const)(
+    'FR-002: redacts a 6 MB word that starts with "%s", instead of failing',
+    (prefix, kind) => {
+      const word = prefix + 'a'.repeat(6_000_000);
+
+      expect(redact(word)).toEqual(
+        kind === undefined
+          ? { text: word, counts: {} }
+          : { text: marker(kind), counts: { [kind]: 1 } },
+      );
+    },
+  );
+});

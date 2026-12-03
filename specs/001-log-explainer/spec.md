@@ -99,6 +99,7 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   - **cause**: a short explanation of why the job failed;
   - **evidence**: one to five log lines, each with its line number and text;
   - **next steps**: one to three suggestions, most promising first, each with a short reason.
+
 - FR-004 — Line numbers SHALL refer to the original file, starting at 1. Redaction SHALL NOT
   change the line numbering.
 - FR-005 — Every evidence line SHALL exist in the log at its stated line number, with the same
@@ -133,7 +134,12 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   personal data with a marker that names their kind, such as `[REDACTED:github-token]`. It
   covers at least: GitHub tokens, cloud access keys, private keys, JSON Web Tokens,
   authorization headers, passwords in URLs, values of variables whose names suggest a secret
-  (such as `PASSWORD`, `SECRET`, `TOKEN` or `API_KEY`), and email addresses.
+  (such as `PASSWORD`, `DB_PASS`, `SECRET`, `TOKEN`, `API_KEY` or `ENCRYPTION_KEY`), values of
+  command-line flags with such a name (`--password=value` and `--password value`), and email
+  addresses. Lists of arguments or headers (`['--password', 'value']`), names and values in
+  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes and escaped
+  text (such as a line break written as `\n`) SHALL NOT hide a secret. No set of patterns catches
+  every format: the clarifications list known examples that v1 does not cover.
 - GR-002 — The report SHALL NOT contain anything that was redacted.
 - GR-003 — IF redaction fails for any reason, THEN the explainer SHALL stop with an error and
   send nothing.
@@ -187,9 +193,11 @@ attack. The README's limitations section will say so.
 ### Budgets
 
 - NFR-001 — Time: p95 under 30 seconds per log, from start to report.
-- NFR-002 — Cost: under US$0.03 of model usage per log on average, and never over US$0.10.
+- NFR-002 — Cost: under US$0.03 of model usage per log on average, and never over US$0.10. IF a
+  retry could pass US$0.10, THEN the explainer SHALL stop with a clear error instead of retrying.
 - NFR-003 — Steps: at most two model calls per log (the first try and one retry, FR-009).
-- NFR-004 — Context: at most 80,000 characters of log sent to the model per call.
+- NFR-004 — Context: at most 80,000 characters and 85,000 bytes of log sent to the model per
+  call.
 - NFR-005 — Evals: a full eval run costs under US$1, and it runs only with the maintainer's OK.
 
 ## Clarifications
@@ -200,6 +208,36 @@ attack. The README's limitations section will say so.
 - 2026-11-28 — _Are the budgets right?_ Yes, as proposed. The cost budget points the plan to a
   small, fast model. If that model can't reach the minimum scores, we change the budget here
   first.
+- 2026-12-02 — _Does the name of a missing secret stay visible?_ Only when all three are true: the
+  message says that something is missing (`missing`, `required` or `not set`), the word has only
+  capital letters and underscores, with at least one underscore, and it comes after `: `, never
+  after `=`. `Missing required secret: NPM_TOKEN` stays, because the name is often the cause of the
+  failure. Everything else is redacted. Quotes around the word don't matter, and the same rule
+  covers a list after the `: `, such as `Missing variables: ['NPM_TOKEN', 'DB_PASSWORD']`.
+- 2026-12-02 — _Are flags with a space, such as `--password value`, redacted?_ Yes. The word after
+  the flag may be harmless, as in an error message about the flag, and redacting too much is the
+  safer mistake. Short flags such as `-p` are out of scope, because they mean too many things.
+- 2026-12-02 — _Is "never over US$0.10" enforced?_ Yes, in two ways. The limit of 85,000 bytes
+  (NFR-004) keeps every request under 100,000 input tokens, where higher prices start, so two
+  worst-case calls cost under US$0.04. That also covers a call that timed out, whose cost we never
+  learn. The check before the retry (NFR-002) stays as a second barrier. A log in plain English is
+  one byte per character, so the limit in bytes only shortens logs full of symbols or emoji.
+- 2026-12-02 — _Where does redaction stop in v1?_ Patterns can't catch every format. These are
+  known examples that we accept, not a complete list, and the README will say the same:
+  - a value on the line after its name, and YAML blocks (`password: |`);
+  - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
+  - the rest of an unquoted value with spaces, after its first word;
+  - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
+  - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`;
+  - names without a word from GR-001 (`_auth`), and names that end like a setting
+    (`VAULT_SECRET_ID`);
+  - a value after `::`, which joins the parts of a test's name, except in a workflow command
+    (`::set-output name=token::value`);
+  - a password in an `http` or `https` URL that starts like a port: one to five digits, then `/`,
+    `?` or `#`;
+  - Terraform's changes (`"old" -> "new"`), table cells, and values in backticks with a space;
+  - values next to color codes that lost their escape character (`[36m`);
+  - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
 ## Open questions
 

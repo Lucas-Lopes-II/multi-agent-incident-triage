@@ -38,6 +38,9 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Branch names start with their type: `feature/` (a spec), `fix/` (a bug fix), `docs/`
   (documentation only) or `chore/` (tooling, dependencies, maintenance). A spec's branch is
   named after its folder, for example `feature/001-log-explainer`. `main` always works.
+- Work reaches `main` only through a pull request: open it, review the code, fix what the review
+  finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
+  `main`, not even to get around a tool's limit.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:
@@ -88,4 +91,15 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Commands
 
-To be added when the first plan defines the stack.
+Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
+
+- `npm install`: install the dependencies.
+- `npm test`: run the tests. They need no network and no API key.
+- `npm run lint`: ESLint, with type-aware rules.
+- `npm run typecheck`: the TypeScript type check.
+- `npm run format`: format every file with Prettier. `npm run format:check` only checks.
+- `node src/cli.ts <log file> --preview`: show exactly what would be sent to the model, after
+  redaction. Free, and needs no API key.
+- `node --env-file-if-exists=.env src/cli.ts <log file>`: explain a job log; the report goes
+  to stdout. It calls the model, so it costs money: never run it without the maintainer's OK.
+  Settings are in `.env.example`.
