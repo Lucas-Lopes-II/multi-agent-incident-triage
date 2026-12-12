@@ -126,7 +126,7 @@ created: 2026-11-28
   - `.github/workflows/failure-zoo.yml`: one job per project, started by hand only, named
     "Failure zoo (expected to fail)".
   - Done when a manual run shows every job failing or passing as planned.
-- [ ] **T15 · Failure zoo: Go and Java projects** —
+- [x] **T15 · Failure zoo: Go and Java projects** —
       `test(001): add Go and Java projects to the failure zoo`
   - Compile errors, failing tests, missing dependencies, a cascading build and a pass.
   - Done when every category has at least two cases across the zoo.
