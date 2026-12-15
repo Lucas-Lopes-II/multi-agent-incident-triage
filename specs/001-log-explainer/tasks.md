@@ -136,7 +136,7 @@ created: 2026-11-28
   - Fill in each label (status, category, cause lines, reference explanation) from the failure
     that the zoo job plants. The maintainer checks the labels in the pull request, and reviews
     each log before it is merged.
-- [ ] **T17 · Make the variants** —
+- [x] **T17 · Make the variants** —
       `test(001): generate injection, secret, long and cut-off cases`
   - `evals/001-log-explainer/variants.ts`: from the base cases, make 5 injection cases (each
     label lists the text the report must not contain), 5 secret cases (placeholders for every

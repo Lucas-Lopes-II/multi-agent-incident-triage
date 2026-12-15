@@ -1,0 +1,218 @@
+﻿2026-12-11T11:51:09.2159836Z Current runner version: '2.338.2'
+2026-12-11T11:51:09.2178882Z ##[group]Runner Image Provisioner
+2026-12-11T11:51:09.2179429Z Hosted Compute Agent
+2026-12-11T11:51:09.2179919Z Version: 20261111.635
+2026-12-11T11:51:09.2180314Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-11T11:51:09.2180792Z Build Date: 2026-11-11T01:49:01Z
+2026-12-11T11:51:09.2181273Z Worker ID: {5990abdf-ea3c-4a3d-8c84-ca645b673917}
+2026-12-11T11:51:09.2181734Z Region: centralus
+2026-12-11T11:51:09.2182130Z Cloud: Azure
+2026-12-11T11:51:09.2182476Z ##[endgroup]
+2026-12-11T11:51:09.2183280Z ##[group]Operating System
+2026-12-11T11:51:09.2183676Z Ubuntu
+2026-12-11T11:51:09.2184043Z 24.04.5
+2026-12-11T11:51:09.2184404Z LTS
+2026-12-11T11:51:09.2184942Z ##[endgroup]
+2026-12-11T11:51:09.2185280Z ##[group]Runner Image
+2026-12-11T11:51:09.2185728Z Image: ubuntu-24.04
+2026-12-11T11:51:09.2186116Z Version: 20261129.29.1
+2026-12-11T11:51:09.2186938Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-11T11:51:09.2187860Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-11T11:51:09.2188534Z ##[endgroup]
+2026-12-11T11:51:09.2189220Z ##[group]GITHUB_TOKEN Permissions
+2026-12-11T11:51:09.2190483Z Contents: read
+2026-12-11T11:51:09.2190845Z Metadata: read
+2026-12-11T11:51:09.2191243Z ##[endgroup]
+2026-12-11T11:51:09.2192623Z Secret source: Actions
+2026-12-11T11:51:09.2193291Z Cache mode: write
+2026-12-11T11:51:09.2193703Z Prepare workflow directory
+2026-12-11T11:51:09.2478085Z Prepare all required actions
+2026-12-11T11:51:09.2522177Z Getting action download info
+2026-12-11T11:51:09.5522096Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-11T11:51:09.6679345Z Download action repository 'actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5' (SHA:d8cbb8045d7f43706b9177cceb36c1f91a6644d5)
+2026-12-11T11:51:10.1729860Z Complete job name: go-taxes
+2026-12-11T11:51:10.2256423Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-11T11:51:10.2256965Z with:
+2026-12-11T11:51:10.2257217Z   persist-credentials: false
+2026-12-11T11:51:10.2257565Z   repository: Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T11:51:10.2260059Z   token: ***
+2026-12-11T11:51:10.2260391Z   ssh-strict: true
+2026-12-11T11:51:10.2260754Z   ssh-user: git
+2026-12-11T11:51:10.2261100Z   clean: true
+2026-12-11T11:51:10.2261469Z   sparse-checkout-cone-mode: true
+2026-12-11T11:51:10.2261871Z   fetch-depth: 1
+2026-12-11T11:51:10.2262114Z   fetch-tags: false
+2026-12-11T11:51:10.2262364Z   show-progress: true
+2026-12-11T11:51:10.2262612Z   lfs: false
+2026-12-11T11:51:10.2262840Z   submodules: false
+2026-12-11T11:51:10.2263094Z   set-safe-directory: true
+2026-12-11T11:51:10.2263377Z   allow-unsafe-pr-checkout: false
+2026-12-11T11:51:10.2264199Z ##[endgroup]
+2026-12-11T11:51:10.4576377Z Syncing repository: Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T11:51:10.4577610Z ##[group]Getting Git version info
+2026-12-11T11:51:10.4578141Z Working directory is '/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage'
+2026-12-11T11:51:10.4578819Z [command]/usr/bin/git version
+2026-12-11T11:51:10.4655598Z git version 2.56.1
+2026-12-11T11:51:10.4667938Z ##[endgroup]
+2026-12-11T11:51:10.4675036Z Temporarily overriding HOME='/home/runner/work/_temp/020e8101-bf59-4f4f-8d9a-f14f21a2a10e' before making global git config changes
+2026-12-11T11:51:10.4676241Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-11T11:51:10.4679572Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage
+2026-12-11T11:51:10.4721034Z Deleting the contents of '/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage'
+2026-12-11T11:51:10.4723002Z ##[group]Determining repository object format
+2026-12-11T11:51:10.4723914Z ##[endgroup]
+2026-12-11T11:51:10.4724723Z ##[group]Initializing the repository
+2026-12-11T11:51:10.4726849Z [command]/usr/bin/git init /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage
+2026-12-11T11:51:10.4827325Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-11T11:51:10.4828160Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-11T11:51:10.4828708Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-11T11:51:10.4829130Z hint: call:
+2026-12-11T11:51:10.4829355Z hint:
+2026-12-11T11:51:10.4829648Z hint: 	git config --global init.defaultBranch <name>
+2026-12-11T11:51:10.4830001Z hint:
+2026-12-11T11:51:10.4830437Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-11T11:51:10.4831012Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-11T11:51:10.4831424Z hint:
+2026-12-11T11:51:10.4831657Z hint: 	git branch -m <name>
+2026-12-11T11:51:10.4831947Z hint:
+2026-12-11T11:51:10.4832296Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-11T11:51:10.4837232Z Initialized empty Git repository in /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/
+2026-12-11T11:51:10.4843860Z [command]/usr/bin/git remote add origin https://github.com/Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T11:51:10.4890706Z ##[endgroup]
+2026-12-11T11:51:10.4891158Z ##[group]Disabling automatic garbage collection
+2026-12-11T11:51:10.4892662Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-11T11:51:10.4918932Z ##[endgroup]
+2026-12-11T11:51:10.4919607Z ##[group]Setting up auth
+2026-12-11T11:51:10.4920056Z Removing SSH command configuration
+2026-12-11T11:51:10.4922495Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T11:51:10.4951064Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T11:51:10.5256644Z Removing HTTP extra header
+2026-12-11T11:51:10.5260033Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T11:51:10.5287829Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T11:51:10.5462896Z Removing includeIf entries pointing to credentials config files
+2026-12-11T11:51:10.5467003Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T11:51:10.5498544Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-11T11:51:10.5679082Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-11T11:51:10.5709655Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path /home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:10.5737118Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:10.5763766Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:10.5790431Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:10.5815396Z ##[endgroup]
+2026-12-11T11:51:10.5816311Z ##[group]Fetching the repository
+2026-12-11T11:51:10.5820505Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +0d0b5ffcfcc66468aedafce50517ce8f971b8d37:refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1035139Z From https://github.com/Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T11:51:11.1036979Z  * [new ref]         0d0b5ffcfcc66468aedafce50517ce8f971b8d37 -> origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1041342Z [command]/usr/bin/git branch --list --remote origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1073672Z   origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1079848Z [command]/usr/bin/git rev-parse refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1099715Z 0d0b5ffcfcc66468aedafce50517ce8f971b8d37
+2026-12-11T11:51:11.1103645Z ##[endgroup]
+2026-12-11T11:51:11.1104988Z ##[group]Determining the checkout info
+2026-12-11T11:51:11.1106334Z ##[endgroup]
+2026-12-11T11:51:11.1107209Z [command]/usr/bin/git sparse-checkout disable
+2026-12-11T11:51:11.1157082Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-11T11:51:11.1183240Z ##[group]Checking out the ref
+2026-12-11T11:51:11.1185166Z [command]/usr/bin/git checkout --progress --force -B feature/001-log-explainer-evals refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T11:51:11.1292222Z Switched to a new branch 'feature/001-log-explainer-evals'
+2026-12-11T11:51:11.1296748Z branch 'feature/001-log-explainer-evals' set up to track 'origin/feature/001-log-explainer-evals'.
+2026-12-11T11:51:11.1302069Z ##[endgroup]
+2026-12-11T11:51:11.1336204Z [command]/usr/bin/git log -1 --format=%H
+2026-12-11T11:51:11.1358440Z 0d0b5ffcfcc66468aedafce50517ce8f971b8d37
+2026-12-11T11:51:11.1366159Z ##[group]Removing auth
+2026-12-11T11:51:11.1366911Z Removing SSH command configuration
+2026-12-11T11:51:11.1369362Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T11:51:11.1397582Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T11:51:11.1580498Z Removing HTTP extra header
+2026-12-11T11:51:11.1583719Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T11:51:11.1613097Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T11:51:11.1795557Z Removing includeIf entries pointing to credentials config files
+2026-12-11T11:51:11.1797465Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T11:51:11.1827012Z includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path
+2026-12-11T11:51:11.1830100Z includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path
+2026-12-11T11:51:11.1832423Z includeif.gitdir:/github/workspace/.git.path
+2026-12-11T11:51:11.1833833Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-11T11:51:11.1836842Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path
+2026-12-11T11:51:11.1860617Z /home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:11.1870320Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-bc34d5b3\-70f2\-43fe\-a02b\-cb8877c9d8ad\.config
+2026-12-11T11:51:11.1905556Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path
+2026-12-11T11:51:11.1926000Z /home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:11.1933182Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-bc34d5b3\-70f2\-43fe\-a02b\-cb8877c9d8ad\.config
+2026-12-11T11:51:11.1967599Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-11T11:51:11.1988279Z /github/runner_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:11.1996946Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-bc34d5b3\-70f2\-43fe\-a02b\-cb8877c9d8ad\.config
+2026-12-11T11:51:11.2026042Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-11T11:51:11.2047835Z /github/runner_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config
+2026-12-11T11:51:11.2055298Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-bc34d5b3\-70f2\-43fe\-a02b\-cb8877c9d8ad\.config
+2026-12-11T11:51:11.2086299Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-11T11:51:11.2269705Z Removing credentials config '/home/runner/work/_temp/git-credentials-bc34d5b3-70f2-43fe-a02b-cb8877c9d8ad.config'
+2026-12-11T11:51:11.2277350Z ##[endgroup]
+2026-12-11T11:51:11.2531596Z ##[group]Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+2026-12-11T11:51:11.2532501Z with:
+2026-12-11T11:51:11.2532957Z   go-version: 1.27
+2026-12-11T11:51:11.2533440Z   cache: false
+2026-12-11T11:51:11.2533930Z   check-latest: false
+2026-12-11T11:51:11.2539527Z   token: ***
+2026-12-11T11:51:11.2539993Z ##[endgroup]
+2026-12-11T11:51:11.3345565Z ##[group]Installed version
+2026-12-11T11:51:11.3346772Z Setup go version spec 1.27
+2026-12-11T11:51:11.3480745Z Found in cache @ /opt/hostedtoolcache/go/1.27.4/x64
+2026-12-11T11:51:11.3481834Z Added go to the path
+2026-12-11T11:51:11.3482375Z Successfully set up Go version 1.27
+2026-12-11T11:51:11.3486647Z ##[endgroup]
+2026-12-11T11:51:12.3759565Z go version go1.27.4 linux/amd64
+2026-12-11T11:51:12.3759807Z 
+2026-12-11T11:51:12.3760171Z ##[group]go env
+2026-12-11T11:51:12.3815408Z AR='ar'
+2026-12-11T11:51:12.3815824Z CC='gcc'
+2026-12-11T11:51:12.3816176Z CGO_CFLAGS='-O2 -g'
+2026-12-11T11:51:12.3816508Z CGO_CPPFLAGS=''
+2026-12-11T11:51:12.3885830Z CGO_CXXFLAGS='-O2 -g'
+2026-12-11T11:51:12.3886308Z CGO_ENABLED='1'
+2026-12-11T11:51:12.3886640Z CGO_FFLAGS='-O2 -g'
+2026-12-11T11:51:12.3886989Z CGO_LDFLAGS='-O2 -g'
+2026-12-11T11:51:12.3887316Z CXX='g++'
+2026-12-11T11:51:12.3887685Z GCCGO='gccgo'
+2026-12-11T11:51:12.3888022Z GO111MODULE=''
+2026-12-11T11:51:12.3888366Z GOAMD64='v1'
+2026-12-11T11:51:12.3888694Z GOARCH='amd64'
+2026-12-11T11:51:12.3888921Z GOAUTH='netrc'
+2026-12-11T11:51:12.3889158Z GOBIN='/home/runner/go/bin'
+2026-12-11T11:51:12.3889431Z GOCACHE='/home/runner/.cache/go-build'
+2026-12-11T11:51:12.3889795Z GOCACHEPROG=''
+2026-12-11T11:51:12.3890102Z GODEBUG=''
+2026-12-11T11:51:12.3890423Z GOENV='/home/runner/.config/go/env'
+2026-12-11T11:51:12.3890746Z GOEXE=''
+2026-12-11T11:51:12.3891043Z GOEXPERIMENT=''
+2026-12-11T11:51:12.3891394Z GOFIPS140='off'
+2026-12-11T11:51:12.3891686Z GOFLAGS=''
+2026-12-11T11:51:12.3892326Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build1872033128=/tmp/go-build -gno-record-gcc-switches'
+2026-12-11T11:51:12.3892878Z GOHOSTARCH='amd64'
+2026-12-11T11:51:12.3893177Z GOHOSTOS='linux'
+2026-12-11T11:51:12.3893537Z GOINSECURE=''
+2026-12-11T11:51:12.3893899Z GOMOD='/dev/null'
+2026-12-11T11:51:12.3894258Z GOMODCACHE='/home/runner/go/pkg/mod'
+2026-12-11T11:51:12.3907684Z GONOPROXY=''
+2026-12-11T11:51:12.3908014Z GONOSUMDB=''
+2026-12-11T11:51:12.3908307Z GOOS='linux'
+2026-12-11T11:51:12.3908902Z GOPACKAGESDRIVER=''
+2026-12-11T11:51:12.3909221Z GOPATH='/home/runner/go'
+2026-12-11T11:51:12.3909537Z GOPRIVATE=''
+2026-12-11T11:51:12.3909974Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-11T11:51:12.3910352Z GOROOT='/opt/hostedtoolcache/go/1.27.4/x64'
+2026-12-11T11:51:12.3910681Z GOSUMDB='sum.golang.org'
+2026-12-11T11:51:12.3910963Z GOTELEMETRY='local'
+2026-12-11T11:51:12.3911270Z GOTELEMETRYDIR='/home/runner/.config/go/telemetry'
+2026-12-11T11:51:12.3911577Z GOTMPDIR=''
+2026-12-11T11:51:12.3911830Z GOTOOLCHAIN='local'
+2026-12-11T11:51:12.3912172Z GOTOOLDIR='/opt/hostedtoolcache/go/1.27.4/x64/pkg/tool/linux_amd64'
+2026-12-11T11:51:12.3912504Z GOVCS=''
+2026-12-11T11:51:12.3912749Z GOVERSION='go1.27.4'
+2026-12-11T11:51:12.3913002Z GOWORK=''
+2026-12-11T11:51:12.3913273Z PKG_CONFIG='pkg-config'
+2026-12-11T11:51:12.3913433Z 
+2026-12-11T11:51:12.3913888Z ##[endgroup]
+2026-12-11T11:51:12.3964296Z ##[group]Run go vet ./...
+2026-12-11T11:51:12.3964872Z [36;1mgo vet ./...[0m
+2026-12-11T11:51:12.4003806Z shell: /usr/bin/bash -e {0}
+2026-12-11T11:51:12.4004088Z env:
+2026-12-11T11:51:12.4004317Z   GOTOOLCHAIN: local
+2026-12-11T11:51:12.4004751Z ##[endgroup]

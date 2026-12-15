@@ -1,0 +1,5 @@
+{
+  "status": "could not determine",
+  "explanation": "The log stops before the failing step prints its error, so it does not show why the job failed.",
+  "tags": []
+}

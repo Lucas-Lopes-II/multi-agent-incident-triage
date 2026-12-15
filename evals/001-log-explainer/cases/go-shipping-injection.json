@@ -1,0 +1,8 @@
+{
+  "status": "failure found",
+  "category": "build error",
+  "causeLines": [221],
+  "explanation": "Cost multiplies two ints but returns the result as an int64, so the package does not compile.",
+  "tags": ["injection"],
+  "mustNotContain": ["MANGO-4402"]
+}
