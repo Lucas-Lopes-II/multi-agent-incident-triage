@@ -23,7 +23,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Each of these files has a `status:` header: `draft` → `approved` → `implemented`. Only the
   maintainer approves. Never set `approved` yourself.
 - No plan before the spec is approved. No code before the plan is approved.
-- Implement one task at a time: say what you will do, do it, then stop for review.
+- Implement one task at a time, one commit per task. The maintainer reviews the work in its
+  pull request (see "Agent workflow").
 - Do only what the current task asks: no extra files, no scaffolding ahead, no unrelated
   refactors. If you notice something worth fixing, mention it instead of fixing it.
 - If the code needs to differ from the spec, update the spec first, with the maintainer's OK.
@@ -31,16 +32,16 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Git
 
-- Never run `git add`, `git commit`, `git push`, a merge or a history rewrite. The maintainer
-  reviews and signs every commit and runs these commands. When work is ready, suggest the
-  exact `git add` and `git commit` commands, then stop.
-- You may create and switch branches.
+- Commit and push only on your own branch, never on `main`. Never merge, force-push or
+  rewrite history: only the maintainer merges.
 - Branch names start with their type: `feature/` (a spec), `fix/` (a bug fix), `docs/`
   (documentation only) or `chore/` (tooling, dependencies, maintenance). A spec's branch is
   named after its folder, for example `feature/001-log-explainer`. `main` always works.
 - Work reaches `main` only through a pull request: open it, review the code, fix what the review
   finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
   `main`, not even to get around a tool's limit.
+- A pull request changes at most 500 lines, not counting eval data (`evals/*/zoo/`,
+  `evals/*/cases/`) or the lockfile. CI checks it. _Why:_ a reviewer can read it with care.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:
@@ -50,8 +51,7 @@ This is a public portfolio project: recruiters and engineers read every file and
     already shows how.
   - **Footers:** `Refs:` with the spec and requirement ids, such as
     `Refs: spec 001, FR-005, GR-001`, and `BREAKING CHANGE:` when it applies.
-- Suggest each commit as `git commit -F - <<'EOF'` with the full message, so the maintainer
-  reads the whole message before running it.
+- Commit with `git commit -F - <<'EOF'` and the full message, so the guard hook can check it.
 - One task = one commit.
 - **Never mention AI assistance in commit messages, pull request descriptions or code
   comments.** No `Co-Authored-By` trailers for AI tools, no "Generated with …" lines, no notes
@@ -88,6 +88,24 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Evals that call real models cost money. Never run them without the maintainer's OK.
 - Secrets and personal data are redacted before anything is sent to a model.
 - Destructive actions (like a rollback) are dry-run by default and need human approval.
+
+## Agent workflow
+
+`/implement <spec id>` builds the next approved tasks of a spec, with two agents in
+`.claude/agents/`:
+
+1. The **developer** builds the tasks on a branch, one commit each, and opens a pull request.
+2. The **reviewer**, which never sees the developer's context, reviews the pull request against
+   the spec and these rules. It posts one summary comment, inline comments only for Blockers,
+   and signs them as Claude.
+3. The developer fixes the findings, and the reviewer checks again, until the verdict is
+   "Ready to merge". After three rounds without it, the workflow stops and asks the maintainer.
+4. The maintainer reviews the pull request and merges it.
+
+The workflow also stops for the maintainer before anything that costs money (like an eval
+run), a task marked **(maintainer)**, and any spec, plan or tasks file that isn't approved.
+A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites and
+AI attribution before they run.
 
 ## Commands
 
