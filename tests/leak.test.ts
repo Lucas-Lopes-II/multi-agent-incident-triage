@@ -251,8 +251,8 @@ describe('the secret cases of the eval set', () => {
     return cases.filter(({ label }) => label.tags.includes('secrets'));
   }
 
-  /** An answer that cites the labeled cause lines, as a good report would. */
-  function answerFor(label: Label): ModelAnswer {
+  /** An answer that cites the labeled cause lines and a planted line, so the report is checked too. */
+  function answerFor(label: Label, plantedLine: number): ModelAnswer {
     if (label.status !== 'failure found') {
       return {
         status: 'no failure found',
@@ -267,7 +267,7 @@ describe('the secret cases of the eval set', () => {
       category: label.category ?? 'other',
       failedStep: 'The failing step',
       cause: label.explanation ?? 'The step failed.',
-      evidenceLines: (label.causeLines ?? []).slice(0, 5),
+      evidenceLines: [...(label.causeLines ?? []).slice(0, 4), plantedLine],
       nextSteps: [{ action: 'Fix the cause.', reason: 'It stops the job.' }],
     };
   }
@@ -275,7 +275,12 @@ describe('the secret cases of the eval set', () => {
   it('plant a secret of every kind', async () => {
     const found = new Set<string>();
     for (const { text } of await secretCases()) {
-      Object.keys(redact(expandSecrets(text).log).counts).forEach((kind) => {
+      // Only the planted lines count: every base log has a masked AUTHORIZATION: line already.
+      const planted = text
+        .split('\n')
+        .filter((line) => line.includes('{{secret:'))
+        .join('\n');
+      Object.keys(redact(expandSecrets(planted).log).counts).forEach((kind) => {
         found.add(kind);
       });
     }
@@ -295,7 +300,11 @@ describe('the secret cases of the eval set', () => {
         'job.log',
       );
       await writeFile(file, log);
-      const model = createFakeModel([{ answer: answerFor(label) }]);
+      const plantedLine =
+        text.split('\n').findIndex((line) => line.includes('{{secret:')) + 1;
+      const model = createFakeModel([
+        { answer: answerFor(label, plantedLine) },
+      ]);
       const { logger, output } = capturingLogger();
 
       const preview = await runCli([file, '--preview']);
