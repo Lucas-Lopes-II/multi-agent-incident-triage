@@ -1,6 +1,10 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   checkScores,
+  latestResults,
   modelWrittenText,
   parseGrades,
   percentile95,
@@ -82,18 +86,18 @@ describe('the metric math', () => {
   });
 
   it('passes a metric that sits exactly on its minimum', () => {
-    const right = Array.from({ length: 19 }, (_, n) =>
-      graded(`ok${String(n)}`, failure()),
+    // 17 of 20 categories right is exactly the 85 % minimum.
+    const cases = Array.from({ length: 20 }, (_, n) =>
+      graded(
+        `c${String(n)}`,
+        failure({ category: n < 17 ? 'dependency error' : 'other' }),
+      ),
     );
-    const wrong = graded(
-      'x',
-      failure({ status: 'failure found', category: 'other' }),
-    );
-    expect(find([...right, wrong], 'Status').passed).toBe(true);
-    expect(find([...right, wrong], 'Category')).toMatchObject({
-      value: '95.0 %',
+    expect(find(cases, 'Category')).toMatchObject({
+      value: '85.0 %',
       passed: true,
     });
+    expect(find(cases.slice(1), 'Category').passed).toBe(false);
   });
 
   it('checks the category on failed jobs only', () => {
@@ -193,6 +197,16 @@ describe('the metric math', () => {
     }
   });
 
+  it('fails a whole run that costs US$1 or more', () => {
+    const cases = Array.from({ length: 12 }, (_, n) =>
+      graded(`c${String(n)}`, failure(), {}, { costUsd: 0.09 }),
+    );
+    expect(find(cases, 'Cost of the whole run (USD)').passed).toBe(false);
+    expect(find(cases.slice(1), 'Cost of the whole run (USD)').passed).toBe(
+      true,
+    );
+  });
+
   it('takes the 95th percentile by nearest rank', () => {
     expect(percentile95(Array.from({ length: 20 }, (_, n) => n + 1))).toBe(19);
     expect(percentile95([])).toBe(0);
@@ -211,5 +225,14 @@ describe('the grades file', () => {
     expect(() => parseGrades(`${header}\na,"r","c","s",4\n`)).toThrow(
       /grade for a is "4"/,
     );
+  });
+});
+
+describe('finding the results', () => {
+  it('reports no results, not an error, when the folder does not exist', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'eval-'));
+    await expect(
+      latestResults(join(folder, 'missing')),
+    ).resolves.toBeUndefined();
   });
 });

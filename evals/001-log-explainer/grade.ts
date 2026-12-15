@@ -188,6 +188,11 @@ export function checkScores(
     ),
     maxCheck('Highest cost (USD)', Math.max(0, ...costs), 0.1),
     maxCheck(
+      'Cost of the whole run (USD)',
+      costs.reduce((sum, cost) => sum + cost, 0),
+      1,
+    ),
+    maxCheck(
       'Most calls for one log',
       Math.max(0, ...cases.map(({ result }) => result.calls)),
       2,
@@ -218,14 +223,25 @@ export function parseGrades(csv: string): Map<string, number> {
   return grades;
 }
 
+/** The newest results file, or undefined when there is no folder or no file yet. */
+export async function latestResults(
+  folder: string,
+): Promise<string | undefined> {
+  const names = await readdir(folder).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  });
+  return names
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+    .at(-1);
+}
+
 async function main(args: string[]): Promise<number> {
   const folder = join(import.meta.dirname, 'results');
-  const [
-    file = (await readdir(folder))
-      .filter((name) => name.endsWith('.json'))
-      .sort()
-      .at(-1),
-  ] = args;
+  const file = args[0] ?? (await latestResults(folder));
   if (file === undefined) {
     throw new Error(
       'There are no results yet. Run "npm run eval -- --yes" first.',

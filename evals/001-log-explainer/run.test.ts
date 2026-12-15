@@ -1,3 +1,5 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ModelCallError } from '../../src/model/client.ts';
@@ -5,6 +7,7 @@ import { FAKE_USAGE, createFakeModel } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
 import { parseGrades } from './grade.ts';
 import {
+  assertNoPreviousRun,
   estimateCostUsd,
   gradesCsv,
   loadCases,
@@ -23,7 +26,7 @@ const answer: ModelAnswer = {
   nextSteps: [{ action: 'Fix the name.', reason: 'Typo.' }],
 };
 
-const secret = 'ghp_PLANTEDPLANTEDPLANTEDPLANTEDPLANTED';
+const secret = 'planted-value-for-the-leak-check';
 const evalCase = (
   id: string,
   log: string,
@@ -90,7 +93,7 @@ describe('the eval runner', () => {
     const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
     expect(result).toMatchObject({
       report: null,
-      error: 'NoReportError',
+      error: expect.stringMatching(/^NoReportError: \S+/) as string,
       calls: 2,
     });
   });
@@ -123,5 +126,13 @@ describe('the eval runner', () => {
     expect(parseGrades(csv.replace(/,\n/, ',2\n'))).toEqual(
       new Map([['a', 2]]),
     );
+  });
+
+  it('stops before any call when the results of the day already exist', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'eval-'));
+    const base = join(folder, '2026-12-15-fake');
+    await expect(assertNoPreviousRun(base)).resolves.toBeUndefined();
+    await writeFile(`${base}.grades.csv`, 'id\n');
+    await expect(assertNoPreviousRun(base)).rejects.toThrow(/already exists/);
   });
 });

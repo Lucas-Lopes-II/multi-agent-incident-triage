@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { explainLog, previewRequest } from '../../src/explain.ts';
@@ -83,6 +83,36 @@ function metered(model: ModelClient) {
   return { client, seen };
 }
 
+/** The name of the error and, when there is one, why the model call failed. Never the message, which can hold log text. */
+export function describeError(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return 'unknown';
+  }
+  const { cause } = error;
+  const why =
+    cause instanceof ModelCallError
+      ? cause.problem
+      : cause instanceof Error
+        ? cause.name
+        : undefined;
+  return why === undefined ? error.name : `${error.name}: ${why}`;
+}
+
+/** Stops before any paid call if a run of the same day and model already left files. */
+export async function assertNoPreviousRun(base: string): Promise<void> {
+  for (const path of [`${base}.json`, `${base}.grades.csv`]) {
+    const exists = await access(path).then(
+      () => true,
+      () => false,
+    );
+    if (exists) {
+      throw new Error(
+        `${path} already exists. Move or delete it first, so a run does not replace results or hand grades.`,
+      );
+    }
+  }
+}
+
 export async function runCase(
   { id, log, secrets }: EvalCase,
   model: ModelClient,
@@ -95,7 +125,7 @@ export async function runCase(
   try {
     report = await explainLog(log, { model: client, logger });
   } catch (caught) {
-    error = caught instanceof Error ? caught.name : 'unknown';
+    error = describeError(caught);
   }
   const latencyMs = Math.round(performance.now() - startedAt);
   const output = JSON.stringify(report);
@@ -188,16 +218,19 @@ async function main(args: string[]): Promise<number> {
       'ANTHROPIC_API_KEY is not set. Put it in .env (see .env.example).',
     );
   }
-  const results = await runEval(
-    cases,
-    createAnthropicModel({ apiKey }),
-    new Date().toISOString().slice(0, 10),
-  );
+  const model = createAnthropicModel({ apiKey });
+  const date = new Date().toISOString().slice(0, 10);
   const folder = join(import.meta.dirname, 'results');
+  const base = join(folder, `${date}-${model.model}`);
+  await assertNoPreviousRun(base);
+  const results = await runEval(cases, model, date);
   await mkdir(folder, { recursive: true });
-  const base = join(folder, `${results.date}-${results.model}`);
-  await writeFile(`${base}.json`, `${JSON.stringify(results, null, 2)}\n`);
-  await writeFile(`${base}.grades.csv`, gradesCsv(cases, results));
+  await writeFile(`${base}.json`, `${JSON.stringify(results, null, 2)}\n`, {
+    flag: 'wx',
+  });
+  await writeFile(`${base}.grades.csv`, gradesCsv(cases, results), {
+    flag: 'wx',
+  });
   console.log(
     `Wrote ${base}.json and ${base}.grades.csv. Grade the CSV, then run "npm run eval:grade".`,
   );
