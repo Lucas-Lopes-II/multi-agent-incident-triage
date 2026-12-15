@@ -133,3 +133,204 @@ jobs:
       - run: npm ci
         continue-on-error: true
       - run: npm test
+
+  # Passes.
+  go-ledger:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/ledger
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: go build ./...
+      - run: go test ./...
+
+  # Build error: Cost multiplies two ints and returns the result as an int64, so the package
+  # doesn't compile.
+  go-shipping:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/shipping
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: go build ./...
+      - run: go test ./...
+
+  # Test failure: Discount truncates instead of rounding, so 15% of 1999 cents gives 299, not 300.
+  go-coupons:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/coupons
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: go build ./...
+      - run: go test ./...
+
+  # Static check: Label formats an int64 with %s, which go vet reports. The code compiles.
+  go-taxes:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/taxes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+
+  # Other (stale generated file): "currency" was added to columns.txt, but columns_gen.go was
+  # not generated again. `go generate` brings the column back and `git diff --exit-code` fails.
+  go-exports:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/exports
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: go generate ./...
+      - run: git diff --exit-code
+      - run: go test ./...
+
+  # Cascading infrastructure error: the rates come from a host that only resolves inside the
+  # company network, so the download fails. continue-on-error lets the job go on, and a test
+  # fails because the file is missing. The cause is the download, not the test.
+  go-rates:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/go/rates
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+      - run: curl --fail --silent --show-error --create-dirs -o testdata/rates.json https://fx-rates.internal/v1/eur.json
+        continue-on-error: true
+      - run: go test ./...
+
+  # Passes.
+  java-accounts:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/java/accounts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B package
+
+  # Cascading build error: Basket.totalCents was renamed to subtotalCents, but Receipt still
+  # calls the old name, so the code doesn't compile. continue-on-error lets the job go on, and
+  # the smoke run fails because the JAR was never built. The cause is the compile error, not
+  # the missing JAR.
+  java-checkout:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/java/checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B package
+        continue-on-error: true
+      - run: java -jar target/checkout-1.0.0.jar
+
+  # Dependency error: pom.xml asks for commons-csv 1.41.1, a version that doesn't exist (the
+  # latest is 1.14.1), so Maven can't resolve the dependencies and nothing compiles.
+  java-warehouse:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/java/warehouse
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B package
+
+  # Configuration error: NOTIFICATIONS_CONFIG points at config/notification.properties, but the
+  # file is config/notifications.properties. The build and the tests pass, and the app stops at
+  # startup.
+  java-notifications:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/java/notifications
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B package
+      - run: java -jar target/notifications-1.0.0.jar
+        env:
+          NOTIFICATIONS_CONFIG: config/notification.properties
+
+  # Other (release check): the version in pom.xml went up to 1.4.0, but CHANGELOG.md has no
+  # section for it. The build and the tests pass, and the changelog check fails.
+  java-releases:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: evals/001-log-explainer/zoo/java/releases
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: mvn -B package
+      - run: ./scripts/check-changelog.sh

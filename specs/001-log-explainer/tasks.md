@@ -118,7 +118,7 @@ created: 2026-11-28
 ## Phase 4 — Eval set and results
 
 - [x] **(maintainer)** Push the repository to GitHub, so the failure zoo can run there.
-- [ ] **T14 · Failure zoo: workflow and Node.js projects** —
+- [x] **T14 · Failure zoo: workflow and Node.js projects** —
       `test(001): add the failure zoo with Node.js cases`
   - `evals/001-log-explainer/zoo/node/`: one small project per failure (a failing test, a
     missing package, a lint error, a missing environment variable, a timeout), one that
@@ -126,7 +126,7 @@ created: 2026-11-28
   - `.github/workflows/failure-zoo.yml`: one job per project, started by hand only, named
     "Failure zoo (expected to fail)".
   - Done when a manual run shows every job failing or passing as planned.
-- [ ] **T15 · Failure zoo: Go and Java projects** —
+- [x] **T15 · Failure zoo: Go and Java projects** —
       `test(001): add Go and Java projects to the failure zoo`
   - Compile errors, failing tests, missing dependencies, a cascading build and a pass.
   - Done when every category has at least two cases across the zoo.
