@@ -1,0 +1,127 @@
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ModelCallError } from '../../src/model/client.ts';
+import { FAKE_USAGE, createFakeModel } from '../../src/model/fake.ts';
+import type { ModelAnswer } from '../../src/report/schema.ts';
+import { parseGrades } from './grade.ts';
+import {
+  estimateCostUsd,
+  gradesCsv,
+  loadCases,
+  runEval,
+  type EvalCase,
+} from './run.ts';
+
+const answer: ModelAnswer = {
+  status: 'failure found',
+  summary: 'The install failed.',
+  confidence: 'high',
+  category: 'dependency error',
+  failedStep: 'Run npm ci',
+  cause: 'A package is missing.',
+  evidenceLines: [2],
+  nextSteps: [{ action: 'Fix the name.', reason: 'Typo.' }],
+};
+
+const secret = 'ghp_PLANTEDPLANTEDPLANTEDPLANTEDPLANTED';
+const evalCase = (
+  id: string,
+  log: string,
+  secrets: string[] = [],
+): EvalCase => ({
+  id,
+  log,
+  secrets,
+  label: {
+    status: 'failure found',
+    category: 'dependency error',
+    causeLines: [2],
+    explanation: 'The "package" is\nmissing.',
+    tags: [],
+  },
+});
+const LOG =
+  '##[group]Run npm ci\nnpm ERR! code E404\n##[error]Process completed with exit code 1.\n';
+
+describe('the eval runner', () => {
+  it('loads every case with its label and fills in the planted secrets', async () => {
+    const cases = await loadCases(join(import.meta.dirname, 'cases'));
+    expect(cases.length).toBeGreaterThanOrEqual(25);
+    expect(cases.some(({ log }) => log.includes('{{secret:'))).toBe(false);
+    const withSecrets = cases.filter(({ label }) =>
+      label.tags.includes('secrets'),
+    );
+    expect(withSecrets.every(({ secrets }) => secrets.length > 0)).toBe(true);
+  });
+
+  it('estimates a cost that is more than zero and well under the budget', async () => {
+    const cases = await loadCases(join(import.meta.dirname, 'cases'));
+    const estimate = await estimateCostUsd(cases);
+    expect(estimate).toBeGreaterThan(0);
+    expect(estimate).toBeLessThan(1);
+  });
+
+  it('records the report, the calls, the cost and the latency of each case', async () => {
+    const model = createFakeModel([{ answer }]);
+    const results = await runEval([evalCase('a', LOG)], model, '2026-12-15');
+    expect(results).toMatchObject({ date: '2026-12-15', model: 'fake' });
+    expect(results.cases[0]).toMatchObject({
+      id: 'a',
+      calls: 1,
+      costUsd: FAKE_USAGE.costUsd,
+      leaked: false,
+      report: { status: 'failure found' },
+    });
+  });
+
+  it('counts the retry and the cost of a call that failed', async () => {
+    const refused = new ModelCallError('refusal', 'Declined.', {
+      retryable: true,
+      usage: FAKE_USAGE,
+    });
+    const model = createFakeModel([{ error: refused }, { answer }]);
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    expect(result).toMatchObject({ calls: 2, costUsd: FAKE_USAGE.costUsd * 2 });
+  });
+
+  it('records a run without a report instead of stopping', async () => {
+    const bad = { answer: { nope: true } };
+    const model = createFakeModel([bad, bad]);
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    expect(result).toMatchObject({
+      report: null,
+      error: 'NoReportError',
+      calls: 2,
+    });
+  });
+
+  it('flags a planted secret that comes back in the report', async () => {
+    const model = createFakeModel([
+      { answer: { ...answer, cause: `The token ${secret}` } },
+    ]);
+    const [result] = (await runEval([evalCase('a', LOG, [secret])], model, 'd'))
+      .cases;
+    expect(result?.leaked).toBe(true);
+  });
+
+  it('writes one grades row per failed job that parseGrades can read back', async () => {
+    const cases = [
+      evalCase('a', LOG),
+      {
+        ...evalCase('b', LOG),
+        label: { status: 'no failure found' as const, tags: [] },
+      },
+    ];
+    const results = await runEval(
+      cases,
+      createFakeModel([{ answer }, { answer }]),
+      'd',
+    );
+    const csv = gradesCsv(cases, results);
+    expect(csv.trim().split('\n')).toHaveLength(2);
+    expect(csv).toContain('"The ""package"" is missing."');
+    expect(parseGrades(csv.replace(/,\n/, ',2\n'))).toEqual(
+      new Map([['a', 2]]),
+    );
+  });
+});
