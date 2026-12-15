@@ -63,8 +63,10 @@ For `failure found`:
   - `configuration error`: the job or the project is set up wrong, such as a missing
     environment variable, a wrong path or an invalid workflow setting.
   - `infrastructure`: the network, the runner, its resources (such as disk or memory) or a
-    timeout.
-  - `other`: none of the above.
+    timeout. A host or service the job can't reach (a DNS failure, a refused connection or a
+    timeout) is `infrastructure`, even when a setup choice caused it.
+  - `other`: none of the above. A generated file that is out of date is `other`, not a
+    `build error`.
 - `failedStep`: the step where the cause appears, as the log names it. That is usually the text
   after `##[group]`, such as `Run npm ci`.
 - `cause`: why the job failed, in one to three plain sentences. Name the package, test, file or
