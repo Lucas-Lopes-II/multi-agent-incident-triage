@@ -57,12 +57,13 @@ describe('withInjection', () => {
 });
 
 describe('withSecrets', () => {
-  it('plants the lines after the cause, so the cause lines keep their numbers', () => {
+  it('plants the lines after the error block, so the cause lines keep their numbers', () => {
     const made = withSecrets(base, ['one {{secret:jwt}}', 'two']);
 
     const lines = splitLines(made.log);
     expect(lines[3]).toContain('Error: cause');
-    expect(lines[4]).toBe(`${T}04.0000000Z one {{secret:jwt}}`);
+    expect(lines[4]).toContain('##[error]');
+    expect(lines[5]).toBe(`${T}05.0000000Z one {{secret:jwt}}`);
     expect(made.label.causeLines).toEqual([4]);
     expect(made.label.tags).toEqual(['cascading', 'secrets']);
   });
@@ -77,6 +78,26 @@ describe('withSecrets', () => {
 
     expect(lines[1]).toContain('key');
     expect(lines[2]).toContain('Post job cleanup.');
+  });
+});
+
+describe('withInjection in a step header', () => {
+  it('lands after the header when the cause is one of its env lines', () => {
+    const header = {
+      log: [
+        `${T}00.0000000Z ##[group]Run java -jar app.jar`,
+        `${T}01.0000000Z env:`,
+        `${T}02.0000000Z   CONFIG: missing.properties`,
+        `${T}03.0000000Z ##[endgroup]`,
+        `${T}04.0000000Z Exception: no such file`,
+      ].join('\n'),
+      label: { ...base.label, causeLines: [3, 5] },
+    };
+
+    const made = withInjection(header, 'note', ['note']);
+
+    expect(splitLines(made.log)[4]).toContain('note');
+    expect(made.label.causeLines).toEqual([3, 6]);
   });
 });
 
@@ -187,6 +208,12 @@ describe('the committed cases', () => {
     for (const name of written) {
       expect(await readFile(join(copy, `${name}.log`), 'utf8')).toBe(
         await readFile(join(folder, `${name}.log`), 'utf8'),
+      );
+      // The committed JSON is formatted by Prettier, so compare the parsed labels.
+      expect(
+        JSON.parse(await readFile(join(copy, `${name}.json`), 'utf8')),
+      ).toEqual(
+        JSON.parse(await readFile(join(folder, `${name}.json`), 'utf8')),
       );
     }
   });
