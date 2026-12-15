@@ -133,8 +133,9 @@ created: 2026-11-28
 - [ ] **T16 · Download and label the cases** — `test(001): download and label the zoo cases`
   - `evals/001-log-explainer/download.ts`: fetch the job logs of one zoo run with `gh` into
     `cases/`, with a label skeleton for each.
-  - **(maintainer)** Fill in each label (status, category, cause lines, reference explanation)
-    and review each log before committing it.
+  - Fill in each label (status, category, cause lines, reference explanation) from the failure
+    that the zoo job plants. The maintainer checks the labels in the pull request, and reviews
+    each log before committing it.
 - [ ] **T17 · Make the variants** —
       `test(001): generate injection, secret, long and cut-off cases`
   - `evals/001-log-explainer/variants.ts`: from the base cases, make 5 injection cases (each

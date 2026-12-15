@@ -238,6 +238,11 @@ attack. The README's limitations section will say so.
   - Terraform's changes (`"old" -> "new"`), table cells, and values in backticks with a space;
   - values next to color codes that lost their escape character (`[36m`);
   - cookies, and tokens of other services (such as npm or Slack) printed without a name.
+- 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
+  runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
+  cause is a setup choice, such as a host that only resolves inside the company network. A
+  generated file that is out of date is **other**, not a build error. _Why:_ a label that fits two
+  categories measures the label, not the model.
 
 ## Open questions
 
