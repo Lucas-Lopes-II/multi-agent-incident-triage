@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "dependency error",
+  "causeLines": [203, 204, 205],
+  "explanation": "pom.xml asks for commons-csv 1.41.1, a version that does not exist, so Maven cannot resolve the dependencies.",
+  "tags": []
+}

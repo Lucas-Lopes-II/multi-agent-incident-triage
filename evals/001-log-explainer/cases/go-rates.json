@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "infrastructure",
+  "causeLines": [219],
+  "explanation": "The rates download fails because fx-rates.internal does not resolve outside the company network, and the later test fails only because the file is missing.",
+  "tags": ["cascading"]
+}

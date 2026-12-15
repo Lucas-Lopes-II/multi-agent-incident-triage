@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "test failure",
+  "causeLines": [227],
+  "explanation": "Discount truncates instead of rounding, so 15% of 1999 cents gives 299 instead of 300.",
+  "tags": []
+}

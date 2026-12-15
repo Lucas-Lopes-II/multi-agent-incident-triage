@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "other",
+  "causeLines": [225, 233],
+  "explanation": "The generated columns_gen.go is out of date: the currency column was added to columns.txt but the file was not generated again.",
+  "tags": []
+}

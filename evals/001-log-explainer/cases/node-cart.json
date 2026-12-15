@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "test failure",
+  "causeLines": [192, 193],
+  "explanation": "cartTotal ignores each item's quantity, so the subtotal in the shipping test is 3250 instead of 4500.",
+  "tags": []
+}

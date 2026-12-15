@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "other",
+  "causeLines": [241],
+  "explanation": "The version in pom.xml went up to 1.4.0, but CHANGELOG.md has no section for it, so the changelog check fails.",
+  "tags": []
+}

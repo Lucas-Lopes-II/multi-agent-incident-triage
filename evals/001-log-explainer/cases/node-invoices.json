@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "dependency error",
+  "causeLines": [165, 167, 169],
+  "explanation": "npm ci fails because currency.js is missing from the lock file, and the test step then fails only because that package was never installed.",
+  "tags": ["cascading"]
+}
