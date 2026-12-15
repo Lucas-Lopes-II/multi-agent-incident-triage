@@ -1,7 +1,7 @@
 {
   "status": "failure found",
   "category": "build error",
-  "causeLines": [206, 218, 219],
+  "causeLines": [206, 207, 218, 219],
   "explanation": "Receipt still calls Basket.totalCents(), which was renamed, so the code does not compile and the JAR the smoke run needs is never built.",
   "tags": ["cascading"]
 }
