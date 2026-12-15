@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "infrastructure",
+  "causeLines": [177, 192],
+  "explanation": "The test waits for a payment sandbox on localhost:4010 that never starts, until the step times out after one minute.",
+  "tags": []
+}

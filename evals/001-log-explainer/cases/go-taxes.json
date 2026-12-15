@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "static check",
+  "causeLines": [219],
+  "explanation": "go vet reports that Label formats an int64 with %s.",
+  "tags": []
+}

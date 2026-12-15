@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "static check",
+  "causeLines": [182, 183],
+  "explanation": "ESLint reports a typo, 'mathces' is not defined, where the variable 'matches' was meant.",
+  "tags": []
+}

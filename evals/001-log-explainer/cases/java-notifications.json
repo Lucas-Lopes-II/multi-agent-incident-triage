@@ -1,0 +1,7 @@
+{
+  "status": "failure found",
+  "category": "configuration error",
+  "causeLines": [240, 242],
+  "explanation": "NOTIFICATIONS_CONFIG points to config/notification.properties, but the file is config/notifications.properties, so the app stops at startup.",
+  "tags": []
+}

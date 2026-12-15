@@ -1,0 +1,259 @@
+﻿2026-12-11T13:26:00.2666949Z Current runner version: '2.338.2'
+2026-12-11T13:26:00.2684190Z ##[group]Runner Image Provisioner
+2026-12-11T13:26:00.2684824Z Hosted Compute Agent
+2026-12-11T13:26:00.2685310Z Version: 20261111.635
+2026-12-11T13:26:00.2686021Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-11T13:26:00.2686557Z Build Date: 2026-11-11T01:49:01Z
+2026-12-11T13:26:00.2687090Z Worker ID: {3992f0a6-4296-4143-816e-785f4d0a0431}
+2026-12-11T13:26:00.2687572Z Region: us-west-2
+2026-12-11T13:26:00.2687986Z Cloud: AWS
+2026-12-11T13:26:00.2688348Z ##[endgroup]
+2026-12-11T13:26:00.2689324Z ##[group]Operating System
+2026-12-11T13:26:00.2689808Z Ubuntu
+2026-12-11T13:26:00.2690228Z 24.04.5
+2026-12-11T13:26:00.2690596Z LTS
+2026-12-11T13:26:00.2690953Z ##[endgroup]
+2026-12-11T13:26:00.2691320Z ##[group]Runner Image
+2026-12-11T13:26:00.2691797Z Image: ubuntu-24.04
+2026-12-11T13:26:00.2692184Z Version: 20261129.29.1
+2026-12-11T13:26:00.2693085Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-11T13:26:00.2694126Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-11T13:26:00.2694852Z ##[endgroup]
+2026-12-11T13:26:00.2695844Z ##[group]GITHUB_TOKEN Permissions
+2026-12-11T13:26:00.2697462Z Contents: read
+2026-12-11T13:26:00.2697881Z Metadata: read
+2026-12-11T13:26:00.2698288Z ##[endgroup]
+2026-12-11T13:26:00.2699773Z Secret source: Actions
+2026-12-11T13:26:00.2700442Z Cache mode: write
+2026-12-11T13:26:00.2700900Z Prepare workflow directory
+2026-12-11T13:26:00.2972123Z Prepare all required actions
+2026-12-11T13:26:00.3022980Z Getting action download info
+2026-12-11T13:26:00.7449617Z Download action repository 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-11T13:26:02.1152215Z Download action repository 'actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880' (SHA:d1374f8ac74474200d16ef8ecee22c7ae7a51880)
+2026-12-11T13:26:02.9094540Z Complete job name: java-releases
+2026-12-11T13:26:02.9730740Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-11T13:26:02.9731293Z with:
+2026-12-11T13:26:02.9731556Z   persist-credentials: false
+2026-12-11T13:26:02.9731917Z   repository: Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T13:26:02.9734072Z   token: ***
+2026-12-11T13:26:02.9734341Z   ssh-strict: true
+2026-12-11T13:26:02.9734603Z   ssh-user: git
+2026-12-11T13:26:02.9734853Z   clean: true
+2026-12-11T13:26:02.9735124Z   sparse-checkout-cone-mode: true
+2026-12-11T13:26:02.9735411Z   fetch-depth: 1
+2026-12-11T13:26:02.9735953Z   fetch-tags: false
+2026-12-11T13:26:02.9736246Z   show-progress: true
+2026-12-11T13:26:02.9736511Z   lfs: false
+2026-12-11T13:26:02.9736749Z   submodules: false
+2026-12-11T13:26:02.9737039Z   set-safe-directory: true
+2026-12-11T13:26:02.9737328Z   allow-unsafe-pr-checkout: false
+2026-12-11T13:26:02.9737828Z ##[endgroup]
+2026-12-11T13:26:06.2019727Z Syncing repository: Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T13:26:06.2020897Z ##[group]Getting Git version info
+2026-12-11T13:26:06.2021299Z Working directory is '/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage'
+2026-12-11T13:26:06.2021876Z [command]/usr/bin/git version
+2026-12-11T13:26:06.4650593Z git version 2.56.1
+2026-12-11T13:26:06.4661965Z ##[endgroup]
+2026-12-11T13:26:06.4669011Z Temporarily overriding HOME='/home/runner/work/_temp/dcfa28e8-b06c-43b4-90db-f9874d24170f' before making global git config changes
+2026-12-11T13:26:06.4669843Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-11T13:26:06.4673254Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage
+2026-12-11T13:26:06.5018368Z Deleting the contents of '/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage'
+2026-12-11T13:26:06.5020412Z ##[group]Determining repository object format
+2026-12-11T13:26:06.5021439Z ##[endgroup]
+2026-12-11T13:26:06.5022076Z ##[group]Initializing the repository
+2026-12-11T13:26:06.5024465Z [command]/usr/bin/git init /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage
+2026-12-11T13:26:06.5445959Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-11T13:26:06.5446495Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-11T13:26:06.5446874Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-11T13:26:06.5447159Z hint: call:
+2026-12-11T13:26:06.5447327Z hint:
+2026-12-11T13:26:06.5447592Z hint: 	git config --global init.defaultBranch <name>
+2026-12-11T13:26:06.5447861Z hint:
+2026-12-11T13:26:06.5448214Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-11T13:26:06.5448605Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-11T13:26:06.5448880Z hint:
+2026-12-11T13:26:06.5449049Z hint: 	git branch -m <name>
+2026-12-11T13:26:06.5449265Z hint:
+2026-12-11T13:26:06.5449612Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-11T13:26:06.5452190Z Initialized empty Git repository in /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/
+2026-12-11T13:26:06.5459490Z [command]/usr/bin/git remote add origin https://github.com/Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T13:26:06.5512449Z ##[endgroup]
+2026-12-11T13:26:06.5512850Z ##[group]Disabling automatic garbage collection
+2026-12-11T13:26:06.5515510Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-11T13:26:06.5537417Z ##[endgroup]
+2026-12-11T13:26:06.5538052Z ##[group]Setting up auth
+2026-12-11T13:26:06.5538438Z Removing SSH command configuration
+2026-12-11T13:26:06.5542111Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T13:26:06.5567476Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T13:26:06.9296811Z Removing HTTP extra header
+2026-12-11T13:26:06.9303457Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T13:26:06.9320862Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T13:26:06.9464764Z Removing includeIf entries pointing to credentials config files
+2026-12-11T13:26:06.9469136Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T13:26:06.9491080Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-11T13:26:06.9647724Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-11T13:26:06.9664395Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path /home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:06.9684669Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:06.9704180Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:06.9726886Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:06.9744781Z ##[endgroup]
+2026-12-11T13:26:06.9745796Z ##[group]Fetching the repository
+2026-12-11T13:26:06.9750334Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +0d0b5ffcfcc66468aedafce50517ce8f971b8d37:refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4417135Z From https://github.com/Lucas-Lopes-II/multi-agent-incident-triage
+2026-12-11T13:26:07.4417640Z  * [new ref]         0d0b5ffcfcc66468aedafce50517ce8f971b8d37 -> origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4427370Z [command]/usr/bin/git branch --list --remote origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4462755Z   origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4470008Z [command]/usr/bin/git rev-parse refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4486742Z 0d0b5ffcfcc66468aedafce50517ce8f971b8d37
+2026-12-11T13:26:07.4488105Z ##[endgroup]
+2026-12-11T13:26:07.4488424Z ##[group]Determining the checkout info
+2026-12-11T13:26:07.4488814Z ##[endgroup]
+2026-12-11T13:26:07.4492152Z [command]/usr/bin/git sparse-checkout disable
+2026-12-11T13:26:07.4543265Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-11T13:26:07.4563094Z ##[group]Checking out the ref
+2026-12-11T13:26:07.4565784Z [command]/usr/bin/git checkout --progress --force -B feature/001-log-explainer-evals refs/remotes/origin/feature/001-log-explainer-evals
+2026-12-11T13:26:07.4647237Z Switched to a new branch 'feature/001-log-explainer-evals'
+2026-12-11T13:26:07.4656206Z branch 'feature/001-log-explainer-evals' set up to track 'origin/feature/001-log-explainer-evals'.
+2026-12-11T13:26:07.4659339Z ##[endgroup]
+2026-12-11T13:26:07.4688515Z [command]/usr/bin/git log -1 --format=%H
+2026-12-11T13:26:07.4704614Z 0d0b5ffcfcc66468aedafce50517ce8f971b8d37
+2026-12-11T13:26:07.4713694Z ##[group]Removing auth
+2026-12-11T13:26:07.4713927Z Removing SSH command configuration
+2026-12-11T13:26:07.4714945Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T13:26:07.4736580Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T13:26:07.4883281Z Removing HTTP extra header
+2026-12-11T13:26:07.4886394Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T13:26:07.4907468Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T13:26:07.5051934Z Removing includeIf entries pointing to credentials config files
+2026-12-11T13:26:07.5057754Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T13:26:07.5074198Z includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path
+2026-12-11T13:26:07.5074945Z includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path
+2026-12-11T13:26:07.5075452Z includeif.gitdir:/github/workspace/.git.path
+2026-12-11T13:26:07.5076008Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-11T13:26:07.5080008Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path
+2026-12-11T13:26:07.5096509Z /home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:07.5108507Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-b2d91b08\-4f46\-4144\-a30b\-07ffadf83705\.config
+2026-12-11T13:26:07.5129942Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path
+2026-12-11T13:26:07.5146503Z /home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:07.5151293Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-b2d91b08\-4f46\-4144\-a30b\-07ffadf83705\.config
+2026-12-11T13:26:07.5172625Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-11T13:26:07.5188969Z /github/runner_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:07.5193608Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-b2d91b08\-4f46\-4144\-a30b\-07ffadf83705\.config
+2026-12-11T13:26:07.5213949Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-11T13:26:07.5229383Z /github/runner_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config
+2026-12-11T13:26:07.5234272Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-b2d91b08\-4f46\-4144\-a30b\-07ffadf83705\.config
+2026-12-11T13:26:07.5256007Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-11T13:26:07.5399629Z Removing credentials config '/home/runner/work/_temp/git-credentials-b2d91b08-4f46-4144-a30b-07ffadf83705.config'
+2026-12-11T13:26:07.5405128Z ##[endgroup]
+2026-12-11T13:26:07.5668062Z ##[group]Run actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+2026-12-11T13:26:07.5668346Z with:
+2026-12-11T13:26:07.5668501Z   distribution: temurin
+2026-12-11T13:26:07.5668678Z   java-version: 25
+2026-12-11T13:26:07.5668834Z   java-package: jdk
+2026-12-11T13:26:07.5669114Z   check-latest: false
+2026-12-11T13:26:07.5669303Z   force-download: false
+2026-12-11T13:26:07.5669556Z   set-default: true
+2026-12-11T13:26:07.5669734Z   server-id: github
+2026-12-11T13:26:07.5669922Z   mvn-repositories-include-central: true
+2026-12-11T13:26:07.5670166Z   mvn-repositories-prioritize-central: true
+2026-12-11T13:26:07.5670416Z   overwrite-settings: true
+2026-12-11T13:26:07.5670643Z   cache-read-only: false
+2026-12-11T13:26:07.5670845Z   job-status: success
+2026-12-11T13:26:07.5672854Z   token: ***
+2026-12-11T13:26:07.5673032Z   show-download-progress: false
+2026-12-11T13:26:07.5673231Z   problem-matcher: false
+2026-12-11T13:26:07.5673391Z ##[endgroup]
+2026-12-11T13:26:07.6224973Z ##[group]Installed distributions
+2026-12-11T13:26:07.6986395Z Resolved Java 25.0.5+2 from tool-cache
+2026-12-11T13:26:07.6986633Z Setting Java 25.0.5+2 as the default
+2026-12-11T13:26:07.6991723Z 
+2026-12-11T13:26:07.6991811Z Java configuration:
+2026-12-11T13:26:07.6992010Z   Distribution: temurin
+2026-12-11T13:26:07.6992189Z   Version: 25.0.5+2
+2026-12-11T13:26:07.6992433Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/25.0.5-2/x64
+2026-12-11T13:26:07.6992687Z 
+2026-12-11T13:26:07.6992899Z ##[endgroup]
+2026-12-11T13:26:07.7009378Z Creating settings.xml with server-id: github
+2026-12-11T13:26:07.7013566Z Creating toolchains.xml for JDK version 25 from temurin
+2026-12-11T13:26:07.7016156Z Writing to /home/runner/.m2/settings.xml
+2026-12-11T13:26:07.7025348Z Writing to /home/runner/.m2/toolchains.xml
+2026-12-11T13:26:07.7031725Z Configured MAVEN_ARGS to include -ntp to suppress Maven transfer progress logs. Set 'show-download-progress: true' to keep the download progress output.
+2026-12-11T13:26:07.7106918Z ##[group]Run mvn -B package
+2026-12-11T13:26:07.7107185Z [36;1mmvn -B package[0m
+2026-12-11T13:26:08.2559894Z shell: /usr/bin/bash -e {0}
+2026-12-11T13:26:08.2560133Z env:
+2026-12-11T13:26:08.2560381Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/25.0.5-2/x64
+2026-12-11T13:26:08.2560748Z   JAVA_HOME_25_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/25.0.5-2/x64
+2026-12-11T13:26:08.2561199Z   MAVEN_ARGS: -ntp
+2026-12-11T13:26:08.2561362Z ##[endgroup]
+2026-12-11T13:26:13.8143836Z [INFO] Scanning for projects...
+2026-12-11T13:26:13.8548361Z [INFO] 
+2026-12-11T13:26:13.8549280Z [INFO] ---------------------------< shop:releases >----------------------------
+2026-12-11T13:26:13.8550010Z [INFO] Building releases 1.4.0
+2026-12-11T13:26:13.8550475Z [INFO]   from pom.xml
+2026-12-11T13:26:13.8550996Z [INFO] --------------------------------[ jar ]---------------------------------
+2026-12-11T13:26:15.2836711Z [INFO] Loaded 24844 auto-discovered prefixes for remote repository central (prefixes-central.txt)
+2026-12-11T13:26:16.1768577Z [INFO] 
+2026-12-11T13:26:16.1768956Z [INFO] --- resources:3.5.0:resources (default-resources) @ releases ---
+2026-12-11T13:26:16.5973459Z [INFO] skip non existing resourceDirectory /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/evals/001-log-explainer/zoo/java/releases/src/main/resources
+2026-12-11T13:26:16.5977738Z [INFO] 
+2026-12-11T13:26:16.5978299Z [INFO] --- compiler:3.16.0:compile (default-compile) @ releases ---
+2026-12-11T13:26:16.9893936Z [INFO] Recompiling the module because of changed source code.
+2026-12-11T13:26:16.9950474Z [INFO] Compiling 1 source file with javac [debug release 21] to target/classes
+2026-12-11T13:26:17.9680727Z [INFO] 
+2026-12-11T13:26:17.9681303Z [INFO] --- resources:3.5.0:testResources (default-testResources) @ releases ---
+2026-12-11T13:26:17.9717610Z [INFO] skip non existing resourceDirectory /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/evals/001-log-explainer/zoo/java/releases/src/test/resources
+2026-12-11T13:26:17.9740753Z [INFO] 
+2026-12-11T13:26:17.9741133Z [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ releases ---
+2026-12-11T13:26:17.9794029Z [INFO] Recompiling the module because of changed dependency.
+2026-12-11T13:26:17.9797194Z [INFO] Compiling 1 source file with javac [debug release 21] to target/test-classes
+2026-12-11T13:26:18.1196771Z [INFO] 
+2026-12-11T13:26:18.1236756Z [INFO] --- surefire:3.6.1:test (default-test) @ releases ---
+2026-12-11T13:26:18.4913120Z [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+2026-12-11T13:26:18.7016907Z [INFO] 
+2026-12-11T13:26:18.7017266Z [INFO] -------------------------------------------------------
+2026-12-11T13:26:18.7017589Z [INFO]  T E S T S
+2026-12-11T13:26:18.7017826Z [INFO] -------------------------------------------------------
+2026-12-11T13:26:19.4305290Z [INFO] Running shop.releases.ReleaseCalendarTest
+2026-12-11T13:26:19.4827228Z [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in shop.releases.ReleaseCalendarTest
+2026-12-11T13:26:19.4967202Z [INFO] 
+2026-12-11T13:26:19.4967439Z [INFO] Results:
+2026-12-11T13:26:19.4967661Z [INFO] 
+2026-12-11T13:26:19.4969382Z [INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+2026-12-11T13:26:19.4969701Z [INFO] 
+2026-12-11T13:26:19.4987503Z [INFO] 
+2026-12-11T13:26:19.4987830Z [INFO] --- jar:3.5.1:jar (default-jar) @ releases ---
+2026-12-11T13:26:20.0537512Z [INFO] Building jar: /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage/evals/001-log-explainer/zoo/java/releases/target/releases-1.4.0.jar
+2026-12-11T13:26:20.0838149Z [INFO] ------------------------------------------------------------------------
+2026-12-11T13:26:20.0838780Z [INFO] BUILD SUCCESS
+2026-12-11T13:26:20.0839235Z [INFO] ------------------------------------------------------------------------
+2026-12-11T13:26:20.0840134Z [INFO] Total time:  6.310 s
+2026-12-11T13:26:20.0842683Z [INFO] Finished at: 2026-12-11T13:26:20Z
+2026-12-11T13:26:20.0843190Z [INFO] ------------------------------------------------------------------------
+2026-12-11T13:26:20.1267716Z ##[group]Run ./scripts/check-changelog.sh
+2026-12-11T13:26:20.1267993Z [36;1m./scripts/check-changelog.sh[0m
+2026-12-11T13:26:20.1295886Z shell: /usr/bin/bash -e {0}
+2026-12-11T13:26:20.1296103Z env:
+2026-12-11T13:26:20.1296344Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/25.0.5-2/x64
+2026-12-11T13:26:20.1296866Z   JAVA_HOME_25_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/25.0.5-2/x64
+2026-12-11T13:26:20.1297154Z   MAVEN_ARGS: -ntp
+2026-12-11T13:26:20.1297311Z ##[endgroup]
+2026-12-11T13:26:20.1377382Z CHANGELOG.md has no section for version 1.4.0.
+2026-12-11T13:26:20.1387325Z ##[error]Process completed with exit code 1.
+2026-12-11T13:26:20.1520862Z Post job cleanup.
+2026-12-11T13:26:20.2140670Z Post job cleanup.
+2026-12-11T13:26:20.2740500Z [command]/usr/bin/git version
+2026-12-11T13:26:20.2776277Z git version 2.56.1
+2026-12-11T13:26:20.2799370Z Temporarily overriding HOME='/home/runner/work/_temp/904aab7f-ae74-4258-9015-e7e1f3778d79' before making global git config changes
+2026-12-11T13:26:20.2800221Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-11T13:26:20.2802754Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/multi-agent-incident-triage/multi-agent-incident-triage
+2026-12-11T13:26:20.2827136Z Removing SSH command configuration
+2026-12-11T13:26:20.2831837Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-11T13:26:20.2854907Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-11T13:26:20.3005519Z Removing HTTP extra header
+2026-12-11T13:26:20.3009064Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-11T13:26:20.3034408Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-11T13:26:20.3177583Z Removing includeIf entries pointing to credentials config files
+2026-12-11T13:26:20.3181706Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-11T13:26:20.3203931Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-11T13:26:20.3452467Z Cleaning up orphan processes
