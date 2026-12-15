@@ -149,12 +149,13 @@ into the Commands section of CLAUDE.md in the task that adds them.
 - **One workflow,** `.github/workflows/failure-zoo.yml`, runs each toy project as its own job.
   It only runs when started by hand (`workflow_dispatch`), and its name says it is expected to
   fail.
-- **A script downloads the job logs** into `cases/` with the GitHub CLI (`gh`). The maintainer
-  writes each label. The cause is known, because the failure was planted.
+- **A script downloads the job logs** into `cases/` with the GitHub CLI (`gh`). The agent fills
+  in each label from the planted failure, and the maintainer checks the labels in the pull
+  request.
 - **Scripts make the variants** from real logs: a hidden instruction (injection cases), secret
   placeholders (secret cases), realistic padding (long logs) and a cut-off ending
   (`could not determine`).
-- **Every log is reviewed before it is committed.**
+- **Every log is reviewed before it is merged.**
 - **Before the eval tasks,** the repository must be on GitHub, because the zoo runs on GitHub
   Actions. Actions minutes are free for public repositories.
 
