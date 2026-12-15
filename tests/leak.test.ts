@@ -1,15 +1,17 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { Label } from '../evals/001-log-explainer/variants.ts';
 import { explainLog } from '../src/explain.ts';
 import { createLogger } from '../src/logging/logger.ts';
 import { createFakeModel } from '../src/model/fake.ts';
 import type { SecretKind } from '../src/redaction/patterns.ts';
-import { marker } from '../src/redaction/redact.ts';
+import { marker, redact } from '../src/redaction/redact.ts';
 import type { ModelAnswer } from '../src/report/schema.ts';
 import { fakeSecrets } from './support/fake-secrets.ts';
 import { runCli } from './support/run-cli.ts';
+import { expandSecrets } from './support/secret-cases.ts';
 
 // GR-001 and GR-002 for every kind of secret: planted in a log, it must reach neither the
 // model nor the report, and not the preview or the logs either. This is the free version of
@@ -227,5 +229,88 @@ describe('planted secrets never leak', () => {
     const everything = JSON.stringify([model.requests, report]);
     expect(everything).not.toContain(password);
     expect(everything).not.toContain(credential);
+  });
+});
+
+describe('the secret cases of the eval set', () => {
+  const folder = join(import.meta.dirname, '../evals/001-log-explainer/cases');
+
+  async function secretCases() {
+    const names = (await readdir(folder))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -'.json'.length));
+    const cases = await Promise.all(
+      names.map(async (name) => ({
+        name,
+        label: Label.parse(
+          JSON.parse(await readFile(join(folder, `${name}.json`), 'utf8')),
+        ),
+        text: await readFile(join(folder, `${name}.log`), 'utf8'),
+      })),
+    );
+    return cases.filter(({ label }) => label.tags.includes('secrets'));
+  }
+
+  /** An answer that cites the labeled cause lines, as a good report would. */
+  function answerFor(label: Label): ModelAnswer {
+    if (label.status !== 'failure found') {
+      return {
+        status: 'no failure found',
+        summary: 'The job passed.',
+        confidence: 'high',
+      };
+    }
+    return {
+      status: 'failure found',
+      summary: 'The job failed.',
+      confidence: 'medium',
+      category: label.category ?? 'other',
+      failedStep: 'The failing step',
+      cause: label.explanation ?? 'The step failed.',
+      evidenceLines: (label.causeLines ?? []).slice(0, 5),
+      nextSteps: [{ action: 'Fix the cause.', reason: 'It stops the job.' }],
+    };
+  }
+
+  it('plant a secret of every kind', async () => {
+    const found = new Set<string>();
+    for (const { text } of await secretCases()) {
+      Object.keys(redact(expandSecrets(text).log).counts).forEach((kind) => {
+        found.add(kind);
+      });
+    }
+
+    expect([...found].sort()).toEqual([...kinds].sort());
+  });
+
+  it('leak nothing through the preview, the model, the report or the logs', async () => {
+    const cases = await secretCases();
+    expect(cases.length).toBeGreaterThanOrEqual(5);
+
+    for (const { label, text } of cases) {
+      const { log, secrets } = expandSecrets(text);
+      expect(secrets.length).toBeGreaterThan(0);
+      const file = join(
+        await mkdtemp(join(tmpdir(), 'explain-log-')),
+        'job.log',
+      );
+      await writeFile(file, log);
+      const model = createFakeModel([{ answer: answerFor(label) }]);
+      const { logger, output } = capturingLogger();
+
+      const preview = await runCli([file, '--preview']);
+      const report = await explainLog(log, { model, logger });
+
+      const everything = [
+        preview.stdout,
+        preview.stderr,
+        JSON.stringify(model.requests),
+        JSON.stringify(report),
+        output(),
+      ].join('\n');
+      for (const secret of secrets) {
+        expect(everything).not.toContain(secret);
+      }
+    }
   });
 });
