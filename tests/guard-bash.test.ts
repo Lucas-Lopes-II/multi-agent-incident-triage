@@ -61,6 +61,50 @@ describe('guard-bash hook', () => {
       'gh pr create --title x --body "Generated with Claude Code"',
     ],
     ['a delete on GitHub', 'gh api --method DELETE repos/o/r/git/refs/heads/x'],
+    ['a delete with --method=', 'gh api --method=DELETE repos/o/r/issues/3'],
+    ['a delete with -XDELETE', 'gh api -XDELETE repos/o/r/git/refs/heads/x'],
+    [
+      'a branch moved with PATCH',
+      'gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc',
+    ],
+    [
+      'a branch moved with PUT',
+      'gh api --method=PUT repos/o/r/git/refs/heads/x -f sha=abc',
+    ],
+    [
+      'a pull request closed through the API',
+      'gh api -X PATCH repos/o/r/pulls/3 -f state=closed',
+    ],
+    [
+      'an issue closed through the API',
+      'gh api --method PATCH repos/o/r/issues/3 --field state=closed',
+    ],
+    [
+      'a force push after -C with a quoted path with a space',
+      'git -C "/path with space/repo" push --force',
+    ],
+    [
+      'a merge after -C with a single-quoted path with a space',
+      "git -C '/path with space/repo' merge main",
+    ],
+    ['a rebase after -c', 'git -c core.editor=true rebase main'],
+    ['a hard reset after --no-pager', 'git --no-pager reset --hard HEAD~1'],
+    [
+      'a push to main after --git-dir',
+      'git --git-dir=/x/.git push origin HEAD:main',
+    ],
+    [
+      'a co-author trailer after a quoted -C path',
+      'git -C "/a b/repo" commit -m x -m "Co-Authored-By: Claude <x>"',
+    ],
+    [
+      'a force push after a commit message that mentions merge',
+      'git commit -m "gh pr merge" && git push --force',
+    ],
+    [
+      'a co-author trailer in a heredoc',
+      "git commit -F - <<'EOF'\nfix: x\n\nCo-Authored-By: Claude <x>\nEOF",
+    ],
   ])('blocks %s', (_case, command) => {
     const result = run(command);
     expect(result.status).toBe(2);
@@ -89,6 +133,25 @@ describe('guard-bash hook', () => {
       'git log --no-merges && git merge-base main HEAD',
     ],
     ['any other command', 'npm test'],
+    [
+      'a commit whose message mentions a merge',
+      "git commit -F - <<'EOF'\nchore: turn on the guard\n\nBlocks gh pr merge and git push --force.\nEOF",
+    ],
+    [
+      'a commit message that mentions a rebase',
+      'git commit -m "fix: no git rebase here"',
+    ],
+    ['a branch with main in its name', 'git push -u origin fix/main-menu'],
+    [
+      'a push followed by a pull request against main',
+      'git push -u origin feature/001-x && gh pr create --base main --title x',
+    ],
+    [
+      'a push from a repository path with a space',
+      'git -C "/path with space/repo" push -u origin feature/001-x',
+    ],
+    ['a pull request edit', 'gh api -X PATCH repos/o/r/pulls/3 -f title=x'],
+    ['a read of a ref', 'gh api repos/o/r/git/refs/heads/x'],
   ])('allows %s', (_case, command) => {
     const result = run(command);
     expect(result.stderr).toBe('');

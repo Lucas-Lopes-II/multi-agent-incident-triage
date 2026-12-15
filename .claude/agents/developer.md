@@ -30,7 +30,7 @@ four checks, and names anything the maintainer must do. It never mentions AI ass
 
 ## Fix the findings of a review
 
-Fix every Blocker, Important finding and Question. Fix a Nit when it is cheap. If you disagree
+Fix every Blocker, Important finding and Question. Fix a Minor finding when it is cheap. If you disagree
 with a finding, leave the code as it is and explain why in your report. Each fix is a new
 commit, typed like the work it fixes (for example `test(001): …`), whose body says what the
 review found. Run the four checks, then push. Never reply in the pull request.

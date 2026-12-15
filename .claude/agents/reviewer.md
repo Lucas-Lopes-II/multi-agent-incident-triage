@@ -32,4 +32,4 @@ VERDICT: Ready to merge | Changes needed
 ```
 
 One finding per line. "Ready to merge" means no Blocker, no Important finding and no open
-Question. Nits may remain.
+Question. Minor findings may remain.
