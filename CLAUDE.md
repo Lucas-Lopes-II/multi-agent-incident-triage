@@ -41,7 +41,8 @@ This is a public portfolio project: recruiters and engineers read every file and
   finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
   `main`, not even to get around a tool's limit.
 - A pull request changes at most 500 lines, not counting eval data (`evals/*/zoo/`,
-  `evals/*/cases/`) or the lockfile. CI checks it. _Why:_ a reviewer can read it with care.
+  `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a reviewer can
+  read it with care.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:

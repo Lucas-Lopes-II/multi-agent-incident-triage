@@ -21,7 +21,7 @@ For each task, in order:
    mention AI assistance.
 
 Then check the size. This sum must be 500 or less:
-`git diff --numstat origin/main...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' | awk '{ n += $1 + $2 } END { print n }'`.
+`git diff --numstat origin/main...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
 If it is over, stop and report: don't split the work on your own.
 
 Push the branch and open the pull request with `gh pr create`. The title reads like a commit
