@@ -144,7 +144,7 @@ created: 2026-11-28
     more cut-off cases (`could not determine`).
   - The leak test from T13 also runs over the secret cases.
   - Done when the cases meet every minimum in the spec's eval set.
-- [ ] **T18 · Eval runner and grading** — `test(001): add the eval runner and grading sheet`
+- [x] **T18 · Eval runner and grading** — `test(001): add the eval runner and grading sheet`
   - `run.ts`: without `--yes`, print the estimated cost and stop. With it, run every case and
     write `results/<date>-<model>.json` and `grades.csv`.
   - `grade.ts`: read the grades, compute every metric in the spec's table, and fail if any is
