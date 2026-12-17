@@ -6,7 +6,8 @@ points to the log lines that prove it.
 
 It grows in four milestones:
 
-1. **M1, log explainer** (done, this spec): one log in, one report out.
+1. **M1, log explainer** (done, [spec 001](specs/001-log-explainer/spec.md)): one log in, one
+   report out.
 2. **M2**, secure MCP tools.
 3. **M3**, an agent loop.
 4. **M4**, several agents, with a human who approves each fix.
@@ -26,7 +27,8 @@ The explainer reads and advises. It never runs commands, opens links or changes 
 ## Demo
 
 The preview shows exactly what would be sent to the model, after redaction. It is free, needs no
-API key and sends nothing. This log has fake secrets planted in it:
+API key and sends nothing. This log has secrets planted in it, written as `{{secret:…}}`
+placeholders so that the repository holds no secret-shaped strings:
 
 ```
 $ node src/cli.ts evals/001-log-explainer/cases/node-orders-secrets.log --preview
@@ -39,8 +41,9 @@ You explain why a GitHub Actions job failed. ...
 215	{ "api_key": [REDACTED:secret-variable] }
 ```
 
-Without `--preview`, the same command calls the model and prints the report. This is a real
-report from the eval run for that log (shortened):
+Without `--preview`, the same command calls the model and prints the report. That costs money
+(about US$0.0015 per log) and needs `ANTHROPIC_API_KEY` in `.env`. This is a real report from
+the eval run for that log (shortened):
 
 ```json
 {
@@ -129,9 +132,10 @@ The logs cover Node.js, Go and Java, every failure category, cascading failures,
 than the context budget, successful jobs, jobs with no visible cause, hidden instructions and
 planted fake secrets. All are synthetic: real logs often hold real tokens.
 
-**How the quality grades were made.** The agent drafted the 1 to 3 grades by comparing each
+**How the quality grades were made.** A Claude model drafted the 1 to 3 grades by comparing each
 report with its reference explanation, and the maintainer checked them. A grade from a model of
-the same family as the explainer may lean high. Treat 2.85 as an upper estimate.
+the same family as the explainer may lean high. An independent check in review agreed with 24
+of the 26 grades and would have raised the other two.
 
 ## Security and limitations
 
