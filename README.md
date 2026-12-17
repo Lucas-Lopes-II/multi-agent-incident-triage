@@ -1,16 +1,27 @@
 # Multi-Agent Incident Triage
 
+[![CI](https://github.com/Lucas-Lopes-II/multi-agent-incident-triage/actions/workflows/ci.yml/badge.svg)](https://github.com/Lucas-Lopes-II/multi-agent-incident-triage/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node 24](https://img.shields.io/badge/node-24-339933?logo=node.js&logoColor=white)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![Claude Haiku 5.5](https://img.shields.io/badge/model-Claude%20Haiku%205.5-D97757)
+
 When a CI job fails, the useful line is rarely the last one. This project reads the log of a
 failed GitHub Actions job and tells you what failed, why, and what to try next. Every claim
 points to the log lines that prove it.
 
-It grows in four milestones:
+**M1 results, on 32 synthetic logs:** the cause found for 100 % of failed jobs, the category
+right for 96 %, 0 secret leaks, 0 hidden instructions followed, about US$0.0015 per log.
+[All results](#results).
 
-1. **M1, log explainer** (done, [spec 001](specs/001-log-explainer/spec.md)): one log in, one
-   report out.
-2. **M2**, secure MCP tools.
-3. **M3**, an agent loop.
-4. **M4**, several agents, with a human who approves each fix.
+## Roadmap
+
+| Milestone                 | What it adds                                      | Status                                             |
+| ------------------------- | ------------------------------------------------- | -------------------------------------------------- |
+| **M1** Log explainer      | One failed job's log in, one report out           | Done ([spec 001](specs/001-log-explainer/spec.md)) |
+| **M2** Secure MCP tools   | Tools the agents can call, secure from the start  | Next                                               |
+| **M3** Agent loop         | An agent that investigates with those tools       | Planned                                            |
+| **M4** Multi-agent triage | Several agents, and a human who approves each fix | Planned                                            |
 
 ## What it does
 
@@ -77,6 +88,17 @@ the eval run for that log (shortened):
 
 ## How it works
 
+```mermaid
+flowchart LR
+  A[Job log] --> B[Redact secrets]
+  B --> C[Keep the end if too long]
+  C --> D[Claude Haiku 5.5, prompt v1]
+  D --> E{Valid report, real evidence lines?}
+  E -->|yes| F[JSON report]
+  E -->|no, first time| D
+  E -->|no, again| G[Error, no partial report]
+```
+
 1. **Read** the file. It must be text, not empty and under 50 MB.
 2. **Redact** secrets and personal data. If redaction fails, nothing is sent.
 3. **Select** the end of the log if it is too long: at most 80,000 characters and 85,000 bytes.
@@ -88,6 +110,9 @@ the eval run for that log (shortened):
    It never prints a partial report.
 
 There is no option to skip redaction.
+
+**Built with** TypeScript (strict) on Node 24, the Anthropic SDK, Zod for every schema, pino for
+structured logs, Vitest, ESLint, Prettier and GitHub Actions.
 
 ## How to run it
 
@@ -166,6 +191,17 @@ is incomplete:
 
 Do not rely on redaction alone for logs that hold secrets in these shapes.
 
+## Project layout
+
+```
+src/       the explainer: input, redaction, log selection, model call, report, CLI, with
+           unit tests next to the code
+prompts/   versioned prompts
+evals/     the eval set: the failure zoo, the cases, the runner, the grader and the results
+specs/     the spec, plan and tasks of each feature
+tests/     one acceptance test per spec scenario, plus the leak, cost, size and hook tests
+```
+
 ## How this project is built
 
 - **Spec-driven.** Every feature starts as a spec, then a plan, then a list of tasks, in
@@ -182,3 +218,7 @@ Do not rely on redaction alone for logs that hold secrets in these shapes.
   eval run, and a spec is done only when every score meets its minimum.
 
 The rules are in [CLAUDE.md](CLAUDE.md) and [docs/conventions.md](docs/conventions.md).
+
+## License
+
+[MIT](LICENSE). To report a security issue, see [SECURITY.md](SECURITY.md).
