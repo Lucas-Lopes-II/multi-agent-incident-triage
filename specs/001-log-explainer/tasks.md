@@ -1,7 +1,7 @@
 ---
 id: '001'
 title: Log explainer — tasks
-status: approved
+status: implemented
 spec: spec.md
 plan: plan.md
 created: 2026-11-28
@@ -156,7 +156,7 @@ created: 2026-11-28
     checks them in the pull request (spec, clarifications).
   - If a score misses its minimum, stop and decide together: a v2 prompt, or Sonnet 5.5 within
     the spec's budget.
-- [ ] **T20 · README and close the spec** —
+- [x] **T20 · README and close the spec** —
       `docs(001): write the README and mark spec 001 implemented`
   - README: what it does, a short demo, how it works, how to run it, the results table, and
     security and limitations, with known examples of formats that redaction doesn't cover, as

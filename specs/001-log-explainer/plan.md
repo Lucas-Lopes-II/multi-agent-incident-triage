@@ -1,7 +1,7 @@
 ---
 id: '001'
 title: Log explainer — plan
-status: approved
+status: implemented
 spec: spec.md
 created: 2026-11-28
 ---

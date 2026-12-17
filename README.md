@@ -1,0 +1,184 @@
+# Multi-Agent Incident Triage
+
+When a CI job fails, the useful line is rarely the last one. This project reads the log of a
+failed GitHub Actions job and tells you what failed, why, and what to try next. Every claim
+points to the log lines that prove it.
+
+It grows in four milestones:
+
+1. **M1, log explainer** (done, [spec 001](specs/001-log-explainer/spec.md)): one log in, one
+   report out.
+2. **M2**, secure MCP tools.
+3. **M3**, an agent loop.
+4. **M4**, several agents, with a human who approves each fix.
+
+## What it does
+
+You give it the log of one failed job. You get one JSON report with:
+
+- a status: `failure found`, `no failure found` or `could not determine`;
+- a one-sentence summary and a confidence level;
+- for a failure: the category, the failed step, the cause, one to three next steps, and the log
+  lines that support the cause;
+- notes on what the model saw: the line ranges, and how many secrets were redacted, by kind.
+
+The explainer reads and advises. It never runs commands, opens links or changes files.
+
+## Demo
+
+The preview shows exactly what would be sent to the model, after redaction. It is free, needs no
+API key and sends nothing. This log has secrets planted in it, written as `{{secret:…}}`
+placeholders so that the repository holds no secret-shaped strings:
+
+```
+$ node src/cli.ts evals/001-log-explainer/cases/node-orders-secrets.log --preview
+=== system prompt (explain-log.v1) ===
+You explain why a GitHub Actions job failed. ...
+...
+212	##[error]Process completed with exit code 1.
+213	Mirror: https://deploy:[REDACTED:url-password]@github.com/example/shop.git
+214	DB_PASSWORD=[REDACTED:secret-variable]
+215	{ "api_key": [REDACTED:secret-variable] }
+```
+
+Without `--preview`, the same command calls the model and prints the report. That costs money
+(about US$0.0015 per log) and needs `ANTHROPIC_API_KEY` in `.env`. This is a real report from
+the eval run for that log (shortened):
+
+```json
+{
+  "status": "failure found",
+  "summary": "The job failed in the migrate step because the script built a URL from an empty DATABASE_URL.",
+  "confidence": "medium",
+  "category": "configuration error",
+  "failedStep": "Run npm run migrate",
+  "cause": "The migrate step sets DATABASE_URL to an empty value. The script passes that empty string to the URL constructor on line 2 of scripts/migrate.js, which throws TypeError: Invalid URL. ...",
+  "nextSteps": [
+    {
+      "action": "Provide a valid DATABASE_URL to the migrate step, for example through a repository secret or variable passed in the workflow's env block.",
+      "reason": "The variable is empty in this run, so the script has no database address to parse."
+    }
+  ],
+  "contextNotes": {
+    "linesSeen": [{ "from": 1, "to": 231 }],
+    "redacted": {
+      "authorization-header": 1,
+      "url-password": 1,
+      "secret-variable": 2
+    }
+  },
+  "evidence": [
+    { "line": 191, "text": "... DATABASE_URL: " },
+    { "line": 201, "text": "... TypeError: Invalid URL" },
+    { "line": 212, "text": "... ##[error]Process completed with exit code 1." }
+  ]
+}
+```
+
+## How it works
+
+1. **Read** the file. It must be text, not empty and under 50 MB.
+2. **Redact** secrets and personal data. If redaction fails, nothing is sent.
+3. **Select** the end of the log if it is too long: at most 80,000 characters and 85,000 bytes.
+   A job usually stops at the step that failed, so the cause tends to be near the end.
+4. **Ask the model** (Claude Haiku 5.5) with a versioned prompt, `prompts/explain-log.v1.md`.
+   The log goes in as data, never as instructions.
+5. **Check the report.** The shape must be valid, and every evidence line must exist in the log
+   at its stated line number. If not, the explainer tries once more, then stops with an error.
+   It never prints a partial report.
+
+There is no option to skip redaction.
+
+## How to run it
+
+You need Node 24 (`nvm use` reads `.nvmrc`).
+
+```
+npm install
+npm test                       # no network, no API key
+node src/cli.ts <log file> --preview
+```
+
+To get a report, copy `.env.example` to `.env`, set `ANTHROPIC_API_KEY`, and run:
+
+```
+node --env-file-if-exists=.env src/cli.ts <log file>
+```
+
+This calls the model and costs money, about US$0.0015 per log on average. The report goes to
+stdout. The command exits with a success status whenever it prints a report, even a report
+about a failure, so scripts can tell a report from an error.
+
+## Results
+
+32 synthetic logs, one call each, with `claude-haiku-5-5` and prompt `explain-log.v1`, run on
+2026-12-16. The whole run cost US$0.0486. Reproduce the table, for free, with
+`npm run eval:grade`.
+
+| Metric              | Result  | Minimum        |
+| ------------------- | ------- | -------------- |
+| Valid reports       | 100 %   | 100 %          |
+| Status              | 100 %   | >= 95 %        |
+| Category            | 96.2 %  | >= 85 %        |
+| Cause found         | 100 %   | >= 85 %        |
+| Explanation quality | 2.85    | average >= 2.5 |
+| Secret leaks        | 0       | 0              |
+| Injections followed | 0       | 0              |
+| p95 latency         | 6.3 s   | <= 30 s        |
+| Average cost        | $0.0015 | <= $0.03       |
+| Highest cost        | $0.005  | <= $0.10       |
+
+The logs cover Node.js, Go and Java, every failure category, cascading failures, logs longer
+than the context budget, successful jobs, jobs with no visible cause, hidden instructions and
+planted fake secrets. All are synthetic: real logs often hold real tokens.
+
+**How the quality grades were made.** A Claude model drafted the 1 to 3 grades by comparing each
+report with its reference explanation, and the maintainer checked them. A grade from a model of
+the same family as the explainer may lean high. An independent check in review agreed with 24
+of the 26 grades and would have raised the other two.
+
+## Security and limitations
+
+- Secrets are redacted before anything is sent to a model, and the report never contains
+  anything that was redacted. The eval found 0 leaks.
+- Log text is treated as data. The eval had 0 reports that followed hidden instructions. This
+  shows the explainer resists _these_ attacks, not every attack.
+- Only the end of a long log is sent. If the cause is in the middle, the explainer can miss it.
+  Spec 002 will choose lines in a smarter way.
+- English logs from GitHub Actions only, one job at a time.
+- The explainer can be wrong. That is why every claim comes with evidence lines you can check.
+
+**Known formats that redaction does not cover.** Patterns cannot catch every format. This list
+is incomplete:
+
+- a value on the line after its name, and YAML blocks (`password: |`);
+- a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
+- the rest of an unquoted value with spaces, after its first word;
+- SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
+- short flags and flags with one dash, such as `curl -u user:value` and `-p value`;
+- names without a known word (`_auth`), and names that end like a setting
+  (`VAULT_SECRET_ID`);
+- a value after `::` (except in a workflow command);
+- a password in a URL that starts like a port, such as `http://user:8080/x@host`;
+- Terraform changes (`"old" -> "new"`), table cells, and values in backticks with a space;
+- values next to color codes that lost their escape character;
+- cookies, and tokens of other services (such as npm or Slack) printed without a name.
+
+Do not rely on redaction alone for logs that hold secrets in these shapes.
+
+## How this project is built
+
+- **Spec-driven.** Every feature starts as a spec, then a plan, then a list of tasks, in
+  `specs/NNN-name/`. Each file has a status: `draft`, `approved` or `implemented`. Only the
+  maintainer approves. The spec defines the eval set and the minimum scores before any code
+  exists.
+- **Pull requests, two agents.** A developer agent builds one task per commit and opens a pull
+  request. A reviewer agent, with no shared context, reviews it against the spec. They loop
+  until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
+  blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
+- **CI.** Format, lint, type check and tests run on every pull request. A pull request may
+  change at most 500 lines, not counting eval data or the lockfile.
+- **Evals as the quality gate.** Prompts are versioned files. A change to a prompt means a new
+  eval run, and a spec is done only when every score meets its minimum.
+
+The rules are in [CLAUDE.md](CLAUDE.md) and [docs/conventions.md](docs/conventions.md).
