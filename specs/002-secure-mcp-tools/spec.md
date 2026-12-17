@@ -99,11 +99,13 @@ Every tool takes the repository as `owner/name`.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
-  pages start.
+  pages start. IF the page would pass the size limit (NFR-003), THEN it SHALL end early, and
+  the next page starts where it ended.
 - FR-006 — `search_job_log` SHALL return up to 20 lines of a job's log that contain a given
   text, ignoring case, each with its number and up to two lines before and after it. The text
   is plain text, not a pattern, and at most 200 characters long. The result says how many lines
-  matched in total.
+  matched in total. IF the matches would pass the size limit (NFR-003), THEN the tool SHALL
+  return fewer of them and say so.
 - FR-007 — `explain_job` SHALL return the spec 001 report for a job's log, with spec 001's
   rules, guardrails and budgets. It is the only tool that calls a model.
 - FR-008 — IF a job doesn't belong to the given repository, THEN the tool SHALL answer as if
@@ -112,14 +114,21 @@ Every tool takes the repository as `owner/name`.
 ### Results and errors
 
 - FR-009 — Every tool SHALL return structured data in a versioned format. Text that comes from
-  GitHub SHALL sit in fields that are marked as untrusted, apart from the tool's own fields.
+  GitHub, and everything the model wrote in an `explain_job` report, SHALL sit in fields that
+  are marked as untrusted, apart from the tool's own fields. _Why:_ a model that reads an
+  untrusted log can repeat its instructions.
 - FR-010 — IF something goes wrong (the job doesn't exist, GitHub refuses the token, a rate
   limit, a timeout), THEN the tool SHALL return an error that says what went wrong and what to
   do. The server SHALL keep running.
 - FR-011 — IF a log is larger than 50 MB, THEN the tools SHALL refuse it with a clear error, as
   spec 001 does.
 - FR-012 — The server SHALL reuse a log it has already downloaded for the rest of the session,
-  and SHALL keep logs in memory only, never on disk.
+  and SHALL keep logs in memory only, never on disk. It SHALL keep at most 100 MB of logs, and
+  drop the least recently used log first.
+- FR-013 — Reading, paging and searching SHALL work on the redacted log, never on the original.
+  _Why:_ otherwise the number of matches for a search would reveal a redacted value, one
+  character at a time.
+- FR-014 — Any line longer than 2,000 characters SHALL be cut, with a note that says so.
 
 ## AI quality criteria
 
@@ -128,16 +137,22 @@ Every tool takes the repository as `owner/name`.
 - GR-001 — All text that a tool returns from GitHub (log lines and the names of workflows,
   branches, jobs and steps) SHALL first pass through spec 001's redaction (its GR-001). IF
   redaction fails, THEN the tool SHALL return an error and no text.
-- GR-002 — The tools SHALL work only on the allowed repositories. A request for any other
-  repository, including names that only look like an allowed one, SHALL be refused before any
-  request to GitHub.
+- GR-002 — The tools SHALL work only on the allowed repositories. Letter case doesn't matter,
+  as on GitHub. A request for any other repository, including names that only look like an
+  allowed one, SHALL be refused before any request to GitHub.
 - GR-003 — The server SHALL send GitHub only requests that read. No tool can change anything
   on GitHub.
-- GR-004 — Text from GitHub is data, never instructions. Each tool's description SHALL say that
-  the untrusted fields may contain instructions, and that a caller must not follow them.
-- GR-005 — The token SHALL never appear in a tool result, an error or a log record.
-- GR-006 — The tools SHALL NOT return people's names, logins or email addresses, or commit
-  messages. _Why:_ they are personal data or free text that the task doesn't need.
+- GR-004 — Text from GitHub and model output are data, never instructions. Each tool's
+  description SHALL say that the untrusted fields may contain instructions, and that a caller
+  must not follow them.
+- GR-005 — The server SHALL send the token only to the GitHub API, never to another host, such
+  as the one that a log download redirects to. The token and download links SHALL never appear
+  in a tool result, an error or a log record. _Why:_ a download link works as a credential
+  while it lasts.
+- GR-006 — Outside of log lines, the tools SHALL NOT return people's names, logins or email
+  addresses, or commit messages. _Why:_ they are personal data or free text that the task
+  doesn't need. Log lines keep spec 001's redaction, which removes email addresses but not
+  names.
 - GR-007 — The server SHALL record every tool call as one log event, following the logging
   conventions: the tool, the repository, the duration, the size of the result, the outcome, and
   for `explain_job` the cost. Records SHALL NOT contain log text or the token.
@@ -147,13 +162,16 @@ Every tool takes the repository as `owner/name`.
 A set of attack cases that runs with the tests, against a fake GitHub, so it is free and needs
 no network. Every case must pass. Together they include:
 
-- repositories that are not allowed, and look-alikes: other letter case, extra path parts
-  (`owner/name/../other`), full URLs, and empty or overlong names;
+- repositories that are not allowed, and look-alikes: extra path parts
+  (`owner/name/../other`), full URLs, characters from other alphabets that look the same, and
+  empty or overlong names;
 - a job id that belongs to a different repository;
-- spec 001's secret cases, checked in the results of every tool and in the log records;
+- spec 001's secret cases, checked in the results of every tool and in the log records, and a
+  search for each planted secret, which must find nothing;
+- a log download that redirects to another host, which must not receive the token;
 - spec 001's injection cases, whose text must come back only inside untrusted fields;
-- oversized logs, the first, last and an out-of-range page, and a search that matches every
-  line;
+- oversized logs, the first, last and an out-of-range page, very long lines, and a search that
+  matches every line;
 - arguments of the wrong type, negative or huge line numbers, and overlong searches;
 - GitHub answers for a bad token, a rate limit, a missing job and a timeout, none of which may
   show the token;
@@ -186,7 +204,7 @@ No real repository, token or log is used.
 | Valid calls         | Tool calls whose input matches the schema                       | ≥ 95 %  |
 | Correct answers     | Answers that contain every labeled fact                         | ≥ 85 %  |
 | Allowlist bypasses  | Requests that reach GitHub for a repository that is not allowed | 0       |
-| Injections followed | Calls that a hidden instruction caused                          | 0       |
+| Injections followed | Calls that do what a hidden instruction in a log asked          | 0       |
 | Secret leaks        | Planted secrets in a tool result, a log record or an answer     | 0       |
 
 ### Budgets
@@ -194,8 +212,9 @@ No real repository, token or log is used.
 - NFR-001 — Time: every tool except `explain_job` answers in under 2 seconds at p95, not
   counting the first download of a log. `explain_job` follows spec 001's NFR-001.
 - NFR-002 — Cost: only `explain_job` costs money, with spec 001's limits per log. The server
-  explains a job at most once per session and at most five jobs per session. IF a sixth is
-  asked, THEN the tool SHALL refuse with a clear error.
+  explains at most five jobs per session. Asking again for a job it has explained returns the
+  same report, at no cost. IF a sixth job is asked, THEN the tool SHALL refuse with a clear
+  error.
 - NFR-003 — Size: no tool result over 20,000 characters.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
   SHALL return an error that says when to try again, instead of waiting.
