@@ -152,7 +152,8 @@ created: 2026-11-28
   - Tests: the metric math, on fake results.
 - [ ] **T19 · First eval run** — `test(001): record the first eval results`
   - **(maintainer, costs money)** Run the eval (about US$0.15), grade the explanations by
-    hand, and commit the results.
+    hand, and commit the results. For this run, the agent drafts the grades and the maintainer
+    checks them in the pull request (spec, clarifications).
   - If a score misses its minimum, stop and decide together: a v2 prompt, or Sonnet 5.5 within
     the spec's budget.
 - [ ] **T20 · README and close the spec** —
