@@ -41,7 +41,8 @@ jobs:
           BASE: origin/${{ github.base_ref }}
         run: |
           changed=$(git diff --numstat "$BASE...HEAD" -- . \
-            ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' |
+            ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' \
+            ':(exclude)evals/*/results/*' |
             awk '{ n += $1 + $2 } END { print n + 0 }')
           echo "Changed lines: $changed. The limit is 500, not counting eval data or the lockfile."
           test "$changed" -le 500

@@ -243,6 +243,10 @@ attack. The README's limitations section will say so.
   cause is a setup choice, such as a host that only resolves inside the company network. A
   generated file that is out of date is **other**, not a build error. _Why:_ a label that fits two
   categories measures the label, not the model.
+- 2026-12-17 — _Who grades explanation quality in the first run?_ The maintainer asked the agent
+  to draft the grades, comparing each report with its reference explanation, and checks them in
+  the pull request, as with the labels. _Why:_ it saves the maintainer's time. Grades from a model
+  of the same family as the explainer may lean high, so the README says how they were made.
 
 ## Open questions
 
