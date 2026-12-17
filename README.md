@@ -169,7 +169,7 @@ of the 26 grades and would have raised the other two.
 - Log text is treated as data. The eval had 0 reports that followed hidden instructions. This
   shows the explainer resists _these_ attacks, not every attack.
 - Only the end of a long log is sent. If the cause is in the middle, the explainer can miss it.
-  Spec 002 will choose lines in a smarter way.
+  A later spec will choose lines in a smarter way.
 - English logs from GitHub Actions only, one job at a time.
 - The explainer can be wrong. That is why every claim comes with evidence lines you can check.
 

@@ -208,7 +208,7 @@ into the Commands section of CLAUDE.md in the task that adds them.
 ## Not in this plan
 
 - Packaging and the GitHub Action: spec 003.
-- Smarter selection for long logs: spec 002.
+- Smarter selection for long logs: a later spec.
 - A CI workflow for tests and lint: a separate `chore/` branch after this spec.
 
 ## Clarifications
