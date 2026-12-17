@@ -1,7 +1,7 @@
 ---
 id: '001'
 title: Log explainer
-status: approved
+status: implemented
 milestone: M1
 created: 2026-11-28
 ---
