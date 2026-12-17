@@ -194,11 +194,12 @@ Do not rely on redaction alone for logs that hold secrets in these shapes.
 ## Project layout
 
 ```
-src/       the explainer: input, redaction, log selection, model call, report, CLI
+src/       the explainer: input, redaction, log selection, model call, report, CLI, with
+           unit tests next to the code
 prompts/   versioned prompts
 evals/     the eval set: the failure zoo, the cases, the runner, the grader and the results
 specs/     the spec, plan and tasks of each feature
-tests/     tests, including one acceptance test per spec scenario
+tests/     one acceptance test per spec scenario, plus the leak, cost, size and hook tests
 ```
 
 ## How this project is built
