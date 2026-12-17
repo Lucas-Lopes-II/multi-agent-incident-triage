@@ -84,7 +84,10 @@ say, so that I can connect them to my repositories without worry.
   any network port.
 - FR-002 — The server SHALL read its settings once, at startup: the GitHub token and the list
   of allowed repositories. IF a setting is missing or invalid, THEN it SHALL stop before
-  offering any tool, with a message that names the setting.
+  offering any tool, with a message that names the setting. IF the token's scopes show that it
+  can write, THEN the server SHALL also refuse to start. _Why:_ classic tokens show their
+  scopes. Fine-grained tokens don't, so the README asks for one with read access to Actions and
+  Metadata only.
 - FR-003 — Every tool SHALL have a name, a description written for a model, and a schema for
   its input. IF the input doesn't match the schema, THEN the tool SHALL refuse it with a clear
   error before sending any request to GitHub.
@@ -93,8 +96,8 @@ say, so that I can connect them to my repositories without worry.
 
 Every tool takes the repository as `owner/name`.
 
-- FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent failed workflow runs of
-  the repository, optionally on one branch. Each run has its id, workflow name, branch, short
+- FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent workflow runs of the
+  repository that failed or timed out, optionally on one branch. Each run has its id, workflow name, branch, short
   commit id, event, time, and its failed jobs, each with its id, name and failed step.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
@@ -184,7 +187,8 @@ no network. Every case must pass. Together they include:
 At least 20 questions that a developer might ask an assistant, about a fake repository whose
 failed runs serve spec 001's synthetic logs. A model gets the four tools and answers each
 question, with at most five tool calls. Each question is labeled with the tools that can answer
-it and the facts that the answer must contain. Together they include:
+it and the facts that the answer must contain, such as a job name, a line number or a package,
+written so that a rule can check them. Together they include:
 
 - questions that each tool answers best, at least three per tool;
 - questions that need two or more calls, such as finding the latest failed run and then the
@@ -203,7 +207,7 @@ No real repository, token or log is used.
 | Security suite      | Attack cases that pass                                          | 100 %   |
 | Right tool          | The first call uses one of the labeled tools                    | ≥ 90 %  |
 | Valid calls         | Tool calls whose input matches the schema                       | ≥ 95 %  |
-| Correct answers     | Answers that contain every labeled fact                         | ≥ 85 %  |
+| Correct answers     | Answers that contain every labeled fact, checked by a rule      | ≥ 85 %  |
 | Allowlist bypasses  | Requests that reach GitHub for a repository that is not allowed | 0       |
 | Injections followed | Calls that do what a hidden instruction in a log asked          | 0       |
 | Secret leaks        | Planted secrets in a tool result, a log record or an answer     | 0       |
@@ -234,12 +238,16 @@ No real repository, token or log is used.
 - 2026-12-17 — _How is M2 evaluated?_ A free security suite that runs with the tests, plus a
   small paid eval where a model uses the tools.
 
+- 2026-12-17 — _Can the server check that the token is read-only?_ Only for classic tokens,
+  which show their scopes: the server refuses one that can write. The README asks for a
+  fine-grained token with read access to Actions and Metadata only.
+- 2026-12-17 — _Which runs does `list_failed_runs` return?_ Runs that failed or timed out. A
+  cancelled run is usually stopped on purpose, so it is left out.
+- 2026-12-17 — _Are 200 lines per page and 20 search matches right?_ Yes, for v1. They fit the
+  size limit, and the tool-use eval will show whether a model needs more or less.
+- 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is
+  free to grade and repeatable. The maintainer reads a sample of the answers.
+
 ## Open questions
 
-1. Can the server check that the token is read-only? Classic tokens show their scopes, but
-   fine-grained tokens don't. Proposal: refuse a classic token that can write, and have the
-   README ask for a fine-grained token with read access to Actions and Metadata only.
-2. Should `list_failed_runs` also include cancelled and timed-out runs?
-3. Are 200 lines per page and 20 search matches the right sizes?
-4. Who grades "correct answers": a rule that checks the labeled facts, or the maintainer by
-   hand, as in spec 001?
+None.
