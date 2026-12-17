@@ -128,7 +128,8 @@ Every tool takes the repository as `owner/name`.
 - FR-013 — Reading, paging and searching SHALL work on the redacted log, never on the original.
   _Why:_ otherwise the number of matches for a search would reveal a redacted value, one
   character at a time.
-- FR-014 — Any line longer than 2,000 characters SHALL be cut, with a note that says so.
+- FR-014 — Any line longer than 2,000 characters SHALL be cut, with a note that says so. In
+  search results, the part of the line that is kept SHALL contain the match.
 
 ## AI quality criteria
 
