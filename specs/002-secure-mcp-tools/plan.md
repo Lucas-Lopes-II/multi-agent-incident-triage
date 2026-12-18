@@ -44,8 +44,9 @@ need.
    2. look the repository up in the allowed list (GR-002);
    3. run the tool;
    4. check the result against its own schema and the 20,000 characters (FR-009, NFR-003);
-   5. write one `tool.call.finished` record, whatever happened (GR-007). When the repository was
-      refused, the record says `not allowed`, and never repeats what the caller typed.
+   5. write one `tool.call.finished` record, whatever happened (GR-007). The record never repeats
+      what the caller typed: a refused repository is `not allowed`, an unknown tool is `unknown`,
+      and bad input is only an error code.
 3. **Load a log**, for the three tools that need one:
    1. ask GitHub for the job. Stop if it belongs to another repository (FR-008) or is still
       running;
@@ -67,8 +68,9 @@ need.
   client sees and the one we check come from the same Zod object, so they can't differ. The SDK
   still refuses a message that isn't a valid MCP request, such as one whose arguments are not an
   object. Nothing runs then, so nothing is recorded.
-- **One session is one process.** The log cache, the explained jobs and the request counter live
-  in memory, and end with the process.
+- **The state of a session is one object:** the log cache, the explained jobs and the request
+  counter. The entry point makes one, so for a user a session is one process. The tests and the
+  eval make one for each session that they run.
 - **Stdout belongs to the protocol.** Logs go to stderr, as they already do. Each call gets an id,
   which all its events carry, because one process now serves many calls.
 - **Settings have their own names.** `TRIAGE_GITHUB_TOKEN`, and not `GITHUB_TOKEN`, so the server
@@ -103,8 +105,10 @@ need.
   dangerous ones: a new scope is refused until we know it.
 - **Two lists for the failed runs.** GitHub filters by one status per request, so the tool asks for
   `failure` and `timed_out`, merges them by time and keeps 10. Then it reads their jobs at the same
-  time, 100 per page and at most 3 pages per run: usually 12 requests, and never more than 32. If
-  jobs are left out, because of this or of the size limit, the result says so.
+  time, in pages of 25: the first page of each run, and then up to 3 more at once for the runs that
+  need them. That is usually 12 requests, and never more than 42. Small pages are faster: for runs
+  with over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are
+  left out, because a run has over 100 or because of the size limit, the result says so.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
   try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
 
@@ -230,13 +234,13 @@ Every test runs without network, without a token and without an API key.
 
 ## Budgets
 
-| Budget             | How the plan meets it                                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Time (NFR-001)     | `list_failed_runs` took 3 to 4 s with a token, for 6 runs of this repository, under its limit of 5 s. Pages and searches work in memory. Each record has the duration. |
-| Cost (NFR-002)     | At most five explained jobs per process, with spec 001's limits for each. The record has the cost.                                                                     |
-| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                               |
-| GitHub (NFR-004)   | One counter in the only file that calls GitHub.                                                                                                                        |
-| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                    |
+| Budget             | How the plan meets it                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Time (NFR-001)     | `list_failed_runs` took 3 to 4 s with a token, on this repository and on two large ones whose runs have 129 and 153 jobs. Its limit is 5 s. Pages and searches work in memory. Each record has the duration. |
+| Cost (NFR-002)     | At most five explained jobs per session, with spec 001's limits for each. The record has the cost.                                                                                                           |
+| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                     |
+| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                            |
+| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                          |
 
 ## Checks against CLAUDE.md
 
@@ -252,14 +256,14 @@ Every test runs without network, without a token and without an API key.
 
 ## Risks
 
-| Risk                                                | What we do                                                                                                                                                                                       |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| GitHub gets slower at listing jobs                  | It takes 3 to 4 s for a page of 100, and almost all of that is its own time. The records show the trend. If 5 s is not enough, ask for smaller pages at the same time: 4 pages of 25 took 1.2 s. |
-| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                            |
-| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                              |
-| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                 |
-| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                                                 |
-| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                  |
+| Risk                                                | What we do                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub gets slower at listing jobs                  | Almost all the time of `list_failed_runs` is GitHub's own, and the limit leaves about 1 s of room. The records show the trend. If it isn't enough, read fewer pages per run. |
+| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                        |
+| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                          |
+| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                             |
+| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                             |
+| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                              |
 
 ## Not in this plan
 
