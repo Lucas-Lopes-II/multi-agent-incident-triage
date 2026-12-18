@@ -23,7 +23,7 @@ created: 2026-12-18
 
 ## Phase 1 — GitHub, read-only
 
-- [ ] **T01 · Allowed repositories** — `feat(002): accept only the allowed repositories`
+- [x] **T01 · Allowed repositories** — `feat(002): accept only the allowed repositories`
   - `src/github/repositories.ts`: read the list from a setting's text, and look a name up without
     letter case. The answer is the name as the settings spell it, or nothing.
   - Tests: extra path parts, full URLs, look-alike letters from other alphabets, `.` and `..`,
