@@ -11,9 +11,9 @@ const NETWORK_MODULES = [
   'dgram',
   'undici',
 ];
+const NETWORK_MODULE = `^(node:)?(${NETWORK_MODULES.join('|')})$`;
 const NETWORK_MESSAGE =
   'Only src/github/client.ts may use the network, because it is the only file that holds the GitHub token.';
-const withNodePrefix = (name) => [name, `node:${name}`];
 
 export default defineConfig(
   // The failure zoo's toy projects have their own lint setup, and one breaks it on purpose.
@@ -43,31 +43,25 @@ export default defineConfig(
     ignores: ['src/github/client.ts', 'src/**/*.test.ts'],
     rules: {
       // Only a use of the global is refused: `typeof fetch` as a type and a parameter named
-      // `fetch` stay valid.
+      // `fetch` stay valid. `checkGlobalObject` also covers `globalThis.fetch`.
       'no-restricted-globals': [
         'error',
-        { name: 'fetch', message: NETWORK_MESSAGE },
-        { name: 'WebSocket', message: NETWORK_MESSAGE },
+        {
+          globals: [
+            { name: 'fetch', message: NETWORK_MESSAGE },
+            { name: 'WebSocket', message: NETWORK_MESSAGE },
+          ],
+          checkGlobalObject: true,
+        },
       ],
       'no-restricted-imports': [
         'error',
-        {
-          patterns: [
-            {
-              group: NETWORK_MODULES.flatMap(withNodePrefix),
-              message: NETWORK_MESSAGE,
-            },
-          ],
-        },
+        { patterns: [{ regex: NETWORK_MODULE, message: NETWORK_MESSAGE }] },
       ],
       'no-restricted-syntax': [
         'error',
         {
-          selector: `MemberExpression[object.name="globalThis"][property.name="fetch"]`,
-          message: NETWORK_MESSAGE,
-        },
-        {
-          selector: `ImportExpression[source.value=/^(node:)?(${NETWORK_MODULES.join('|')})$/]`,
+          selector: `ImportExpression[source.value=/${NETWORK_MODULE}/]`,
           message: NETWORK_MESSAGE,
         },
       ],

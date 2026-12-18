@@ -16,38 +16,38 @@ async function problems(code: string, filePath = 'src/example.ts') {
   return (result?.messages ?? []).map((m) => m.ruleId);
 }
 
-const refused: [string, string, string][] = [
+const refused: [string, string][] = [
+  ['the global fetch', `export const get = () => fetch('x');`],
+  ['WebSocket', `export const s = new WebSocket('wss://x');`],
+  ['globalThis.fetch', `export const get = () => globalThis.fetch('x');`],
   [
-    'the global fetch',
-    `export const get = () => fetch('x');`,
-    'no-restricted-globals',
-  ],
-  [
-    'WebSocket',
-    `export const s = new WebSocket('wss://x');`,
-    'no-restricted-globals',
-  ],
-  [
-    'globalThis.fetch',
-    `export const get = () => globalThis.fetch('x');`,
-    'no-restricted-syntax',
-  ],
-  [
-    'node:https',
-    `import { request } from 'node:https';\nexport { request };`,
-    'no-restricted-imports',
-  ],
-  [
-    'undici, without node:',
-    `import { fetch as f } from 'undici';\nexport { f };`,
-    'no-restricted-imports',
-  ],
-  [
-    'a dynamic import of node:http',
-    `export const m = () => import('node:http');`,
-    'no-restricted-syntax',
+    'globalThis.WebSocket',
+    `export const s = new globalThis.WebSocket('wss://x');`,
   ],
 ];
+
+// Written out here on purpose: the test must not read the config's own list.
+const networkModules = [
+  'http',
+  'https',
+  'http2',
+  'net',
+  'tls',
+  'dgram',
+  'undici',
+];
+const importForms = networkModules.flatMap((name): [string, string][] => [
+  [`import of ${name}`, `import * as m from '${name}';\nexport { m };`],
+  [
+    `import of node:${name}`,
+    `import * as m from 'node:${name}';\nexport { m };`,
+  ],
+  [`dynamic import of ${name}`, `export const m = () => import('${name}');`],
+  [
+    `dynamic import of node:${name}`,
+    `export const m = () => import('node:${name}');`,
+  ],
+]);
 
 const allowed: [string, string][] = [
   [
@@ -66,11 +66,23 @@ const allowed: [string, string][] = [
     'node:fs',
     `import { readFile } from 'node:fs/promises';\nexport { readFile };`,
   ],
+  [
+    'our own folder called http',
+    `import { a } from './http/errors.ts';\nexport { a };`,
+  ],
+  [
+    'our own folder called net',
+    `import { a } from '../net/lines.ts';\nexport { a };`,
+  ],
+  [
+    'a package path that ends in http',
+    `import { a } from 'some-pkg/http';\nexport { a };`,
+  ],
 ];
 
 describe('the rule that keeps the network inside src/github/client.ts', () => {
-  it.each(refused)('refuses %s', async (_name, code, rule) => {
-    expect(await problems(code)).toEqual([rule]);
+  it.each([...refused, ...importForms])('refuses %s', async (_name, code) => {
+    expect(await problems(code)).toHaveLength(1);
   });
 
   it.each(allowed)('allows %s', async (_name, code) => {
