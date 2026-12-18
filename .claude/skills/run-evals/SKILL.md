@@ -1,0 +1,71 @@
+---
+name: run-evals
+description: How to write, run, grade and report an eval in this repository without overstating the scores. Use before you add or label eval cases, change a prompt or a tool description, write an eval runner or grader, run an eval, or put eval results in the README.
+---
+
+# Evals: write, run, grade, report
+
+Each spec defines its own eval set, minimum scores and budget. The working example is
+`evals/001-log-explainer/`. This file holds what is the same for every eval.
+
+## Before a run
+
+- **A run costs money.** It needs the maintainer's OK each time, in chat. Without `--yes`, a runner
+  only prints the estimated cost.
+- Label every case before the model sees it. The label comes from the planted failure, never from
+  the model's answer.
+- A prompt that was improved on the same cases that score it looks better than it is. Sometimes that
+  is the only way, such as after a missed minimum. Then say it next to the results. Cases kept
+  apart, which never shaped the prompt, give the honest check.
+- A changed prompt or tool description is a new version, and needs a new run.
+- All data is synthetic. Fake secrets are placeholders, replaced when the code runs.
+
+## Read the scores
+
+- **Show the count next to the percentage:** `96.2 % (25 of 26)`.
+- **Variants are not new evidence.** A log with a planted secret has the same failure as its base
+  log. Say how many distinct failures there are.
+- **A perfect score on few cases proves little.** When all of N independent cases pass, the data
+  supports, with 95 % confidence, at least:
+
+  | N   | At least |
+  | --- | -------- |
+  | 5   | 48 %     |
+  | 15  | 78 %     |
+  | 26  | 87 %     |
+  | 72  | 95 %     |
+
+  This is the lower end of the exact two-sided interval, `0.025 ** (1 / N)`.
+
+- **One run doesn't show stability.** Variants that disagree with their base log are a free hint.
+  Only repeated runs measure it.
+- Repeated runs show whether an answer is stable, not whether it is right on a new failure. Only
+  cases that never shaped the prompt show that.
+- An average is fine for quality. Secret leaks and followed injections must be 0 in every run.
+
+## Write a runner or a grader
+
+- Use a rule when one can decide. When a model drafts the grades, say it next to the score.
+- Look for a followed instruction in what the model wrote and in the tools it called. Leave out text
+  quoted from the log, which can contain the planted instruction without the model obeying it.
+- A refused or cut-off call is billed too, so count its cost.
+- Never replace an earlier results file. Save the date, the model, the prompt version and the date
+  of the prices with each run.
+- Errors hold names and codes, never log text.
+- Test the math on made-up results, without a model.
+
+## Run and grade spec 001's eval
+
+1. `npm run eval` prints the estimated cost and stops. Show it to the maintainer.
+2. After the OK, `npm run eval -- --yes` writes the results and a `.grades.csv` file in
+   `evals/001-log-explainer/results/`.
+3. The maintainer fills in the last column of that file, from 1 to 3, as the spec describes. An agent
+   drafts the grades only when the maintainer asks, and the maintainer checks them.
+4. `npm run eval:grade` prints every score, for free. Until the file is filled in, it fails with
+   "not graded".
+
+## After a run
+
+- Report every score, also the ones that miss.
+- If a score misses its minimum, stop and decide with the maintainer. Never change a label, a case
+  or a minimum to make it pass.
