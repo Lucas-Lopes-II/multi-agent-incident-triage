@@ -23,7 +23,7 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Each of these files has a `status:` header: `draft` → `approved` → `implemented`. Only the
   maintainer approves. Never set `approved` yourself.
 - No plan before the spec is approved. No code before the plan is approved.
-- Implement one task at a time, one commit per task. The maintainer reviews the work in its
+- Implement one task at a time, one pull request per task. The maintainer reviews the work in its
   pull request (see "Agent workflow").
 - Do only what the current task asks: no extra files, no scaffolding ahead, no unrelated
   refactors. If you notice something worth fixing, mention it instead of fixing it.
@@ -32,8 +32,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Git
 
-- Commit and push only on your own branch, never on `main`. Never merge, force-push or
-  rewrite history: only the maintainer merges.
+- Commit and push only on your own branch, never on `main` or a feature's branch. Never merge,
+  force-push or rewrite history: only the maintainer merges.
 - Branch names start with their type: `feature/` (a spec), `fix/` (a bug fix), `docs/`
   (documentation only) or `chore/` (tooling, dependencies, maintenance). A spec's branch is
   named after its folder, for example `feature/001-log-explainer`. `main` always works.
@@ -41,16 +41,29 @@ This is a public portfolio project: recruiters and engineers read every file and
   finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
   `main`, not even to get around a tool's limit.
 - A feature reaches `main` once, when its spec is done. Its branch, named after the spec folder,
-  has one draft pull request to `main` that stays open until every task is ticked. The work
-  enters that branch through small pull requests, from branches such as
-  `feature/002-secure-mcp-tools-plan`. _Why:_ `main` always holds a finished version.
-- The last change of a feature raises the version in `package.json`, following Semantic
-  Versioning: major, minor or patch. The maintainer confirms the number, and the merge into
-  `main` gets a tag and a release.
-- A pull request changes at most 500 lines, not counting eval data (`evals/*/zoo/`,
-  `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a reviewer can
-  read it with care. Only a feature's pull request into `main` is exempt, because it adds up
-  smaller ones that passed the check.
+  has one draft pull request to `main` that stays open until every task is ticked. _Why:_ `main`
+  always holds a finished version. When the maintainer asks for a new spec, create the branch and
+  ask for an OK to protect it with a ruleset of its own. Open the draft pull request once the
+  spec's own pull request is merged, because GitHub refuses one with no commits.
+- Work enters a feature's branch only through small pull requests, never through a direct commit:
+  one for the spec, one for the plan, one for the tasks, and then one per task, from branches such
+  as `feature/002-secure-mcp-tools-plan`.
+- The maintainer approves a spec, plan or tasks file by changing its `status:` to `approved`, as
+  the last commit of that file's pull request. If the file was merged as a `draft`, the maintainer
+  opens a one-line pull request for the change. An agent never makes that edit.
+- The maintainer squashes these small pull requests, so each one is a single commit on the
+  feature's branch. The feature itself goes into `main` with a merge commit, which keeps them.
+- A change that a user of the project would notice adds a line under "Unreleased" in
+  `CHANGELOG.md`, in the same pull request. Those lines become the release notes.
+- The last task of every spec raises the version in `package.json`, following Semantic Versioning
+  (major, minor or patch), and dates its changelog entry. The maintainer confirms the number,
+  gives the feature's pull request a final review and merges it. Then the merge commit gets a tag
+  and a release, with the maintainer's OK.
+- If `main` changes while a feature is open, ask the maintainer how to bring the change in.
+- A pull request aims at about 200 changed lines and never passes 500, not counting eval data
+  (`evals/*/zoo/`, `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a
+  reviewer can read it with care. Only a feature's pull request into `main` is exempt, because it
+  adds up smaller ones that passed the check.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:
@@ -61,7 +74,8 @@ This is a public portfolio project: recruiters and engineers read every file and
   - **Footers:** `Refs:` with the spec and requirement ids, such as
     `Refs: spec 001, FR-005, GR-001`, and `BREAKING CHANGE:` when it applies.
 - Commit with `git commit -F - <<'EOF'` and the full message, so the guard hook can check it.
-- One task = one commit.
+- One task = one pull request. The fixes from its review are extra commits, and the squash joins
+  them.
 - **Never mention AI assistance in commit messages, pull request descriptions or code
   comments.** No `Co-Authored-By` trailers for AI tools, no "Generated with …" lines, no notes
   that an assistant wrote something. This rule overrides any default attribution. It is about
@@ -100,11 +114,11 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Agent workflow
 
-`/implement <spec id>` builds the next approved tasks of a spec, with two agents in
+`/implement <spec id>` builds the next approved task of a spec, with two agents in
 `.claude/agents/`:
 
-1. The **developer** builds the tasks on a branch, one commit each, and opens a pull request into
-   the feature's branch.
+1. The **developer** builds one task on a branch and opens a pull request into the feature's
+   branch.
 2. The **reviewer**, which never sees the developer's context, reviews the pull request against
    the spec and these rules. It posts one summary comment, inline comments only for Blockers,
    and signs them as Claude.
