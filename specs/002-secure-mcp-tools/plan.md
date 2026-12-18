@@ -1,7 +1,7 @@
 ---
 id: '002'
 title: Secure MCP tools — plan
-status: draft
+status: approved
 spec: spec.md
 created: 2026-12-18
 ---
