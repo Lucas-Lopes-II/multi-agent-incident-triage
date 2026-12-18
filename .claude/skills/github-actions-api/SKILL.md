@@ -42,6 +42,13 @@ say so.
 
 - A rate limit answers 403 **or** 429. With `x-ratelimit-remaining: 0`, wait until
   `x-ratelimit-reset`, in UTC epoch seconds. With `retry-after`, wait that many seconds.
+- A secondary rate limit also answers 403 or 429. With `retry-after`, wait that many seconds.
+  Without it, and with `x-ratelimit-remaining: 0`, wait until `x-ratelimit-reset`. Otherwise wait at
+  least one minute. (docs.github.com, "Rate limits for the REST API", read on 2026-12-18.)
+- Several requests with invalid credentials in a short time make GitHub reject all authentication
+  attempts for that user for a while, even with valid credentials, with a 403. So a 403 with no
+  rate limit header can still be temporary. (docs.github.com, "Authenticating to the REST API",
+  read on 2026-12-18.)
 - A renamed repository answers its old name with a 301.
 - The newest API version is `2026-03-10`. Without the `X-GitHub-Api-Version` header, GitHub uses
   `2022-11-28`.

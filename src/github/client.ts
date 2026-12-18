@@ -13,8 +13,8 @@ const SEGMENT = /^[A-Za-z0-9._-]{1,100}$/;
 const QUERY_NAME = /^[a-z_]{1,30}$/;
 const HEADER_VALUE = /^[\x21-\x7e]+$/;
 
-// GitHub never asks us to wait longer than an hour for a rate limit. A longer time is a
-// header we cannot trust, so it is ignored and the message says that the time is unknown.
+// GitHub documents an hourly limit, so a longer time is not one we can explain. It is ignored,
+// and the message says that we cannot tell when the limit ends.
 const MAX_WAIT_SECONDS = 3600;
 const DIGITS = /^\d{1,15}$/;
 
@@ -39,13 +39,13 @@ const MESSAGES: Record<Exclude<GithubFailure, 'rate-limit'>, string> = {
   redirect:
     'GitHub answered with a redirect, which this server does not follow. Check the repository name.',
   renamed:
-    'The repository was renamed or moved, and this server does not follow it. Update its name in the settings.',
+    'The repository was renamed or moved, and this server does not follow it. Update its name in TRIAGE_REPOSITORIES.',
   unauthorized:
-    'GitHub refused the token: it is wrong, expired or revoked. Create a new token and set it again.',
+    'GitHub refused the token: it is wrong, expired or revoked. Create a new token and set it in TRIAGE_GITHUB_TOKEN.',
   forbidden:
-    'The token has no permission for this request. Give it read access to the repository and its Actions, or use another token.',
+    'GitHub refused this request. It can be a temporary limit, so wait a few minutes and try again. If it happens again, check that the token in TRIAGE_GITHUB_TOKEN has read access to the repository and its Actions.',
   'not-found':
-    'GitHub did not find it. The repository or job may not exist, or the token cannot see it: GitHub gives the same answer for a private repository. Check the names and the access of the token.',
+    'GitHub did not find it. The repository or job may not exist, or the token cannot see it: GitHub gives the same answer for a private repository. Check TRIAGE_REPOSITORIES and the access of the token.',
   unavailable: 'GitHub is not working right now. Try again in a few minutes.',
   status:
     'GitHub refused the request. Check the repository and the job, and try again later.',
@@ -56,7 +56,7 @@ const MESSAGES: Record<Exclude<GithubFailure, 'rate-limit'>, string> = {
 
 function rateLimitMessage(retryAfterSeconds: number | undefined): string {
   if (retryAfterSeconds === undefined) {
-    return 'The GitHub rate limit is reached, and GitHub did not say when it ends. Wait a few minutes and try again.';
+    return 'The GitHub rate limit is reached, and we cannot tell when it ends. Wait a few minutes and try again.';
   }
   const unit = retryAfterSeconds === 1 ? 'second' : 'seconds';
   return `The GitHub rate limit is reached. Try again in ${String(retryAfterSeconds)} ${unit}.`;
@@ -94,11 +94,7 @@ export class GithubRequestError extends Error {
 
 /** A whole number of seconds from 1 to an hour, or nothing for any other value. */
 function usableWait(seconds: number): number | undefined {
-  return Number.isSafeInteger(seconds) &&
-    seconds >= 1 &&
-    seconds <= MAX_WAIT_SECONDS
-    ? seconds
-    : undefined;
+  return seconds >= 1 && seconds <= MAX_WAIT_SECONDS ? seconds : undefined;
 }
 
 function secondsToWait(headers: Headers, nowMs: number): number | undefined {

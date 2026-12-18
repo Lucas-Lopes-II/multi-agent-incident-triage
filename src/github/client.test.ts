@@ -13,6 +13,7 @@ const token = fakeSecrets.githubToken();
 // The clock is a plain number that a test sets, so no test waits or depends on the real time.
 const NOW_MS = Date.parse('2026-12-18T12:00:00Z');
 const NOW_SECONDS = NOW_MS / 1000;
+const soon = String(NOW_SECONDS + 90);
 
 function setup(options?: FakeGithubOptions) {
   const github = createFakeGithub(options);
@@ -446,13 +447,64 @@ describe('a rate limit', () => {
     expect(error.retryAfterSeconds).toBe(10);
   });
 
-  it('is a plain refusal when a 403 has no sign of a limit', async () => {
-    const { client } = limited(403, {
-      'x-ratelimit-remaining': '4999',
-      'x-ratelimit-reset': String(NOW_SECONDS + 90),
-    });
+  it.each(['4999', '4987'])(
+    'is a plain refusal when a 403 has %s requests left',
+    async (remaining) => {
+      const { client } = limited(403, {
+        'x-ratelimit-remaining': remaining,
+        'x-ratelimit-reset': String(NOW_SECONDS + 90),
+      });
 
-    expect((await get(client)).failure).toBe('forbidden');
+      const error = await get(client);
+
+      expect(error.failure).toBe('forbidden');
+      expect(error.message).toMatch(/temporary limit.*wait a few minutes/i);
+      expect(error.message).toMatch(/read access/i);
+    },
+  );
+
+  it.each([
+    [401, 'unauthorized'],
+    [404, 'not-found'],
+    [422, 'status'],
+    [503, 'unavailable'],
+  ])(
+    'is not one on a %i, whatever the headers say',
+    async (status, failure) => {
+      const { client } = limited(status, {
+        'retry-after': '30',
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(NOW_SECONDS + 90),
+      });
+
+      const error = await get(client);
+
+      expect(error.failure).toBe(failure);
+      expect(error.retryAfterSeconds).toBeUndefined();
+    },
+  );
+
+  it('reads the real clock when none is given', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW_MS);
+    try {
+      const github = createFakeGithub({
+        answer: () => ({
+          status: 429,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': String(NOW_SECONDS + 75),
+          },
+        }),
+      });
+      const client = createGithubClient({ token, fetch: github.fetch });
+
+      const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+      expect(error.retryAfterSeconds).toBe(75);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('is a rate limit on a 403 that only has retry-after, even an unusable one', async () => {
@@ -462,6 +514,11 @@ describe('a rate limit', () => {
 
     expect(error.failure).toBe('rate-limit');
     expect(error.retryAfterSeconds).toBeUndefined();
+  });
+
+  const reset = (value: number | string) => ({
+    'x-ratelimit-remaining': '0',
+    'x-ratelimit-reset': String(value),
   });
 
   it.each([
@@ -481,37 +538,16 @@ describe('a rate limit', () => {
     ['more than an hour', { 'retry-after': '3601' }],
     ['a huge number', { 'retry-after': '99999999999999999999' }],
     [
-      'a reset time in the past',
-      {
-        'x-ratelimit-remaining': '0',
-        'x-ratelimit-reset': String(NOW_SECONDS - 10),
-      },
+      'a reset time while requests are left',
+      { ...reset(NOW_SECONDS + 90), 'x-ratelimit-remaining': '12' },
     ],
-    [
-      'a reset time that is now',
-      {
-        'x-ratelimit-remaining': '0',
-        'x-ratelimit-reset': String(NOW_SECONDS),
-      },
-    ],
-    [
-      'a reset time more than an hour away',
-      {
-        'x-ratelimit-remaining': '0',
-        'x-ratelimit-reset': String(NOW_SECONDS + 3601),
-      },
-    ],
-    [
-      'a reset time in milliseconds',
-      { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(NOW_MS) },
-    ],
-    [
-      'a reset time that is text',
-      {
-        'x-ratelimit-remaining': '0',
-        'x-ratelimit-reset': '2026-12-18T12:05:00Z',
-      },
-    ],
+    ['a reset time in the past', reset(NOW_SECONDS - 10)],
+    ['a reset time that is now', reset(NOW_SECONDS)],
+    ['a reset time over an hour away', reset(NOW_SECONDS + 3601)],
+    ['a reset time in milliseconds', reset(NOW_MS)],
+    ['a reset time with a decimal point', reset(`${soon}.0`)],
+    ['a reset time with a sign', reset(`+${soon}`)],
+    ['a reset time that is text', reset('2026-12-18T12:05:00Z')],
   ])(
     'says it does not know the wait when it gets %s',
     async (_name, headers) => {
@@ -521,7 +557,7 @@ describe('a rate limit', () => {
 
       expect(error.failure).toBe('rate-limit');
       expect(error.retryAfterSeconds).toBeUndefined();
-      expect(error.message).toMatch(/did not say when/i);
+      expect(error.message).toMatch(/cannot tell when/i);
       expect(error.message).not.toMatch(/\d/);
       expectNothingLeaks(error);
     },
@@ -537,15 +573,6 @@ describe('a rate limit', () => {
 
   it('does not trust a reset time that comes without remaining set to 0', async () => {
     const { client } = limited(429, {
-      'x-ratelimit-reset': String(NOW_SECONDS + 90),
-    });
-
-    expect((await get(client)).retryAfterSeconds).toBeUndefined();
-  });
-
-  it('does not use the reset time when requests are still left', async () => {
-    const { client } = limited(429, {
-      'x-ratelimit-remaining': '12',
       'x-ratelimit-reset': String(NOW_SECONDS + 90),
     });
 
