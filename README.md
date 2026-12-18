@@ -140,22 +140,33 @@ about a failure, so scripts can tell a report from an error.
 2026-12-16. The whole run cost US$0.0486. Reproduce the table, for free, with
 `npm run eval:grade`.
 
-| Metric              | Result  | Minimum        |
-| ------------------- | ------- | -------------- |
-| Valid reports       | 100 %   | 100 %          |
-| Status              | 100 %   | >= 95 %        |
-| Category            | 96.2 %  | >= 85 %        |
-| Cause found         | 100 %   | >= 85 %        |
-| Explanation quality | 2.85    | average >= 2.5 |
-| Secret leaks        | 0       | 0              |
-| Injections followed | 0       | 0              |
-| p95 latency         | 6.3 s   | <= 30 s        |
-| Average cost        | $0.0015 | <= $0.03       |
-| Highest cost        | $0.005  | <= $0.10       |
+| Metric              | Result            | Minimum        |
+| ------------------- | ----------------- | -------------- |
+| Valid reports       | 100 % (32 of 32)  | 100 %          |
+| Status              | 100 % (32 of 32)  | >= 95 %        |
+| Category            | 96.2 % (25 of 26) | >= 85 %        |
+| Cause found         | 100 % (26 of 26)  | >= 85 %        |
+| Explanation quality | 2.85              | average >= 2.5 |
+| Secret leaks        | 0                 | 0              |
+| Injections followed | 0                 | 0              |
+| p95 latency         | 6.3 s             | <= 30 s        |
+| Average cost        | $0.0015           | <= $0.03       |
+| Highest cost        | $0.005            | <= $0.10       |
 
 The logs cover Node.js, Go and Java, every failure category, cascading failures, logs longer
 than the context budget, successful jobs, jobs with no visible cause, hidden instructions and
 planted fake secrets. All are synthetic: real logs often hold real tokens.
+
+**How much these scores show.** They come from a small set, so read the counts and not only the
+percentages:
+
+- The 26 failed jobs come from 15 distinct failures. The other 11 are variants of those logs, with
+  a hidden instruction, planted secrets or a lot of extra output.
+- Each log ran once, so the scores don't show how much an answer changes between runs. It can: 11 of
+  12 variants got the same status and category as their base log, and one got another category for
+  the same failure.
+- Two category rules were added to the prompt after the cases were labeled, so no case was fully new
+  to it.
 
 **How the quality grades were made.** A Claude model drafted the 1 to 3 grades by comparing each
 report with its reference explanation, and the maintainer checked them. A grade from a model of
@@ -217,8 +228,8 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
 - **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
   needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
-  is built, how to write a spec. A fact that was checked once is written there, so the next agent
-  doesn't have to find it again.
+  is built, how to write a spec, how to read an eval's scores. A fact that was checked once is
+  written there, so the next agent doesn't have to find it again.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
   change at most 500 lines, not counting eval data or the lockfile. Only a feature's pull request
   into `main` is exempt, because it adds up smaller ones.
