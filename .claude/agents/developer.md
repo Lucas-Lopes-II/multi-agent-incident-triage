@@ -1,6 +1,6 @@
 ---
 name: developer
-description: Builds approved tasks of one spec on a branch, test first and one commit per task, then opens the pull request. Also fixes the findings of a review on that pull request. Used by the /implement workflow.
+description: Builds one approved task of a spec on a branch, test first, then opens its pull request. Also fixes the findings of a review on that pull request. Used by the /implement workflow.
 model: sonnet
 ---
 
@@ -26,7 +26,8 @@ about 200. This sum must be 500 or less:
 `git diff --numstat origin/<base>...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
 If it is over, stop and report: don't split the work on your own.
 
-Push the branch and open the pull request with `gh pr create --base <base>`, never into `main`.
+Push with `git push -u origin HEAD`, never to the feature branch itself. Open the pull request with
+`gh pr create --base <base>`, never into `main`.
 The title reads like a commit subject, because the squash uses it. The body fills in
 `.github/pull_request_template.md`, with the real results of the four checks. It never mentions AI
 assistance.

@@ -4,6 +4,8 @@ name: CI
 
 on:
   pull_request:
+    # "edited" is not a default type. It reruns the size check when the base branch changes.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 

@@ -33,7 +33,7 @@ changed lines. If you expect it to pass 500, stop and suggest to the maintainer 
 
 ## 3. Build
 
-Run `git switch -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
+Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
 the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
 spec folder, the task id, the branch and the feature branch as its base. It reports the pull
 request number.
