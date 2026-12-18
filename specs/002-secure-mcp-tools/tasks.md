@@ -117,7 +117,7 @@ created: 2026-12-18
   - Only the fields we need. Names of workflows, branches, jobs and steps are redacted and cut at
     200 characters.
   - Tests: names, logins, emails and commit messages in GitHub's answers never come out.
-  - Refs: FR-004, GR-001, GR-006, NFR-004.
+  - Refs: FR-004, GR-001, GR-006, NFR-001, NFR-004.
 - [ ] **T16 · Failed runs tool** — `feat(002): offer list_failed_runs`
   - `src/tools/list-failed-runs.ts`, with the optional branch. The result says when jobs were left
     out, because of the number of pages or of the size limit.
