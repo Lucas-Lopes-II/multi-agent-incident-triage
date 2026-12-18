@@ -82,12 +82,12 @@ say, so that I can connect them to my repositories without worry.
 - FR-001 — The server SHALL offer its tools over MCP to a client on the same machine, through
   the standard input and output of a process that the client starts. It SHALL NOT listen on
   any network port.
-- FR-002 — The server SHALL read its settings once, at startup: the GitHub token and the list
-  of allowed repositories. IF a setting is missing or invalid, THEN it SHALL stop before
-  offering any tool, with a message that names the setting. IF the token's scopes show that it
-  can write, THEN the server SHALL also refuse to start. _Why:_ classic tokens show their
-  scopes. Fine-grained tokens don't, so the README asks for one with read access to Actions and
-  Metadata only.
+- FR-002 — The server SHALL read its settings once, at startup: the GitHub token, the list of
+  allowed repositories and the key of the model API, which `explain_job` needs. IF a setting is
+  missing or invalid, THEN it SHALL stop before offering any tool, with a message that names the
+  setting. IF the token's scopes show that it can write, THEN the server SHALL also refuse to
+  start. _Why:_ classic tokens show their scopes. Fine-grained tokens don't, so the README asks
+  for one with read access to Actions and Metadata only.
 - FR-003 — Every tool SHALL have a name, a description written for a model, and a schema for
   its input. IF the input doesn't match the schema, THEN the tool SHALL refuse it with a clear
   error before sending any request to GitHub.
@@ -97,8 +97,11 @@ say, so that I can connect them to my repositories without worry.
 Every tool takes the repository as `owner/name`.
 
 - FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent workflow runs of the
-  repository that failed or timed out, optionally on one branch. Each run has its id, workflow name, branch, short
-  commit id, event, time, and its failed jobs, each with its id, name and failed step.
+  repository that failed or timed out, optionally on one branch. Each run has its id, workflow
+  name, branch, short commit id, event, time, and its failed jobs, each with its id, name and
+  failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so it is
+  not among the failed jobs, and a run that only has such jobs is not listed. The tool's
+  description SHALL say so.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
@@ -214,13 +217,16 @@ No real repository, token or log is used.
 
 ### Budgets
 
-- NFR-001 — Time: every tool except `explain_job` answers in under 2 seconds at p95, not
-  counting the first download of a log. `explain_job` follows spec 001's NFR-001.
+- NFR-001 — Time, at p95: `read_job_log` and `search_job_log` answer in under 2 seconds, not
+  counting the first download of a log, and `list_failed_runs` in under 5 seconds. `explain_job`
+  follows spec 001's NFR-001. _Why 5:_ GitHub itself takes 3 to 4 seconds to list the jobs of a
+  large run.
 - NFR-002 — Cost: only `explain_job` costs money, with spec 001's limits per log. The server
   explains at most five jobs per session. Asking again for a job it has explained returns the
   same report, at no cost. IF a sixth job is asked, THEN the tool SHALL refuse with a clear
   error.
-- NFR-003 — Size: no tool result over 20,000 characters.
+- NFR-003 — Size: no tool result over 20,000 characters. A result that the protocol sends in two
+  forms, as data and as text, counts once, because a model normally reads only one.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
   SHALL return an error that says when to try again, instead of waiting.
 - NFR-005 — Evals: a full run of the tool-use eval costs under US$0.50, and it runs only with the
@@ -243,6 +249,13 @@ No real repository, token or log is used.
   fine-grained token with read access to Actions and Metadata only.
 - 2026-12-17 — _Which runs does `list_failed_runs` return?_ Runs that failed or timed out. A
   cancelled run is usually stopped on purpose, so it is left out.
+- 2026-12-18 — _What about a job that passes its time limit?_ GitHub marks it, and its run, as
+  cancelled, not as timed out (checked on a real run). A step that passes its limit does count as
+  failed. Listing every cancelled run would bury the failures under runs that a newer push
+  replaced, and telling the two apart takes more requests for each job. So v1 leaves these jobs
+  out and says so. The other tools still work on them when the job's id is known.
+- 2026-12-18 — _Can every free tool answer in 2 seconds?_ Not `list_failed_runs`. It took 3 to 4
+  seconds on this repository, almost all of it GitHub's own time, so it has its own limit.
 - 2026-12-17 — _Are 200 lines per page and 20 search matches right?_ Yes, for v1. They fit the
   size limit, and the tool-use eval will show whether a model needs more or less.
 - 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is
