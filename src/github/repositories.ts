@@ -1,4 +1,4 @@
-const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?$/;
 const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 
 /** The setting that holds the list, named in every error so the user knows what to fix. */
@@ -41,7 +41,9 @@ export function parseRepositories(text: string): string[] {
     if (!isPlainRepositoryName(entry)) {
       throw new RepositoryListError(
         `${SETTING} is invalid: entry ${String(index + 1)} must look like owner/name, with plain ` +
-          `letters, digits, "-", "_" and "." only. Fix the setting and start again.`,
+          `letters, digits, "-", "_" and "." only (the owner has no "."). A name cannot be ` +
+          `"." or "..", end in ".git", or be longer than 39 (owner) or 100 (name) characters. ` +
+          `Fix the setting and start again.`,
       );
     }
     const key = entry.toLowerCase();

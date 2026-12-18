@@ -34,6 +34,31 @@ describe('parseRepositories', () => {
     expect(() => parseRepositories(text)).toThrow(/TRIAGE_REPOSITORIES/);
   });
 
+  it('GR-002: accepts an owner with an underscore, as managed users have', () => {
+    expect(parseRepositories('mona_acme/web')).toEqual(['mona_acme/web']);
+    expect(findAllowedRepository(['mona_acme/web'], 'MONA_ACME/web')).toBe(
+      'mona_acme/web',
+    );
+  });
+
+  it('GR-002: accepts the longest owner and repository name, and no longer ones', () => {
+    const owner = 'o'.repeat(39);
+    const name = 'r'.repeat(100);
+    const list = parseRepositories(`${owner}/${name}`);
+    expect(findAllowedRepository(list, `${owner.toUpperCase()}/${name}`)).toBe(
+      `${owner}/${name}`,
+    );
+    expect(findAllowedRepository(list, `${owner}x/${name}`)).toBeUndefined();
+    expect(findAllowedRepository(list, `${owner}/${name}r`)).toBeUndefined();
+  });
+
+  it('GR-002: says what is refused, so ".git" or a dotted owner can be fixed', () => {
+    for (const text of ['acme/web.git', 'my.org/web']) {
+      expect(() => parseRepositories(text)).toThrow(/\.git/);
+      expect(() => parseRepositories(text)).toThrow(/owner/);
+    }
+  });
+
   it('GR-002: does not echo the refused entry in the message', () => {
     expect(() => parseRepositories('acme/web?token=abc123')).toThrow(
       expect.objectContaining({
@@ -61,8 +86,6 @@ describe('findAllowedRepository', () => {
     ['a full URL', 'https://github.com/acme/web-app'],
     ['a URL with no scheme', 'github.com/acme/web-app'],
     ['a Cyrillic look-alike letter', 'acme/web-аpp'],
-    ['a Kelvin sign that lowercases to k', 'ac\u212Ae/web-app'],
-    ['a dotless i that uppercases to I', 'acme/web-app\u0131'],
     ['a dot name', '.'],
     ['a double-dot name', '..'],
     ['a name with a dot as its repository', 'acme/..'],
@@ -74,6 +97,18 @@ describe('findAllowedRepository', () => {
     ['an overlong name', `acme/${'a'.repeat(5000)}`],
   ])('GR-002: finds nothing for %s', (_label, name) => {
     expect(findAllowedRepository(allowed, name)).toBeUndefined();
+  });
+
+  it('GR-002: finds nothing for a Kelvin sign, which lowercases to k', () => {
+    const list = parseRepositories('acme/work');
+    expect(findAllowedRepository(list, 'acme/work')).toBe('acme/work');
+    expect(findAllowedRepository(list, 'acme/wor\u212A')).toBeUndefined();
+  });
+
+  it('GR-002: finds nothing for a dotless i, which uppercases to I', () => {
+    const list = parseRepositories('acme/api.v2,acme/API.V3');
+    expect(findAllowedRepository(list, 'acme/ap\u0131.v2')).toBeUndefined();
+    expect(findAllowedRepository(list, 'acme/AP\u0131.V3')).toBeUndefined();
   });
 
   it('GR-002: finds nothing when the list is empty', () => {
