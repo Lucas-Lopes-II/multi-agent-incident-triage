@@ -81,15 +81,15 @@ function halfBody(
       controller.enqueue(
         new TextEncoder().encode(body.slice(0, body.length / 2)),
       );
-      if (mode === 'error') {
-        const text = `${request.url} ${request.headers['authorization'] ?? ''}`;
-        controller.error(
-          new TypeError('terminated', { cause: new Error(text) }),
-        );
-      }
       signal?.addEventListener('abort', () => {
         controller.error(abortError());
       });
+    },
+    // Called when the first half has been read: the connection breaks on the next read.
+    pull(controller) {
+      if (mode !== 'error') return;
+      const text = `${request.url} ${request.headers['authorization'] ?? ''}`;
+      controller.error(new TypeError('terminated', { cause: new Error(text) }));
     },
     // A connection that went quiet does not close when asked to.
     cancel: () => new Promise<void>(() => undefined),

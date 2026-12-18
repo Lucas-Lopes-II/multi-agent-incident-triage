@@ -163,7 +163,6 @@ const link = 'https://logs.example.net/secret-download-link';
 
 describe('redirects', () => {
   it('does not follow one, and sends nothing to the other host', async () => {
-    const link = 'https://logs.example.net/secret-download-link';
     const { github, client } = setup({
       answer: () => ({ status: 302, headers: { location: link } }),
     });
@@ -209,6 +208,20 @@ describe('errors never hold the token, a URL or GitHub text', () => {
     const caught = await failureOf(client.get(['repos', 'acme', 'widgets']));
 
     expectNothingLeaks(caught);
+  });
+
+  it.each([
+    ['a request that fails', () => ({ fail: new TypeError('fetch failed') })],
+    [
+      'a body that breaks while it is read',
+      () => ({ body: githubText, stopHalfway: 'error' as const }),
+    ],
+  ])('names %s a network failure', async (_name, answer) => {
+    const { client } = setup({ answer });
+
+    const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+    expect(error.failure).toBe('network');
   });
 
   it('keeps only the status number of an HTTP error', async () => {
@@ -314,18 +327,24 @@ describe('the time limit of 10 seconds', () => {
     await expectTimeoutAtTenSeconds(call, 6_000);
   });
 
-  it('stops waiting even when closing the body of a redirect never ends', async () => {
-    const { client } = setup({
-      answer: () => ({
-        status: 302,
-        headers: { location: link },
-        body: githubText.repeat(3),
-        stopHalfway: 'quiet',
-      }),
-    });
+  it.each([
+    ['a redirect', 302],
+    ['an error answer', 500],
+  ])(
+    'stops waiting even when closing the body of %s never ends',
+    async (_name, status) => {
+      const { client } = setup({
+        answer: () => ({
+          status,
+          headers: { location: link },
+          body: githubText.repeat(3),
+          stopHalfway: 'quiet',
+        }),
+      });
 
-    await expectTimeoutAtTenSeconds(get(client));
-  });
+      await expectTimeoutAtTenSeconds(get(client));
+    },
+  );
 
   it('stops waiting even when fetch ignores the abort signal', async () => {
     const client = createGithubClient({

@@ -1,7 +1,7 @@
 // The only file that holds the GitHub token and the only one that calls `fetch` itself
 // (`eslint.config.js` keeps `fetch` and Node's network modules out of the rest of `src/`).
 // Every limit here is a security rule of spec 002, not a convenience. A request ends in at
-// most 10 seconds, from the first byte sent to the last byte of the body.
+// most 10 seconds. The timer starts before the connection opens and stops after the body.
 
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
