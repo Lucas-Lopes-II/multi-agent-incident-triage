@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createFakeGithub,
@@ -25,6 +25,28 @@ async function failureOf(
   );
   expect(error).toBeInstanceOf(GithubRequestError);
   return error as GithubRequestError;
+}
+
+function expectNothingLeaks(caught: GithubRequestError): void {
+  const everything = [
+    caught.message,
+    String(caught),
+    caught.stack ?? '',
+    JSON.stringify(caught, Object.getOwnPropertyNames(caught)),
+  ].join('\n');
+  for (const forbidden of [
+    token,
+    'secret-words',
+    'secret-download-link',
+    'api.github.com',
+    'https://',
+  ]) {
+    expect(everything).not.toContain(forbidden);
+  }
+  expect(caught.cause).toBeUndefined();
+  expect(Object.getOwnPropertyNames(caught).sort()).toEqual(
+    ['failure', 'message', 'name', 'stack', 'status'].sort(),
+  );
 }
 
 describe('a read request', () => {
@@ -136,6 +158,9 @@ describe('the path is input too', () => {
   });
 });
 
+const githubText = 'Bad credentials: GitHub says secret-words-from-github';
+const link = 'https://logs.example.net/secret-download-link';
+
 describe('redirects', () => {
   it('does not follow one, and sends nothing to the other host', async () => {
     const link = 'https://logs.example.net/secret-download-link';
@@ -153,9 +178,6 @@ describe('redirects', () => {
 });
 
 describe('errors never hold the token, a URL or GitHub text', () => {
-  const githubText = 'Bad credentials: GitHub says secret-words-from-github';
-  const link = 'https://logs.example.net/secret-download-link';
-
   const cases: [string, NonNullable<FakeGithubOptions['answer']>][] = [
     [
       'an HTTP error body',
@@ -175,6 +197,10 @@ describe('errors never hold the token, a URL or GitHub text', () => {
         ),
       }),
     ],
+    [
+      'a body that breaks while it is read',
+      () => ({ body: githubText.repeat(3), stopHalfway: 'error' }),
+    ],
   ];
 
   it.each(cases)('holds nothing from %s', async (_name, answer) => {
@@ -182,25 +208,7 @@ describe('errors never hold the token, a URL or GitHub text', () => {
 
     const caught = await failureOf(client.get(['repos', 'acme', 'widgets']));
 
-    const everything = [
-      caught.message,
-      String(caught),
-      caught.stack ?? '',
-      JSON.stringify(caught, Object.getOwnPropertyNames(caught)),
-    ].join('\n');
-    for (const forbidden of [
-      token,
-      'secret-words',
-      'secret-download-link',
-      'api.github.com',
-      'https://',
-    ]) {
-      expect(everything).not.toContain(forbidden);
-    }
-    expect(caught.cause).toBeUndefined();
-    expect(Object.getOwnPropertyNames(caught).sort()).toEqual(
-      ['failure', 'message', 'name', 'stack', 'status'].sort(),
-    );
+    expectNothingLeaks(caught);
   });
 
   it('keeps only the status number of an HTTP error', async () => {
@@ -227,5 +235,130 @@ describe('errors never hold the token, a URL or GitHub text', () => {
     expect(message).not.toBe('');
     expect(message).not.toContain(token);
     expect(() => createGithubClient({ token: '' })).toThrow();
+  });
+});
+
+describe('the time limit of 10 seconds', () => {
+  // Fake timers let the 10 seconds pass at once, and the count after each test proves that
+  // no timer is left open.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+
+  /** Starts a call and keeps its outcome, so a test can look at it at any moment. */
+  function start(promise: Promise<unknown>): {
+    outcome: unknown;
+    settled: boolean;
+  } {
+    const call = { outcome: undefined as unknown, settled: false };
+    promise.then(
+      (value) => {
+        call.outcome = value;
+        call.settled = true;
+      },
+      (error: unknown) => {
+        call.outcome = error;
+        call.settled = true;
+      },
+    );
+    return call;
+  }
+
+  async function expectTimeoutAtTenSeconds(
+    call: { outcome: unknown; settled: boolean },
+    alreadyWaited = 0,
+  ) {
+    await vi.advanceTimersByTimeAsync(10_000 - 1 - alreadyWaited);
+    expect(call.settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(call.outcome).toBeInstanceOf(GithubRequestError);
+    expect((call.outcome as GithubRequestError).failure).toBe('timeout');
+    expectNothingLeaks(call.outcome as GithubRequestError);
+  }
+
+  const get = (client: ReturnType<typeof setup>['client']) =>
+    start(client.get(['repos', 'acme', 'widgets']));
+
+  it('stops a late answer at 10 seconds, not before', async () => {
+    const { client } = setup({
+      answer: () => ({ delayMs: 60_000, body: githubText }),
+    });
+
+    await expectTimeoutAtTenSeconds(get(client));
+  });
+
+  it('also covers the body: an answer that stops halfway times out', async () => {
+    const { client } = setup({
+      answer: () => ({ body: githubText.repeat(3), stopHalfway: 'quiet' }),
+    });
+
+    await expectTimeoutAtTenSeconds(get(client));
+  });
+
+  it('counts the headers and the body together', async () => {
+    const { client } = setup({
+      answer: () => ({
+        delayMs: 6_000,
+        body: githubText.repeat(3),
+        stopHalfway: 'quiet',
+      }),
+    });
+    const call = get(client);
+
+    await vi.advanceTimersByTimeAsync(6_000);
+
+    await expectTimeoutAtTenSeconds(call, 6_000);
+  });
+
+  it('stops waiting even when closing the body of a redirect never ends', async () => {
+    const { client } = setup({
+      answer: () => ({
+        status: 302,
+        headers: { location: link },
+        body: githubText.repeat(3),
+        stopHalfway: 'quiet',
+      }),
+    });
+
+    await expectTimeoutAtTenSeconds(get(client));
+  });
+
+  it('stops waiting even when fetch ignores the abort signal', async () => {
+    const client = createGithubClient({
+      token,
+      fetch: () => new Promise<Response>(() => undefined),
+    });
+
+    await expectTimeoutAtTenSeconds(get(client));
+  });
+
+  it('aborts the request it gave up on', async () => {
+    let signal: AbortSignal | null | undefined;
+    const client = createGithubClient({
+      token,
+      fetch: (_input, init) => {
+        signal = init?.signal;
+        return new Promise<Response>(() => undefined);
+      },
+    });
+    const call = get(client);
+
+    await expectTimeoutAtTenSeconds(call);
+
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('leaves no timer after an answer or an error', async () => {
+    const { client } = setup();
+    await client.get(['repos', 'acme', 'widgets']);
+    await expect(client.get(['repos', 'acme', 'other'])).rejects.toBeInstanceOf(
+      GithubRequestError,
+    );
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

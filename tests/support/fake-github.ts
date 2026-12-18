@@ -13,6 +13,13 @@ export interface FakeAnswer {
   status?: number;
   headers?: Record<string, string>;
   body?: string;
+  /** Wait this long before the headers arrive. */
+  delayMs?: number;
+  /**
+   * Send half of the body, then go quiet (`quiet`, and closing the body never ends either) or
+   * break the connection (`error`, with a message that quotes the URL and the token).
+   */
+  stopHalfway?: 'quiet' | 'error';
   /** The request fails before any answer, as a network error does. */
   fail?: Error;
 }
@@ -37,6 +44,58 @@ function defaultAnswer(request: RecordedRequest): FakeAnswer {
   return { status: 404, body: JSON.stringify({ message: 'Not Found' }) };
 }
 
+function abortError(): DOMException {
+  return new DOMException('This operation was aborted', 'AbortError');
+}
+
+/** Waits `ms`, and stops at once, with no timer left behind, when the signal aborts. */
+function wait(
+  ms: number,
+  signal: AbortSignal | null | undefined,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function halfBody(
+  body: string,
+  mode: 'quiet' | 'error',
+  request: RecordedRequest,
+  signal: AbortSignal | null | undefined,
+): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    start(controller) {
+      controller.enqueue(
+        new TextEncoder().encode(body.slice(0, body.length / 2)),
+      );
+      if (mode === 'error') {
+        const text = `${request.url} ${request.headers['authorization'] ?? ''}`;
+        controller.error(
+          new TypeError('terminated', { cause: new Error(text) }),
+        );
+      }
+      signal?.addEventListener('abort', () => {
+        controller.error(abortError());
+      });
+    },
+    // A connection that went quiet does not close when asked to.
+    cancel: () => new Promise<void>(() => undefined),
+  });
+}
+
 function urlOf(input: string | URL | Request): string {
   if (typeof input === 'string') return input;
   return input instanceof URL ? input.href : input.url;
@@ -59,13 +118,14 @@ function record(
 export function createFakeGithub(options: FakeGithubOptions = {}) {
   const requests: RecordedRequest[] = [];
 
-  function serve(
+  async function serve(
     request: RecordedRequest,
     init: RequestInit | undefined,
     redirectsLeft: number,
-  ): Response {
+  ): Promise<Response> {
     const answer = options.answer?.(request) ?? defaultAnswer(request);
     if (answer.fail) throw answer.fail;
+    if (answer.delayMs !== undefined) await wait(answer.delayMs, init?.signal);
 
     const status = answer.status ?? 200;
     const location = answer.headers?.['location'];
@@ -81,12 +141,16 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
       if (redirectsLeft === 0) throw new TypeError('fetch failed');
       const next = { ...request, url: location };
       requests.push(next);
-      return serve(next, init, redirectsLeft - 1);
+      return await serve(next, init, redirectsLeft - 1);
     }
 
     // A `Response` with one of these statuses cannot have a body, and neither can a real one.
     const noBody = [204, 205, 304].includes(status);
-    return new Response(noBody ? null : (answer.body ?? ''), {
+    const body = answer.body ?? '';
+    const content = answer.stopHalfway
+      ? halfBody(body, answer.stopHalfway, request, init?.signal)
+      : body;
+    return new Response(noBody ? null : content, {
       status,
       headers: answer.headers,
     });
@@ -95,10 +159,7 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
   const fakeFetch: typeof fetch = (input, init) => {
     const request = record(input, init);
     requests.push(request);
-    // A throw inside the executor becomes a rejection, as a failed `fetch` does.
-    return new Promise((resolve) => {
-      resolve(serve(request, init, 5));
-    });
+    return serve(request, init, 5);
   };
 
   return { fetch: fakeFetch, requests };
