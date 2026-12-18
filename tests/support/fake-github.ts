@@ -91,8 +91,9 @@ function halfBody(
       const text = `${request.url} ${request.headers['authorization'] ?? ''}`;
       controller.error(new TypeError('terminated', { cause: new Error(text) }));
     },
-    // A connection that went quiet does not close when asked to.
-    cancel: () => new Promise<void>(() => undefined),
+    // A connection that went quiet does not close when asked to. A broken one does.
+    cancel: () =>
+      mode === 'quiet' ? new Promise<void>(() => undefined) : undefined,
   });
 }
 
