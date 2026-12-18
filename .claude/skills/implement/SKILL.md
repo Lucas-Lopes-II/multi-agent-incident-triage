@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge". Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
+description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
 argument-hint: <spec id, such as 001>
 disable-model-invocation: true
 ---
@@ -48,7 +48,9 @@ request number.
    tasks build on this code, and a new window doesn't know about a finding that was left behind.
 4. "Ready to merge" with nothing cheap left to fix: go to step 5.
 
-After the third round, go to step 5 with the findings that are still open.
+A round is one review. After the third, go to step 5 with the findings that are still open, and
+ask for no more commits, because nobody would review them. If the developer pushes nothing,
+because it disagrees or the fix isn't cheap, go to step 5 with its reasons.
 
 ## 5. Tell the maintainer
 
