@@ -43,7 +43,8 @@ say so.
 - A rate limit answers 403 **or** 429. With `x-ratelimit-remaining: 0`, wait until
   `x-ratelimit-reset`, in UTC epoch seconds. With `retry-after`, wait that many seconds.
 - A renamed repository answers its old name with a 301.
-- Send `X-GitHub-Api-Version: 2026-03-10`. Without the header, GitHub uses the 2022 version.
+- The newest API version is `2026-03-10`. Without the `X-GitHub-Api-Version` header, GitHub uses
+  `2022-11-28`.
 
 ## Time
 

@@ -12,8 +12,8 @@ pull request, so judge it as an outside reviewer would.
    If the skill isn't installed, review against the spec, plan, tasks, CLAUDE.md and
    `docs/conventions.md`, and reproduce every bug you report.
 3. Read the skills in `.claude/skills/` whose description matches the changed files, and no others.
-   They hold facts that were already checked, so don't check them again unless something looks
-   wrong.
+   Trust the facts that were there before this pull request. Check every fact that the pull request
+   adds or changes, because the code next to it was built on it.
 4. Post the review with `gh`, not Chrome, and don't ask first: in this workflow the maintainer
    has already said yes to posting review comments. Check that the head commit is still the
    one you reviewed.
