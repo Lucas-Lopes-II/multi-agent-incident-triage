@@ -11,12 +11,18 @@ You orchestrate. The agents in `.claude/agents/` do the work. Keep your own cont
 paths, task ids and pull request numbers, not file contents. The rules are in CLAUDE.md, under
 "Git" and "Agent workflow".
 
+The **feature branch** is named after the spec folder, such as `feature/002-secure-mcp-tools`. Every
+pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git").
+
 ## 1. Check, and stop to tell the maintainer if anything fails
 
+- The feature branch exists on GitHub. Run `git fetch origin`, switch to it and pull, because the
+  approved files may not be on `main` yet.
 - `gh auth status` succeeds.
 - The spec, plan and tasks in `specs/$ARGUMENTS-*/` all say `status: approved`.
-- No pull request of this workflow is still waiting for the maintainer (`gh pr list --author
-"@me"`). One at a time keeps every branch on top of `main`.
+- No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
+<feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
+  request to `main` doesn't count: it stays open until the spec is done.
 - `git status` shows no changes, apart from files that belong to the next tasks.
 
 ## 2. Pick the tasks
@@ -28,9 +34,9 @@ pull request of its own.
 
 ## 3. Build
 
-Run `git fetch origin` and `git switch -c <branch> origin/main`, with a branch named after the
-spec folder and the tasks, such as `feature/001-log-explainer-download`. Start the
-**developer** agent with the spec folder, the task ids and the branch. It reports the pull
+Run `git switch -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
+the tasks, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
+spec folder, the task ids, the branch and the feature branch as its base. It reports the pull
 request number.
 
 ## 4. Review, at most three rounds
@@ -48,3 +54,6 @@ After the third round without "Ready to merge", go to step 5 with the open findi
 Send a push notification if that tool is available. End with a short message in the
 maintainer's language: the pull request link, its tasks, the review rounds, the CI result, and
 what is left for the maintainer, which is the merge or the open findings. Never merge.
+
+When every task is ticked, also say that the feature is ready for `main`, and suggest the next
+version with the reason. The maintainer decides both.

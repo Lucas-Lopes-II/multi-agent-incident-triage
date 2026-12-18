@@ -40,6 +40,13 @@ This is a public portfolio project: recruiters and engineers read every file and
 - Work reaches `main` only through a pull request: open it, review the code, fix what the review
   finds, and then the maintainer merges it. Never suggest merging or pushing a branch straight to
   `main`, not even to get around a tool's limit.
+- A feature reaches `main` once, when its spec is done. Its branch, named after the spec folder,
+  has one draft pull request to `main` that stays open until every task is ticked. The work
+  enters that branch through small pull requests, from branches such as
+  `feature/002-secure-mcp-tools-plan`. _Why:_ `main` always holds a finished version.
+- The last change of a feature raises the version in `package.json`, following Semantic
+  Versioning: major, minor or patch. The maintainer confirms the number, and the merge into
+  `main` gets a tag and a release.
 - A pull request changes at most 500 lines, not counting eval data (`evals/*/zoo/`,
   `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a reviewer can
   read it with care.
@@ -95,7 +102,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 `/implement <spec id>` builds the next approved tasks of a spec, with two agents in
 `.claude/agents/`:
 
-1. The **developer** builds the tasks on a branch, one commit each, and opens a pull request.
+1. The **developer** builds the tasks on a branch, one commit each, and opens a pull request into
+   the feature's branch.
 2. The **reviewer**, which never sees the developer's context, reviews the pull request against
    the spec and these rules. It posts one summary comment, inline comments only for Blockers,
    and signs them as Claude.

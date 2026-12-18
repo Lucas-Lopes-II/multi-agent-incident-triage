@@ -20,13 +20,15 @@ For each task, in order:
    a subject of at most 72 characters, a body wrapped at 72 and a `Refs:` footer. Never
    mention AI assistance.
 
-Then check the size. This sum must be 500 or less:
-`git diff --numstat origin/main...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
+Then check the size against your base, the feature branch you are given. This sum must be 500 or
+less:
+`git diff --numstat origin/<base>...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
 If it is over, stop and report: don't split the work on your own.
 
-Push the branch and open the pull request with `gh pr create`. The title reads like a commit
-subject. The body says what changed and why, lists the task ids, gives the real results of the
-four checks, and names anything the maintainer must do. It never mentions AI assistance.
+Push the branch and open the pull request with `gh pr create --base <base>`, never into `main`.
+The title reads like a commit subject. The body says what changed and why, lists the task ids,
+gives the real results of the four checks, and names anything the maintainer must do. It never
+mentions AI assistance.
 
 ## Fix the findings of a review
 
