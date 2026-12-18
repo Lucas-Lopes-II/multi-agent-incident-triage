@@ -1,6 +1,6 @@
 ---
 name: implement
-description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge". Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
+description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
 argument-hint: <spec id, such as 001>
 disable-model-invocation: true
 ---
@@ -42,17 +42,23 @@ request number.
 
 1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
    Never pass it the developer's report. What it needs to know is in the project's skills.
-2. "Ready to merge": go to step 5.
-3. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
+2. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
    its push, then ask the same reviewer to check again.
+3. "Ready to merge" with Minor findings that are cheap to fix: do the same as in 2. _Why:_ later
+   tasks build on this code, and a new window doesn't know about a finding that was left behind.
+4. "Ready to merge" with nothing cheap left to fix: go to step 5.
 
-After the third round without "Ready to merge", go to step 5 with the open findings.
+A round is one review. After the third, go to step 5 with the findings that are still open, and
+ask for no more commits, because nobody would review them. If the developer pushes nothing,
+because it disagrees or the fix isn't cheap, go to step 5 with its reasons.
 
 ## 5. Tell the maintainer
 
-Send a push notification if that tool is available. End with a short message in the
-maintainer's language: the pull request link, its task, the review rounds, the CI result, and
-what is left for the maintainer, which is the merge or the open findings. Never merge.
+Say "Ready to merge" to the maintainer only in this step, never between rounds, because they
+merge when they read it. Send a push notification if that tool is available. End with a short
+message in the maintainer's language: the pull request link, its task, the review rounds, the CI
+result, and what is left for the maintainer, which is the merge or the open findings. Never
+merge.
 
 Before the last task, which raises the version, suggest the next version with the reason and wait
 for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.
