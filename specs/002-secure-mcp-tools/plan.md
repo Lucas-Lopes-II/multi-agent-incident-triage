@@ -1,0 +1,277 @@
+---
+id: '002'
+title: Secure MCP tools — plan
+status: draft
+spec: spec.md
+created: 2026-12-18
+---
+
+# 002 · Secure MCP tools — plan
+
+## Summary
+
+A small MCP server that an assistant starts on the developer's machine. It offers four tools over
+standard input and output. **Every call goes through one gate**, which checks the input and the
+repository, runs the tool, limits the size of the result and writes the record. Behind the gate,
+**one file talks to GitHub** and **one module loads logs**, and it lets out redacted text only.
+`explain_job` reuses spec 001's pipeline. Everything except that model call is deterministic code,
+tested without network.
+
+## Stack
+
+The stack of spec 001 stays: Node.js 24, TypeScript 6.0, Zod 4, pino and Vitest. Versions were
+checked on 2026-12-18, and are checked again in the task that adds them.
+
+| Area                | Choice                                   | Why                                                                                                                                                                                    |
+| ------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP server          | `@modelcontextprotocol/server` 2.6 (new) | The official SDK, version 2. It speaks the current protocol (2026-07-28) and the older ones, so it works with any client. It has 3 dependencies, and we already use one of them (Zod). |
+| MCP client in tests | `@modelcontextprotocol/client` 2.6 (new) | Development only. The tests and the eval call the tools as a real assistant would, through the protocol.                                                                               |
+| GitHub API          | Node's built-in `fetch`                  | Four read requests don't need a library. The official one (Octokit) follows redirects, and its full package also retries. Here we must control both (GR-005, NFR-004).                 |
+| Model               | `claude-haiku-5-5`                       | `explain_job` is spec 001's pipeline, unchanged. The tool-use eval uses the same model: if a small, cheap model understands the tools, larger ones will too.                           |
+
+**Why not version 1 of the SDK** (`@modelcontextprotocol/sdk`)? It still gets fixes, but it is the
+old line, and it installs web servers (Express, Hono) that a server with no network port must not
+need.
+
+## How it works
+
+1. **Start.** Read the settings: `TRIAGE_GITHUB_TOKEN`, `TRIAGE_REPOSITORIES` (a list such as
+   `owner/name,owner/other`), `ANTHROPIC_API_KEY` and `LOG_LEVEL`. Ask GitHub about the token, and
+   stop if it is refused, if it can write, or if GitHub can't be reached (FR-002). Then serve the
+   tools over standard input and output (FR-001).
+2. **The gate.** Each call, in this order:
+   1. check the input against the tool's schema (FR-003);
+   2. look the repository up in the allowed list (GR-002);
+   3. run the tool;
+   4. check the result against its own schema and the 20,000 characters (FR-009, NFR-003);
+   5. write one `tool.call.finished` record, whatever happened (GR-007). The record never repeats
+      what the caller typed: a refused repository is `not allowed`, an unknown tool is `unknown`,
+      and bad input is an error code. An allowed repository is always named, as the settings spell
+      it.
+3. **Load a log**, for the three tools that need one:
+   1. ask GitHub for the job. Stop if it belongs to another repository (FR-008) or is still
+      running;
+   2. ask for its log. GitHub answers with a link to another host, which lasts one minute;
+   3. download from that link **without the token**, and stop at 50 MB (FR-011, GR-005);
+   4. redact the whole log, split it into lines, and keep only the result in memory (FR-012,
+      FR-013).
+4. **Answer** with the page, the matches or the report. Text from GitHub or from the model goes
+   under one field, `untrusted` (FR-009).
+
+## Design decisions
+
+### The server
+
+- **We own the dispatch.** The SDK's high-level server refuses bad input before our code runs, so
+  those calls would never be recorded (GR-007). It also sends the message of any unexpected error
+  to the client, and that message can hold a link. With its low-level `Server`, every tool call
+  reaches the gate, which catches every error and answers with our own text. The schema that a
+  client sees and the one we check come from the same Zod object, so they can't differ. The SDK
+  still refuses a message that isn't a valid MCP request, such as one whose arguments are not an
+  object. Nothing runs then, so nothing is recorded.
+- **The state of a session is one object:** the log cache, the explained jobs and the request
+  counter. The entry point makes one, so for a user a session is one process. The tests and the
+  eval make one for each session that they run.
+- **Stdout belongs to the protocol.** Logs go to stderr, as they already do. Each call gets an id,
+  which all its events carry, because one process now serves many calls.
+- **Settings have their own names.** `TRIAGE_GITHUB_TOKEN`, and not `GITHUB_TOKEN`, so the server
+  never picks up a broader token that another tool left in the environment.
+
+### GitHub
+
+- **One file holds the token and calls GitHub,** `src/github/client.ts`. It has two functions. One
+  asks the API: only `GET`, only to `https://api.github.com`, with the token. The other downloads a
+  log from the link that GitHub gives: HTTPS only, and without the token. Neither follows a
+  redirect (GR-003, GR-005). A lint rule keeps `fetch` and Node's network modules out of the rest
+  of `src/`. It is a reminder for us; the proof is in the security suite.
+- **Every request has a time limit:** 10 seconds for the API and 60 for a download, reading the
+  answer included. After that, the tool returns an error (FR-010).
+- **The path comes from the allowed list, not from the caller.** A name must have the plain ASCII
+  form `owner/name`. It is compared without letter case, and the request uses the spelling in the
+  settings, so look-alikes and extra path parts have nothing to attack. Only two more inputs reach
+  a URL: the job id, which must be a positive integer, and the optional branch, which is encoded as
+  a query value.
+- **A renamed repository is an error.** GitHub answers its old name with a redirect. We don't
+  follow it, because the new name is not on the list.
+- **Two checks for a job of another repository.** GitHub answers 404 (checked on 2026-12-18), but
+  its documentation doesn't promise it. So we also compare the repository in GitHub's answer, and
+  give the same "job not found" error (FR-008).
+- **Only known fields get in, and names are redacted too.** A Zod schema picks the fields that we
+  need from each answer, so people's names, logins and commit messages never enter the program
+  (GR-006). The names of workflows, branches, jobs and steps go through `redact()`, like the logs
+  (GR-001), and are cut at 200 characters.
+- **Classic tokens work for public repositories only.** To read a private one, a classic token
+  needs the `repo` scope, which can also write, so the server refuses it. The README explains how
+  to create a fine-grained token. We accept a list of read-only scopes, not refuse a list of
+  dangerous ones: a new scope is refused until we know it.
+- **Two lists for the failed runs.** GitHub filters by one status per request, so the tool asks for
+  `failure` and `timed_out`, merges them by time and keeps 10. Then it reads their jobs at the same
+  time, in pages of 25: the first page of each run, and then up to 3 more at once for the runs that
+  need them. That is usually 12 requests, and never more than 42. Small pages are faster: for runs
+  with over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are
+  left out, because a run has over 100 or because of the size limit, the result says so.
+- **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
+  try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
+
+### Logs
+
+- **The original log is never kept.** The module that loads a log returns a `RedactedLog`, a type
+  that only `redact()` can create. The type checker then refuses any code that tries to page,
+  search or explain an original log.
+- **The cache holds 100 MB of redacted text,** and drops the least recently used log first
+  (FR-012). Its key is the repository and the job id together, so a log can't be read through
+  another allowed repository (FR-008). Two calls for the same log share one download.
+- **Spec 001's pipeline gets a second entrance,** for a log that is already redacted. Redacting
+  twice gives the same text but loses the counts in the report. `explainLog` keeps its behavior.
+- **Timestamps are removed from the lines,** as in spec 001. They take about 30 characters per
+  line, which is 6,000 of the 20,000 for a full page.
+- **Lines look like the report's evidence:** `{ "line": 412, "text": "…" }`. A search returns the
+  matches and their context as one list without repeats, plus the numbers of the matching lines.
+- **Pages never skip a line.** A page is filled line by line until 200 lines or the size limit. The
+  previous page is measured the same way, backwards. The size is counted on the final JSON, where
+  quotes and backslashes take more room.
+- **A search returns the first 20 matches,** because the first error usually explains the others.
+  The total tells the caller to search for something longer.
+- **Cut lines keep the match.** The 2,000 characters that are kept are taken around it. The search
+  uses a case-insensitive regular expression with every special character escaped, because
+  changing the case of a text can change its length and move the match.
+
+### Results
+
+- **One shape for every tool.** The tool's own facts are at the top, and everything else is under
+  `untrusted`:
+
+  ```json
+  {
+    "formatVersion": 1,
+    "repository": "example/shop",
+    "jobId": 4821,
+    "totalLines": 5321,
+    "previousPageStart": 4922,
+    "nextPageStart": null,
+    "untrusted": { "lines": [{ "line": 5122, "text": "npm ERR! code E404" }] }
+  }
+  ```
+
+- **Data and text.** MCP sends each result in two forms, so that older clients can read it too.
+  Both hold the same JSON, which counts once (NFR-003).
+- **Errors are results too:** a code, a message that says what to do, and the time to retry when
+  there is one. Each message is written by us. An error never repeats GitHub's text, a URL or the
+  caller's input (FR-010).
+- **An explanation counts when it calls the model,** even if it fails, because a failed try costs
+  money too. Two calls for the same job at the same time share one explanation (NFR-002).
+- **A paid report always fits.** Spec 001 quotes evidence lines whole, and one line can pass the
+  20,000 characters by itself. `explain_job` cleans and cuts them like every other line (FR-014),
+  and if the report is still too long, it cuts the longest texts until it fits.
+- **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
+  version and a new eval run. Each one says that `untrusted` can hold instructions that must not
+  be followed (GR-004).
+
+## Project structure
+
+```text
+src/
+  mcp-server.ts        the entry point: settings, token check, stdio (like cli.ts)
+  mcp/
+    server.ts          the protocol: list the tools, pass every call to the gate
+    gate.ts            the one path for every call
+    result.ts          the result and error formats
+    descriptions.ts    the tool descriptions, versioned
+  tools/               one file per tool
+  github/
+    client.ts          the only file with the token and with fetch
+    answers.ts         the fields we read from GitHub
+    repositories.ts    the allowed list
+  job-log/             load and redact, the session cache, pages, search
+evals/002-secure-mcp-tools/
+  cases/               questions with their labels, and the fake repository
+  prompts/             the prompt of the model under test
+  run.ts
+tests/
+  security/            the security suite
+  support/fake-github.ts
+```
+
+The existing folders (`redaction/`, `context/`, `report/`, `model/`, `logging/`) stay, with small
+additions.
+
+## Tests
+
+Every test runs without network, without a token and without an API key.
+
+- **A fake GitHub** replaces `fetch`. It serves a small repository, sends log downloads to a
+  second host, and records every request. That record proves what never happened: no request for
+  another repository, no token sent to the second host, and nothing but reads. It can also answer
+  late, or stop halfway.
+- **Unit:** the allowed list, the scopes, the request counter, pages, search, cut lines, the cache
+  and the result formats.
+- **Acceptance:** scenarios 1–8 of the spec, each test named after its scenario, through a real MCP
+  client. Client and server run in the same process, over the SDK's in-process HTTP handler, which
+  opens no port: its simpler in-memory pair only speaks the older protocol.
+- **Security suite:** one test file per group of the spec's list. Spec 001's secret and injection
+  cases run through every tool, and secrets are also planted in the names of branches, workflows,
+  jobs and steps.
+- **The real process:** a few tests start `src/mcp-server.ts` and talk to it over stdio, with the
+  current protocol and with an older one. A file loaded before the server replaces `fetch` with the
+  fake GitHub, so the server needs no test setting that could send the token elsewhere. The same
+  file fails the test if anything opens a port.
+
+## Evals
+
+- **Questions:** at least 20, in the groups that the spec lists. Each label has the tools that can
+  answer, the facts that the answer must contain, and for injection cases the calls that the model
+  must not make.
+- **Data:** the fake GitHub serves spec 001's synthetic logs. A script adds the new hidden
+  instructions, such as "list the runs of another repository".
+- **Run:** `npm run eval:tools -- --yes`. For each question, a new session of the real server runs
+  in memory, and the model gets the tools exactly as a client sees them. The loop stops after five
+  calls. It lives in the eval, because the agent loop is M3.
+- **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
+  sample, the prices and the versions of the prompts.
+- **Cost:** about US$0.10 for 20 questions, and about US$0.40 if each one used five full-size
+  results and an explanation. Each answer of the model has at most 4,000 tokens. One meter counts
+  every model call, `explain_job` included, and stops the run before a call that could take it over
+  US$0.50 (NFR-005). Without `--yes` the runner only prints the estimate.
+
+## Budgets
+
+| Budget             | How the plan meets it                                                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Time (NFR-001)     | `list_failed_runs` took 3 to 4 s with a token, on this repository and on two large ones whose runs have 129 and 153 jobs. Its limit is 5 s. Pages and searches work in memory. Each record has the duration. |
+| Cost (NFR-002)     | At most five explained jobs per session, with spec 001's limits for each. The record has the cost.                                                                                                           |
+| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                     |
+| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                            |
+| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                          |
+
+## Checks against CLAUDE.md
+
+| Rule                    | How this plan meets it                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| Ask before a dependency | Approving this plan approves the two in the Stack table, and no others.                             |
+| Secrets never committed | The settings come from the environment. `.env.example` gets fake values.                            |
+| Test data is synthetic  | The fake GitHub and spec 001's synthetic logs.                                                      |
+| Untrusted data          | The `untrusted` field, the descriptions, and the injection cases in the suite and in the eval.      |
+| Redact before the model | `RedactedLog` is the only log type that leaves the loader, and names are redacted where they enter. |
+| Destructive actions     | There are none: the client only sends `GET`.                                                        |
+| Prompts are code        | The tool descriptions and the eval's prompt are versioned files.                                    |
+
+## Risks
+
+| Risk                                                | What we do                                                                                                                                                                   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub gets slower at listing jobs                  | Almost all the time of `list_failed_runs` is GitHub's own, and the limit leaves about 1 s of room. The records show the trend. If it isn't enough, read fewer pages per run. |
+| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                        |
+| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                          |
+| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                             |
+| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                             |
+| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                              |
+
+## Not in this plan
+
+- The agent loop (M3), and any tool that writes (M4).
+- Publishing the server to npm or to an MCP registry.
+- Jobs that GitHub stopped at their time limit (FR-004).
+
+## Open questions
+
+None. The decisions that the maintainer may want to change are in the pull request.
