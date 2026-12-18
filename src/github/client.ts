@@ -3,6 +3,8 @@
 // Every limit here is a security rule of spec 002, not a convenience. A request ends in at
 // most 10 seconds. The timer starts before the connection opens and stops after the body.
 
+import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
+
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
 const TIMEOUT_MS = 10_000;
@@ -27,12 +29,16 @@ export type GithubFailure =
   | 'forbidden'
   | 'not-found'
   | 'rate-limit'
+  | 'request-limit'
   | 'unavailable'
   | 'status'
   | 'network'
   | 'invalid-answer';
 
-const MESSAGES: Record<Exclude<GithubFailure, 'rate-limit'>, string> = {
+const MESSAGES: Record<
+  Exclude<GithubFailure, 'rate-limit' | 'request-limit'>,
+  string
+> = {
   'bad-path':
     'The request is not a valid GitHub API read. Check the repository, job and branch.',
   timeout: 'GitHub did not answer within 10 seconds. Try again in a moment.',
@@ -62,12 +68,20 @@ function rateLimitMessage(retryAfterSeconds: number | undefined): string {
   return `The GitHub rate limit is reached. Try again in ${String(retryAfterSeconds)} ${unit}.`;
 }
 
+// Our own limit, not GitHub's, so the message must not say that GitHub's limit is reached.
+function requestLimitMessage(retryAfterSeconds: number): string {
+  const unit = retryAfterSeconds === 1 ? 'second' : 'seconds';
+  return `This server sends at most ${String(REQUESTS_PER_MINUTE)} requests a minute to GitHub, and that limit is reached. Try again in ${String(retryAfterSeconds)} ${unit}.`;
+}
+
 export interface GithubErrorDetails {
   /** The HTTP status number of a refused request. A number cannot carry text. */
   status?: number;
   /** Whole seconds that we computed, never GitHub's own text. */
   retryAfterSeconds?: number;
 }
+
+type RequestLimitDetails = GithubErrorDetails & { retryAfterSeconds: number };
 
 /**
  * Every message is written here, so none holds the token, a URL or GitHub's text, and the
@@ -76,14 +90,25 @@ export interface GithubErrorDetails {
 export class GithubRequestError extends Error {
   readonly failure: GithubFailure;
   readonly status: number | undefined;
-  /** Only for `rate-limit`, and only when a header gave a usable time. */
+  /**
+   * For `rate-limit`, only when a header gave a usable time. For `request-limit`, always: we
+   * compute it.
+   */
   readonly retryAfterSeconds: number | undefined;
 
+  // A `request-limit` always comes with its time, so its message can never lack one.
+  constructor(failure: 'request-limit', details: RequestLimitDetails);
+  constructor(
+    failure: Exclude<GithubFailure, 'request-limit'>,
+    details?: GithubErrorDetails,
+  );
   constructor(failure: GithubFailure, details: GithubErrorDetails = {}) {
     super(
       failure === 'rate-limit'
         ? rateLimitMessage(details.retryAfterSeconds)
-        : MESSAGES[failure],
+        : failure === 'request-limit'
+          ? requestLimitMessage(details.retryAfterSeconds ?? 0)
+          : MESSAGES[failure],
     );
     this.name = 'GithubRequestError';
     this.failure = failure;
@@ -149,6 +174,11 @@ export interface GithubClientOptions {
   fetch?: typeof fetch;
   /** The clock, in milliseconds since 1970. Tests set it, so a wait is the same every time. */
   now?: () => number;
+  /**
+   * The clock of our own request limit, in milliseconds. It must never go back, so the default
+   * is `performance.now`: unlike `Date.now`, a change of the computer's clock cannot move it.
+   */
+  monotonicNow?: () => number;
 }
 
 export interface GithubClient {
@@ -240,9 +270,21 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     );
   }
 
+  const limit = createRequestLimit(
+    options.monotonicNow ?? performance.now.bind(performance),
+  );
+
   return {
     async get(segments, query = {}) {
       const url = buildUrl(segments, query);
+      // Counted here, before anything is sent and with no await in between, so calls that start
+      // together cannot pass the limit together. Nothing waits and nothing is retried.
+      const wait = limit.take();
+      if (wait !== undefined) {
+        throw new GithubRequestError('request-limit', {
+          retryAfterSeconds: wait,
+        });
+      }
       const doFetch = options.fetch ?? globalThis.fetch;
       const now = options.now ?? Date.now;
       const controller = new AbortController();

@@ -47,12 +47,13 @@ created: 2026-12-18
     (with the time to try again), timeout, a renamed repository and GitHub being down.
   - Each message says what to do. None holds GitHub's text, a URL or the token.
   - Refs: FR-010, GR-005, NFR-004.
-- [ ] **T04 · Count requests and check the token** —
-      `feat(002): limit GitHub requests and refuse write tokens`
+- [x] **T04a · Count requests** — `feat(002): allow at most 60 GitHub requests a minute`
   - At most 60 requests in any minute. The next one is an error that says when to try again.
+  - Refs: NFR-004.
+- [ ] **T04b · Check the token** — `feat(002): refuse a GitHub token that can write`
   - Ask GitHub about the token. Accept one with no scopes shown or with read-only scopes from a
     list, and refuse any other.
-  - Refs: FR-002, NFR-004.
+  - Refs: FR-002.
 - [ ] **T05 · Download a job's log** — `feat(002): download job logs without sending the token`
   - Follow GitHub's link in a second request: HTTPS only, no token, no more redirects, at most 60
     seconds and 50 MB, counted while the log arrives.
