@@ -46,7 +46,8 @@ need.
    4. check the result against its own schema and the 20,000 characters (FR-009, NFR-003);
    5. write one `tool.call.finished` record, whatever happened (GR-007). The record never repeats
       what the caller typed: a refused repository is `not allowed`, an unknown tool is `unknown`,
-      and bad input is only an error code.
+      and bad input is an error code. An allowed repository is always named, as the settings spell
+      it.
 3. **Load a log**, for the three tools that need one:
    1. ask GitHub for the job. Stop if it belongs to another repository (FR-008) or is still
       running;
