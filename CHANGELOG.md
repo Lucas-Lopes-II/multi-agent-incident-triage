@@ -6,6 +6,11 @@ What changed for people who use this project, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The GitHub client sends at most 60 requests in any minute. The next one is an error that says
+  how many seconds to wait.
+
 ### Changed
 
 - `npm run eval:grade` shows the count behind each percentage, how many distinct failures are behind
