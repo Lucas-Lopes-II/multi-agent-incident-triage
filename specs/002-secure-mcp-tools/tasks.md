@@ -29,13 +29,19 @@ created: 2026-12-18
   - Tests: extra path parts, full URLs, look-alike letters from other alphabets, `.` and `..`,
     empty and overlong names.
   - Refs: GR-002.
-- [ ] **T02 · Ask the GitHub API** — `feat(002): read from the GitHub API with a time limit`
-  - `src/github/client.ts`: `GET` only, to `https://api.github.com` only, no redirects, and 10
-    seconds for the whole answer.
-  - `tests/support/fake-github.ts`: a replacement for `fetch` that serves a small repository,
-    records every request, and can answer late or stop halfway.
+- [x] **T02a · Keep the network in one file** — `feat(002): refuse network code outside the client`
   - A lint rule that keeps `fetch` and Node's network modules out of the rest of `src/`.
-  - Refs: FR-010, GR-003, GR-005.
+  - Refs: GR-003, GR-005.
+- [ ] **T02b · Ask the GitHub API** — `feat(002): read from the GitHub API`
+  - `src/github/client.ts`: `GET` only, to `https://api.github.com` only, no redirects, and no
+    token, URL or GitHub text in an error.
+  - `tests/support/fake-github.ts`: a replacement for `fetch` that serves a small repository and
+    records every request.
+  - Refs: GR-003, GR-005.
+- [ ] **T02c · Stop waiting** — `feat(002): stop waiting for GitHub after 10 seconds`
+  - 10 seconds for the whole answer, body included. The fake GitHub can answer late or stop
+    halfway.
+  - Refs: FR-010.
 - [ ] **T03 · Name GitHub's errors** — `feat(002): explain what went wrong at GitHub`
   - One error type with a kind for each case: a bad token, no permission, not found, rate limit
     (with the time to try again), timeout, a renamed repository and GitHub being down.
