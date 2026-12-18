@@ -9,7 +9,8 @@ const MINUTE = 60_000;
 
 describe('the request limit, as a sliding window', () => {
   function limitAt() {
-    const clock = { ms: 1_000_000 };
+    // Starts on a full minute, so a counter that restarts each minute would show.
+    const clock = { ms: 17 * MINUTE };
     return { clock, limit: createRequestLimit(() => clock.ms) };
   }
 
@@ -48,7 +49,7 @@ describe('the request limit, as a sliding window', () => {
     expect(limit.take()).toBeUndefined();
   });
 
-  it('is not a counter that starts again at each full minute', () => {
+  it('does not restart at a full minute: 60 at 0:59 and a request at 1:01 is refused', () => {
     const { clock, limit } = limitAt();
     clock.ms += 59_000;
     takeMany(limit, 60);
@@ -58,15 +59,56 @@ describe('the request limit, as a sliding window', () => {
     expect(limit.take()).toBe(58);
   });
 
-  it('does not count a refused request, so it does not push the time away', () => {
+  it('waits for the oldest request, and a refusal is not counted', () => {
+    const { clock, limit } = limitAt();
+    for (let i = 0; i < 60; i += 1) {
+      limit.take();
+      clock.ms += 500;
+    }
+
+    // The oldest request is 30 s old. Counted refusals would fill the window with newer times.
+    expect(takeMany(limit, 60)).toEqual(Array<number>(60).fill(30));
+
+    clock.ms += 30_000;
+    expect(limit.take()).toBeUndefined();
+    expect(limit.take()).toBe(1);
+  });
+
+  it('forgets the requests that left the window', () => {
     const { clock, limit } = limitAt();
     takeMany(limit, 60);
-    clock.ms += 10_000;
-    takeMany(limit, 5);
 
-    clock.ms += 50_000;
+    clock.ms += MINUTE;
 
-    expect(limit.take()).toBeUndefined();
+    expect(takeMany(limit, 60).every((r) => r === undefined)).toBe(true);
+    expect(limit.take()).toBe(60);
+  });
+
+  describe('with times that are not whole milliseconds', () => {
+    function fullWindow() {
+      const { clock, limit } = limitAt();
+      clock.ms = 0.1;
+      limit.take();
+      clock.ms = 1;
+      takeMany(limit, 59);
+      return { clock, limit };
+    }
+
+    it('accepts a request when the oldest one is exactly 60 seconds old', () => {
+      const { clock, limit } = fullWindow();
+
+      clock.ms = 60_000.1;
+
+      expect(limit.take()).toBeUndefined();
+    });
+
+    it('never says to wait 0 seconds, but 1 second for a tiny wait', () => {
+      const { clock, limit } = fullWindow();
+
+      clock.ms = 60_000.09;
+
+      expect(limit.take()).toBe(1);
+    });
   });
 
   it('keeps the limit when the clock goes back', () => {
@@ -78,16 +120,6 @@ describe('the request limit, as a sliding window', () => {
     expect(limit.take()).toBe(60);
     clock.ms += 3_600_000 + MINUTE;
     expect(limit.take()).toBeUndefined();
-  });
-
-  it('keeps no more than 60 times, however long it runs', () => {
-    const { clock, limit } = limitAt();
-    for (let i = 0; i < 1000; i += 1) {
-      clock.ms += 500;
-      limit.take();
-    }
-    // 2 requests a second for a minute: 60 pass, so the next wait is for the oldest to leave.
-    expect(limit.take()).toBeGreaterThan(0);
   });
 });
 

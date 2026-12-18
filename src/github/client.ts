@@ -69,7 +69,7 @@ function rateLimitMessage(retryAfterSeconds: number | undefined): string {
 }
 
 // Our own limit, not GitHub's, so the message must not say that GitHub's limit is reached.
-function requestLimitMessage(retryAfterSeconds: number | undefined): string {
+function requestLimitMessage(retryAfterSeconds: number): string {
   const unit = retryAfterSeconds === 1 ? 'second' : 'seconds';
   return `This server sends at most ${String(REQUESTS_PER_MINUTE)} requests a minute to GitHub, and that limit is reached. Try again in ${String(retryAfterSeconds)} ${unit}.`;
 }
@@ -81,6 +81,8 @@ export interface GithubErrorDetails {
   retryAfterSeconds?: number;
 }
 
+type RequestLimitDetails = GithubErrorDetails & { retryAfterSeconds: number };
+
 /**
  * Every message is written here, so none holds the token, a URL or GitHub's text, and the
  * original error is never attached as `cause`: it can quote all three.
@@ -88,15 +90,24 @@ export interface GithubErrorDetails {
 export class GithubRequestError extends Error {
   readonly failure: GithubFailure;
   readonly status: number | undefined;
-  /** Only for `rate-limit` and `request-limit`, and only when a header gave a usable time. */
+  /**
+   * For `rate-limit`, only when a header gave a usable time. For `request-limit`, always: we
+   * compute it.
+   */
   readonly retryAfterSeconds: number | undefined;
 
+  // A `request-limit` always comes with its time, so its message can never lack one.
+  constructor(failure: 'request-limit', details: RequestLimitDetails);
+  constructor(
+    failure: Exclude<GithubFailure, 'request-limit'>,
+    details?: GithubErrorDetails,
+  );
   constructor(failure: GithubFailure, details: GithubErrorDetails = {}) {
     super(
       failure === 'rate-limit'
         ? rateLimitMessage(details.retryAfterSeconds)
         : failure === 'request-limit'
-          ? requestLimitMessage(details.retryAfterSeconds)
+          ? requestLimitMessage(details.retryAfterSeconds ?? 0)
           : MESSAGES[failure],
     );
     this.name = 'GithubRequestError';

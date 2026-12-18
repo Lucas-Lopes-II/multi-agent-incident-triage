@@ -27,8 +27,10 @@ export function createRequestLimit(
       // A clock that goes back must not make old requests look newer than they are, or let
       // the window reopen: time only moves forward here.
       latest = Math.max(latest, clock());
-      // A request that is exactly `windowMs` old is out of the window.
-      while ((sent[0] ?? Infinity) <= latest - windowMs) sent.shift();
+      // A request that is exactly `windowMs` old is out of the window. The same sum is used for
+      // the wait below, so a request that stays always leaves a wait of at least 1 second.
+      while (sent[0] !== undefined && sent[0] + windowMs <= latest)
+        sent.shift();
 
       const oldest = sent[0];
       if (oldest !== undefined && sent.length >= limit) {
