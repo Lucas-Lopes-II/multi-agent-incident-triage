@@ -32,7 +32,7 @@ created: 2026-12-18
 - [x] **T02a · Keep the network in one file** — `feat(002): refuse network code outside the client`
   - A lint rule that keeps `fetch` and Node's network modules out of the rest of `src/`.
   - Refs: GR-003, GR-005.
-- [ ] **T02b · Ask the GitHub API** — `feat(002): read from the GitHub API`
+- [x] **T02b · Ask the GitHub API** — `feat(002): read from the GitHub API`
   - `src/github/client.ts`: `GET` only, to `https://api.github.com` only, no redirects, and no
     token, URL or GitHub text in an error.
   - `tests/support/fake-github.ts`: a replacement for `fetch` that serves a small repository and
