@@ -59,7 +59,8 @@ Each spec defines its own eval set, minimum scores and budget. The working examp
 1. `npm run eval` prints the estimated cost and stops. Show it to the maintainer.
 2. After the OK, `npm run eval -- --yes` writes the results and a `.grades.csv` file in
    `evals/001-log-explainer/results/`.
-3. Fill in the last column of that file, from 1 to 3, as the spec describes.
+3. The maintainer fills in the last column of that file, from 1 to 3, as the spec describes. An agent
+   drafts the grades only when the maintainer asks, and the maintainer checks them.
 4. `npm run eval:grade` prints every score, for free. Until the file is filled in, it fails with
    "not graded".
 
