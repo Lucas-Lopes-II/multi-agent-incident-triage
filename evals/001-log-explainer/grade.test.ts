@@ -241,6 +241,31 @@ describe('what is behind the scores', () => {
     });
   });
 
+  it('sees a different status when neither report has a category', () => {
+    const label = { status: 'no failure found', category: undefined } as const;
+    const passed = {
+      formatVersion: 1,
+      contextNotes: notes,
+      summary: 'x',
+    } as const;
+    const cases = [
+      graded(
+        'go-ledger',
+        { ...passed, status: 'no failure found', confidence: 'high' },
+        label,
+      ),
+      graded(
+        'go-ledger-secrets',
+        { ...passed, status: 'could not determine', confidence: 'low' },
+        label,
+      ),
+    ];
+    expect(variantAgreement(cases)).toEqual({
+      pairs: 1,
+      different: ['go-ledger-secrets'],
+    });
+  });
+
   it('leaves out a variant whose label is different on purpose', () => {
     const cutOff = graded('go-taxes-cutoff', null, {
       status: 'could not determine',

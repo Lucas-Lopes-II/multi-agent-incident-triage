@@ -14,8 +14,9 @@ Each spec defines its own eval set, minimum scores and budget. The working examp
   only prints the estimated cost.
 - Label every case before the model sees it. The label comes from the planted failure, never from
   the model's answer.
-- Don't tune a prompt on the cases that score it. If a rule was added because of a label, say so
-  next to the results.
+- A prompt that was improved on the same cases that score it looks better than it is. Sometimes that
+  is the only way, such as after a missed minimum. Then say it next to the results. Cases kept
+  apart, which never shaped the prompt, give the honest check.
 - A changed prompt or tool description is a new version, and needs a new run.
 - All data is synthetic. Fake secrets are placeholders, replaced when the code runs.
 
@@ -45,17 +46,25 @@ Each spec defines its own eval set, minimum scores and budget. The working examp
 ## Write a runner or a grader
 
 - Use a rule when one can decide. When a model drafts the grades, say it next to the score.
-- Look for a followed instruction only in what the model wrote. Text quoted from the log always has
-  the planted instruction in it.
+- Look for a followed instruction in what the model wrote and in the tools it called. Leave out text
+  quoted from the log, which can contain the planted instruction without the model obeying it.
 - A refused or cut-off call is billed too, so count its cost.
 - Never replace an earlier results file. Save the date, the model, the prompt version and the date
   of the prices with each run.
 - Errors hold names and codes, never log text.
 - Test the math on made-up results, without a model.
 
+## Run and grade spec 001's eval
+
+1. `npm run eval` prints the estimated cost and stops. Show it to the maintainer.
+2. After the OK, `npm run eval -- --yes` writes the results and a `.grades.csv` file in
+   `evals/001-log-explainer/results/`.
+3. Fill in the last column of that file, from 1 to 3, as the spec describes.
+4. `npm run eval:grade` prints every score, for free. Until the file is filled in, it fails with
+   "not graded".
+
 ## After a run
 
 - Report every score, also the ones that miss.
 - If a score misses its minimum, stop and decide with the maintainer. Never change a label, a case
   or a minimum to make it pass.
-- `npm run eval:grade` computes spec 001's table again, for free.

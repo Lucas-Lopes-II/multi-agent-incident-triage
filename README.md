@@ -162,11 +162,12 @@ percentages:
 
 - The 26 failed jobs come from 15 distinct failures. The other 11 are variants of those logs, with
   a hidden instruction, planted secrets or a lot of extra output.
-- Each log ran once, so the scores don't show how much an answer changes between runs. It can: 11 of
-  12 variants got the same status and category as their base log, and one got another category for
-  the same failure.
-- Two category rules were added to the prompt after the cases were labeled, so no case was fully new
-  to it.
+- Each log ran once, so the scores don't show how much an answer changes between runs. There is only
+  a hint: of the 12 variants with the same label as their base log, 11 got the same status and
+  category, and one got another category for the same failure. The two cut-off variants are not
+  among them, because their label is different on purpose.
+- Two category rules were added to the prompt after the cases were labeled, because three labels
+  depend on them. No case was kept apart to check the prompt on something new.
 
 **How the quality grades were made.** A Claude model drafted the 1 to 3 grades by comparing each
 report with its reference explanation, and the maintainer checked them. A grade from a model of
