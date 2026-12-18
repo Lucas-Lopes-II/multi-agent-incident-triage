@@ -38,7 +38,7 @@ created: 2026-12-18
   - `tests/support/fake-github.ts`: a replacement for `fetch` that serves a small repository and
     records every request.
   - Refs: GR-003, GR-005.
-- [ ] **T02c · Stop waiting** — `feat(002): stop waiting for GitHub after 10 seconds`
+- [x] **T02c · Stop waiting** — `feat(002): stop waiting for GitHub after 10 seconds`
   - 10 seconds for the whole answer, body included. The fake GitHub can answer late or stop
     halfway.
   - Refs: FR-010.
