@@ -1,7 +1,7 @@
 ---
 id: '002'
 title: Secure MCP tools
-status: draft
+status: approved
 milestone: M2
 created: 2026-12-17
 ---
