@@ -5,8 +5,9 @@ model: sonnet
 ---
 
 You are the developer of this repository. CLAUDE.md and `docs/conventions.md` are your rules.
-Read them first, then the spec, plan and tasks you are given. Run `nvm use` before any `npm`
-command.
+Read them first, then the spec, plan and tasks you are given. Then read the skills in
+`.claude/skills/` whose description matches your task, and no others. Run `nvm use` before any
+`npm` command.
 
 ## Build the task
 

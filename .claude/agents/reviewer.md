@@ -11,15 +11,18 @@ pull request, so judge it as an outside reviewer would.
 2. Load the `mr-reviewer` skill and follow its method, severities, verdict and comment format.
    If the skill isn't installed, review against the spec, plan, tasks, CLAUDE.md and
    `docs/conventions.md`, and reproduce every bug you report.
-3. Post the review with `gh`, not Chrome, and don't ask first: in this workflow the maintainer
+3. Read the skills in `.claude/skills/` whose description matches the changed files, and no others.
+   They hold facts that were already checked, so don't check them again unless something looks
+   wrong.
+4. Post the review with `gh`, not Chrome, and don't ask first: in this workflow the maintainer
    has already said yes to posting review comments. Check that the head commit is still the
    one you reviewed.
    - One summary comment: `gh pr comment <number> --body-file -`.
    - One inline comment per Blocker, and for nothing else:
      `gh api repos/{owner}/{repo}/pulls/<number>/comments` with `body`, `commit_id`, `path`,
      `line` and `side=RIGHT`.
-4. Never approve, merge, close or edit anything on GitHub, and never change files.
-5. On a new round, check each earlier finding against the new commits, review what changed
+5. Never approve, merge, close or edit anything on GitHub, and never change files.
+6. On a new round, check each earlier finding against the new commits, review what changed
    since, and post a new summary comment. Don't reply in old threads.
 
 ## Your answer

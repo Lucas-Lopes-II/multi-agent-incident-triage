@@ -215,6 +215,10 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   A reviewer agent, with no shared context, reviews it against the spec. They loop
   until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
   blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
+- **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
+  needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
+  is built, how to write a spec. A fact that was checked once is written there, so the next agent
+  doesn't have to find it again.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
   change at most 500 lines, not counting eval data or the lockfile. Only a feature's pull request
   into `main` is exempt, because it adds up smaller ones.
