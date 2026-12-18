@@ -42,7 +42,7 @@ created: 2026-12-18
   - 10 seconds for the whole answer, body included. The fake GitHub can answer late or stop
     halfway.
   - Refs: FR-010.
-- [ ] **T03 · Name GitHub's errors** — `feat(002): explain what went wrong at GitHub`
+- [x] **T03 · Name GitHub's errors** — `feat(002): explain what went wrong at GitHub`
   - One error type with a kind for each case: a bad token, no permission, not found, rate limit
     (with the time to try again), timeout, a renamed repository and GitHub being down.
   - Each message says what to do. None holds GitHub's text, a URL or the token.

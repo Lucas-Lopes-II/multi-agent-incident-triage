@@ -13,19 +13,61 @@ const SEGMENT = /^[A-Za-z0-9._-]{1,100}$/;
 const QUERY_NAME = /^[a-z_]{1,30}$/;
 const HEADER_VALUE = /^[\x21-\x7e]+$/;
 
-export type GithubFailure =
-  'bad-path' | 'timeout' | 'redirect' | 'status' | 'network' | 'invalid-answer';
+// GitHub never asks us to wait longer than an hour for a rate limit. A longer time is a
+// header we cannot trust, so it is ignored and the message says that the time is unknown.
+const MAX_WAIT_SECONDS = 3600;
+const DIGITS = /^\d{1,15}$/;
 
-const MESSAGES: Record<GithubFailure, string> = {
+export type GithubFailure =
+  | 'bad-path'
+  | 'timeout'
+  | 'redirect'
+  | 'renamed'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'not-found'
+  | 'rate-limit'
+  | 'unavailable'
+  | 'status'
+  | 'network'
+  | 'invalid-answer';
+
+const MESSAGES: Record<Exclude<GithubFailure, 'rate-limit'>, string> = {
   'bad-path':
     'The request is not a valid GitHub API read. Check the repository, job and branch.',
   timeout: 'GitHub did not answer within 10 seconds. Try again in a moment.',
   redirect:
-    'GitHub answered with a redirect, which this server does not follow.',
-  status: 'GitHub refused the request.',
+    'GitHub answered with a redirect, which this server does not follow. Check the repository name.',
+  renamed:
+    'The repository was renamed or moved, and this server does not follow it. Update its name in the settings.',
+  unauthorized:
+    'GitHub refused the token: it is wrong, expired or revoked. Create a new token and set it again.',
+  forbidden:
+    'The token has no permission for this request. Give it read access to the repository and its Actions, or use another token.',
+  'not-found':
+    'GitHub did not find it. The repository or job may not exist, or the token cannot see it: GitHub gives the same answer for a private repository. Check the names and the access of the token.',
+  unavailable: 'GitHub is not working right now. Try again in a few minutes.',
+  status:
+    'GitHub refused the request. Check the repository and the job, and try again later.',
   network: 'The request to GitHub failed. Check the network and try again.',
-  'invalid-answer': 'GitHub sent an answer that is not valid JSON.',
+  'invalid-answer':
+    'GitHub sent an answer that is not valid JSON. Try again later.',
 };
+
+function rateLimitMessage(retryAfterSeconds: number | undefined): string {
+  if (retryAfterSeconds === undefined) {
+    return 'The GitHub rate limit is reached, and GitHub did not say when it ends. Wait a few minutes and try again.';
+  }
+  const unit = retryAfterSeconds === 1 ? 'second' : 'seconds';
+  return `The GitHub rate limit is reached. Try again in ${String(retryAfterSeconds)} ${unit}.`;
+}
+
+export interface GithubErrorDetails {
+  /** The HTTP status number of a refused request. A number cannot carry text. */
+  status?: number;
+  /** Whole seconds that we computed, never GitHub's own text. */
+  retryAfterSeconds?: number;
+}
 
 /**
  * Every message is written here, so none holds the token, a URL or GitHub's text, and the
@@ -33,21 +75,84 @@ const MESSAGES: Record<GithubFailure, string> = {
  */
 export class GithubRequestError extends Error {
   readonly failure: GithubFailure;
-  /** The HTTP status number of a refused request. A number cannot carry text. */
   readonly status: number | undefined;
+  /** Only for `rate-limit`, and only when a header gave a usable time. */
+  readonly retryAfterSeconds: number | undefined;
 
-  constructor(failure: GithubFailure, status?: number) {
-    super(MESSAGES[failure]);
+  constructor(failure: GithubFailure, details: GithubErrorDetails = {}) {
+    super(
+      failure === 'rate-limit'
+        ? rateLimitMessage(details.retryAfterSeconds)
+        : MESSAGES[failure],
+    );
     this.name = 'GithubRequestError';
     this.failure = failure;
-    this.status = status;
+    this.status = details.status;
+    this.retryAfterSeconds = details.retryAfterSeconds;
   }
+}
+
+/** A whole number of seconds from 1 to an hour, or nothing for any other value. */
+function usableWait(seconds: number): number | undefined {
+  return Number.isSafeInteger(seconds) &&
+    seconds >= 1 &&
+    seconds <= MAX_WAIT_SECONDS
+    ? seconds
+    : undefined;
+}
+
+function secondsToWait(headers: Headers, nowMs: number): number | undefined {
+  const retryAfter = headers.get('retry-after');
+  if (retryAfter !== null && DIGITS.test(retryAfter)) {
+    const wait = usableWait(Number(retryAfter));
+    if (wait !== undefined) return wait;
+  }
+  // The reset time counts only when GitHub says that nothing is left.
+  const reset = headers.get('x-ratelimit-reset');
+  if (
+    headers.get('x-ratelimit-remaining') === '0' &&
+    reset !== null &&
+    DIGITS.test(reset)
+  ) {
+    return usableWait(Math.ceil((Number(reset) * 1000 - nowMs) / 1000));
+  }
+  return undefined;
+}
+
+/** A 403 is a rate limit only when a header says so. Otherwise it is a refusal. */
+function isRateLimit(response: Response): boolean {
+  return (
+    response.status === 429 ||
+    (response.status === 403 &&
+      (response.headers.has('retry-after') ||
+        response.headers.get('x-ratelimit-remaining') === '0'))
+  );
+}
+
+function failureForStatus(
+  response: Response,
+  nowMs: number,
+): GithubRequestError {
+  const { status } = response;
+  if (isRateLimit(response)) {
+    return new GithubRequestError('rate-limit', {
+      status,
+      retryAfterSeconds: secondsToWait(response.headers, nowMs),
+    });
+  }
+  if (status === 401) return new GithubRequestError('unauthorized', { status });
+  if (status === 403) return new GithubRequestError('forbidden', { status });
+  if (status === 404) return new GithubRequestError('not-found', { status });
+  if (status >= 500) return new GithubRequestError('unavailable', { status });
+  return new GithubRequestError('status', { status });
 }
 
 export interface GithubClientOptions {
   token: string;
   /** Tests replace the network with a fake. The default is the global fetch. */
   fetch?: typeof fetch;
+  /** The clock, in milliseconds since 1970. Tests set it, so a wait is the same every time. */
+  now?: () => number;
 }
 
 export interface GithubClient {
@@ -92,6 +197,7 @@ async function read(
   url: string,
   token: string,
   signal: AbortSignal,
+  now: () => number,
 ): Promise<unknown> {
   const response = await doFetch(url, {
     method: 'GET',
@@ -108,11 +214,17 @@ async function read(
 
   if (response.status >= 300 && response.status < 400) {
     await discard(response);
-    throw new GithubRequestError('redirect');
+    // Only a 301 says that the repository moved. Another redirect says nothing about why.
+    throw new GithubRequestError(
+      response.status === 301 ? 'renamed' : 'redirect',
+      { status: response.status },
+    );
   }
   if (response.status < 200 || response.status >= 300) {
+    // The clock is read after the answer arrived, and the body is never read: it is GitHub's text.
+    const error = failureForStatus(response, now());
     await discard(response);
-    throw new GithubRequestError('status', response.status);
+    throw error;
   }
 
   const text = await response.text();
@@ -136,6 +248,7 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     async get(segments, query = {}) {
       const url = buildUrl(segments, query);
       const doFetch = options.fetch ?? globalThis.fetch;
+      const now = options.now ?? Date.now;
       const controller = new AbortController();
       let timer: NodeJS.Timeout | undefined;
 
@@ -150,7 +263,7 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
 
       try {
         return await Promise.race([
-          read(doFetch, url, token, controller.signal),
+          read(doFetch, url, token, controller.signal, now),
           expired,
         ]);
       } catch (error) {
