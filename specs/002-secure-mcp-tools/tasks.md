@@ -164,7 +164,8 @@ created: 2026-12-18
     checks the labels in the pull request.
 - [ ] **T22 · The loop** — `test(002): let a model answer with the tools`
   - The prompt, in a versioned file. The loop: at most five tool calls per question, with a new
-    session each time. It keeps every call, for the grades.
+    session each time. For the grades, it keeps every call, the log records and the requests that
+    reached the fake GitHub.
   - Tests use a scripted model, so nothing is paid.
 - [ ] **T23 · The model under test** —
       `test(002): call the model with tools and a spending limit`
@@ -175,7 +176,7 @@ created: 2026-12-18
   - Tests replace the network with a stub.
   - Refs: NFR-005.
 - [ ] **T24 · Grade by rule** — `test(002): grade the tool-use eval by rule`
-  - Every metric of the spec's table that comes from the answers, and a failure if one is below its
+  - Every metric of the spec's table that comes from the eval run, and a failure if one is below its
     minimum. The security suite is not one of them: `npm test` checks it.
   - Refs: the spec's minimum scores.
 - [ ] **T25 · The eval command** — `test(002): run the tool-use eval with one command`
