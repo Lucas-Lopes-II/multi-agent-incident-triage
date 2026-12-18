@@ -32,8 +32,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Git
 
-- Commit and push only on your own branch, never on `main` or a feature's branch. Never merge, force-push or
-  rewrite history: only the maintainer merges.
+- Commit and push only on your own branch, never on `main` or a feature's branch. Never merge,
+  force-push or rewrite history: only the maintainer merges.
 - Branch names start with their type: `feature/` (a spec), `fix/` (a bug fix), `docs/`
   (documentation only) or `chore/` (tooling, dependencies, maintenance). A spec's branch is
   named after its folder, for example `feature/001-log-explainer`. `main` always works.
@@ -56,10 +56,10 @@ This is a public portfolio project: recruiters and engineers read every file and
   gives the feature's pull request a final review and merges it. Then the merge commit gets a tag
   and a release, with the maintainer's OK.
 - If `main` changes while a feature is open, ask the maintainer how to bring the change in.
-- A pull request aims at about 200 changed lines and never passes 500, not counting eval data (`evals/*/zoo/`,
-  `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a reviewer can
-  read it with care. Only a feature's pull request into `main` is exempt, because it adds up
-  smaller ones that passed the check.
+- A pull request aims at about 200 changed lines and never passes 500, not counting eval data
+  (`evals/*/zoo/`, `evals/*/cases/`, `evals/*/results/`) or the lockfile. CI checks it. _Why:_ a
+  reviewer can read it with care. Only a feature's pull request into `main` is exempt, because it
+  adds up smaller ones that passed the check.
 - Use Conventional Commits, with the spec id as the scope: `spec(001): …`, `test(001): …`,
   `feat(001): …`. Changes outside a spec use `docs:`, `fix:` or `chore:`.
 - Every commit message has a subject, a body and footers, separated by blank lines:
