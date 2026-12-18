@@ -99,8 +99,9 @@ Every tool takes the repository as `owner/name`.
 - FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent workflow runs of the
   repository that failed or timed out, optionally on one branch. Each run has its id, workflow
   name, branch, short commit id, event, time, and its failed jobs, each with its id, name and
-  failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so a run
-  that only has such jobs is not listed. The tool's description SHALL say so.
+  failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so it is
+  not among the failed jobs, and a run that only has such jobs is not listed. The tool's
+  description SHALL say so.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
@@ -216,13 +217,16 @@ No real repository, token or log is used.
 
 ### Budgets
 
-- NFR-001 — Time: every tool except `explain_job` answers in under 2 seconds at p95, not
-  counting the first download of a log. `explain_job` follows spec 001's NFR-001.
+- NFR-001 — Time, at p95: `read_job_log` and `search_job_log` answer in under 2 seconds, not
+  counting the first download of a log, and `list_failed_runs` in under 5 seconds. `explain_job`
+  follows spec 001's NFR-001. _Why 5:_ GitHub itself takes 3 to 4 seconds to list the jobs of a
+  large run.
 - NFR-002 — Cost: only `explain_job` costs money, with spec 001's limits per log. The server
   explains at most five jobs per session. Asking again for a job it has explained returns the
   same report, at no cost. IF a sixth job is asked, THEN the tool SHALL refuse with a clear
   error.
-- NFR-003 — Size: no tool result over 20,000 characters.
+- NFR-003 — Size: no tool result over 20,000 characters. A result that the protocol sends in two
+  forms, as data and as text, counts once, because a model normally reads only one.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
   SHALL return an error that says when to try again, instead of waiting.
 - NFR-005 — Evals: a full run of the tool-use eval costs under US$0.50, and it runs only with the
@@ -250,6 +254,8 @@ No real repository, token or log is used.
   failed. Listing every cancelled run would bury the failures under runs that a newer push
   replaced, and telling the two apart takes more requests for each job. So v1 leaves these jobs
   out and says so. The other tools still work on them when the job's id is known.
+- 2026-12-18 — _Can every free tool answer in 2 seconds?_ Not `list_failed_runs`. It took 3 to 4
+  seconds on this repository, almost all of it GitHub's own time, so it has its own limit.
 - 2026-12-17 — _Are 200 lines per page and 20 search matches right?_ Yes, for v1. They fit the
   size limit, and the tool-use eval will show whether a model needs more or less.
 - 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is
