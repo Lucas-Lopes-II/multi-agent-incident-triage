@@ -1,12 +1,12 @@
-// The only file that holds the GitHub token and the only one that may call the network
+// The only file that holds the GitHub token and the only one that calls `fetch` itself
 // (`eslint.config.js` keeps `fetch` and Node's network modules out of the rest of `src/`).
 // Every limit here is a security rule of spec 002, not a convenience.
 
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
 
-// Plain ASCII only. `.` and `..` are refused apart, because a URL parser also treats their
-// encoded forms (`%2e%2e`) as "go up one folder".
+// Plain ASCII only. The pattern allows dots, so `.` and `..` are refused apart: a URL parser
+// reads them as "stay" and "go up one folder".
 const SEGMENT = /^[A-Za-z0-9._-]{1,100}$/;
 const QUERY_NAME = /^[a-z_]{1,30}$/;
 const HEADER_VALUE = /^[\x21-\x7e]+$/;

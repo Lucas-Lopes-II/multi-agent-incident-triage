@@ -34,11 +34,11 @@ export default defineConfig(
     extends: [tseslint.configs.disableTypeChecked],
   },
   {
-    // Only `src/github/client.ts` may reach the network, because it is the only file that holds
-    // the GitHub token. This is a reminder for an honest mistake, not a wall: it does not see
-    // `globalThis[name]`, a computed `import(name)`, `require`, `child_process` or a package we
-    // don't install. The proof that no request leaves is the security suite. Test files are
-    // left out: some start a local server.
+    // Only `src/github/client.ts` may call `fetch` or a network module itself, because it is
+    // the only file that holds the GitHub token. This is a reminder for an honest mistake, not
+    // a wall: it does not see `globalThis[name]`, a computed `import(name)`, `require`,
+    // `child_process` or a package we don't install. The proof that no request leaves is the
+    // security suite. Test files are left out: some start a local server.
     files: ['src/**/*.ts'],
     ignores: ['src/github/client.ts', 'src/**/*.test.ts'],
     rules: {

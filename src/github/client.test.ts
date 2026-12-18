@@ -41,11 +41,14 @@ describe('a read request', () => {
     expect(request?.method).toBe('GET');
     expect(request?.hasBody).toBe(false);
     expect(request?.headers['authorization']).toBe(`Bearer ${token}`);
+    expect(request?.headers['accept']).toBe('application/vnd.github+json');
+    expect(request?.headers['user-agent']).toBe('multi-agent-incident-triage');
+    expect(request?.headers['x-github-api-version']).toBe('2026-03-10');
     expect(Object.keys(client)).toEqual(['get']);
   });
 
   it('adds query values, encoded, and stays on the API host', async () => {
-    const { github, client } = setup();
+    const { github, client } = setup({ answer: () => ({ body: '{}' }) });
 
     await client.get(['repos', 'acme', 'widgets', 'actions', 'runs'], {
       branch: 'a&b=c#d/../@evil.example',
@@ -59,6 +62,32 @@ describe('a read request', () => {
       ['branch', 'a&b=c#d/../@evil.example'],
       ['per_page', '25'],
     ]);
+  });
+});
+
+describe('answers other than a 200 with JSON', () => {
+  it.each([
+    ['another repository whose name starts the same', 'widgets-other'],
+    ['a job that does not exist', 'widgets/actions/jobs/999'],
+  ])('gets a 404 for %s', async (_name, path) => {
+    const { client } = setup();
+
+    const error = await failureOf(
+      client.get(['repos', 'acme', ...path.split('/')]),
+    );
+
+    expect(error.status).toBe(404);
+  });
+
+  it.each([
+    ['204 as an answer that is not JSON', 204, 'invalid-answer'],
+    ['304 as a redirect', 304, 'redirect'],
+  ])('reads a %s', async (_name, status, failure) => {
+    const { client } = setup({ answer: () => ({ status }) });
+
+    const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+    expect(error.failure).toBe(failure);
   });
 });
 

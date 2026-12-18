@@ -30,7 +30,7 @@ export const FAKE_REPOSITORY = { full_name: 'acme/widgets', private: false };
 function defaultAnswer(request: RecordedRequest): FakeAnswer {
   if (
     request.method === 'GET' &&
-    request.url.startsWith(`${API_HOST}/repos/acme/widgets`)
+    request.url.split('?')[0] === `${API_HOST}/repos/acme/widgets`
   ) {
     return { body: JSON.stringify(FAKE_REPOSITORY) };
   }
@@ -69,8 +69,9 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
 
     const status = answer.status ?? 200;
     const location = answer.headers?.['location'];
-    // Like the real `fetch`: unless the caller asks for `manual`, a redirect is followed, and
-    // the headers go along. That is the worst case the client must prevent.
+    // Like the real `fetch`: unless the caller asks for `manual`, a redirect is followed. The
+    // real one drops `authorization` when the host changes. This fake keeps every header on
+    // purpose, as the worst case that the client must prevent.
     if (
       status >= 300 &&
       status < 400 &&
@@ -83,7 +84,9 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
       return serve(next, init, redirectsLeft - 1);
     }
 
-    return new Response(answer.body ?? '', {
+    // A `Response` with one of these statuses cannot have a body, and neither can a real one.
+    const noBody = [204, 205, 304].includes(status);
+    return new Response(noBody ? null : (answer.body ?? ''), {
       status,
       headers: answer.headers,
     });
