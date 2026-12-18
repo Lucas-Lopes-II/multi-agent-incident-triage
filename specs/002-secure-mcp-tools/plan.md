@@ -44,7 +44,8 @@ need.
    2. look the repository up in the allowed list (GR-002);
    3. run the tool;
    4. check the result against its own schema and the 20,000 characters (FR-009, NFR-003);
-   5. write one `tool.call.finished` record, whatever happened (GR-007).
+   5. write one `tool.call.finished` record, whatever happened (GR-007). When the repository was
+      refused, the record says `not allowed`, and never repeats what the caller typed.
 3. **Load a log**, for the three tools that need one:
    1. ask GitHub for the job. Stop if it belongs to another repository (FR-008) or is still
       running;
@@ -61,38 +62,49 @@ need.
 
 - **We own the dispatch.** The SDK's high-level server refuses bad input before our code runs, so
   those calls would never be recorded (GR-007). It also sends the message of any unexpected error
-  to the client, and that message can hold a link. Its low-level `Server` gives us every call, and
-  the gate is the only way in. The schema that a client sees and the one we check come from the
-  same Zod object, so they can't differ.
+  to the client, and that message can hold a link. With its low-level `Server`, every tool call
+  reaches the gate, which catches every error and answers with our own text. The schema that a
+  client sees and the one we check come from the same Zod object, so they can't differ. The SDK
+  still refuses a message that isn't a valid MCP request, such as one whose arguments are not an
+  object. Nothing runs then, so nothing is recorded.
 - **One session is one process.** The log cache, the explained jobs and the request counter live
   in memory, and end with the process.
-- **Stdout belongs to the protocol.** Logs go to stderr, as they already do.
+- **Stdout belongs to the protocol.** Logs go to stderr, as they already do. Each call gets an id,
+  which all its events carry, because one process now serves many calls.
 - **Settings have their own names.** `TRIAGE_GITHUB_TOKEN`, and not `GITHUB_TOKEN`, so the server
   never picks up a broader token that another tool left in the environment.
 
 ### GitHub
 
-- **One file holds the token,** `src/github/client.ts`. It only sends `GET`, only to
-  `https://api.github.com`, and it never follows a redirect on its own. A lint rule forbids `fetch`
-  everywhere else in `src/`, so GR-003 and GR-005 hold by construction.
-- **The URL comes from the allowed list, not from the caller.** A name must have the plain ASCII
+- **One file holds the token and calls GitHub,** `src/github/client.ts`. It has two functions. One
+  asks the API: only `GET`, only to `https://api.github.com`, with the token. The other downloads a
+  log from the link that GitHub gives: HTTPS only, and without the token. Neither follows a
+  redirect (GR-003, GR-005). A lint rule keeps `fetch` and Node's network modules out of the rest
+  of `src/`. It is a reminder for us; the proof is in the security suite.
+- **Every request has a time limit:** 10 seconds for the API and 60 for a download, reading the
+  answer included. After that, the tool returns an error (FR-010).
+- **The path comes from the allowed list, not from the caller.** A name must have the plain ASCII
   form `owner/name`. It is compared without letter case, and the request uses the spelling in the
-  settings. What the caller typed never reaches a URL, so look-alikes and extra path parts have
-  nothing to attack.
+  settings, so look-alikes and extra path parts have nothing to attack. Only two more inputs reach
+  a URL: the job id, which must be a positive integer, and the optional branch, which is encoded as
+  a query value.
 - **A renamed repository is an error.** GitHub answers its old name with a redirect. We don't
   follow it, because the new name is not on the list.
 - **Two checks for a job of another repository.** GitHub answers 404 (checked on 2026-12-18), but
   its documentation doesn't promise it. So we also compare the repository in GitHub's answer, and
   give the same "job not found" error (FR-008).
-- **Only known fields get in.** A Zod schema picks the fields that we need from each answer, so
-  names, logins and commit messages never enter the program (GR-006).
+- **Only known fields get in, and names are redacted too.** A Zod schema picks the fields that we
+  need from each answer, so people's names, logins and commit messages never enter the program
+  (GR-006). The names of workflows, branches, jobs and steps go through `redact()`, like the logs
+  (GR-001), and are cut at 200 characters.
 - **Classic tokens work for public repositories only.** To read a private one, a classic token
   needs the `repo` scope, which can also write, so the server refuses it. The README explains how
   to create a fine-grained token. We accept a list of read-only scopes, not refuse a list of
   dangerous ones: a new scope is refused until we know it.
 - **Two lists for the failed runs.** GitHub filters by one status per request, so the tool asks for
   `failure` and `timed_out`, merges them by time and keeps 10. Then it reads their jobs at the same
-  time: about 12 requests.
+  time, 100 per page and at most 3 pages per run: usually 12 requests, and never more than 32. If
+  jobs are left out, because of this or of the size limit, the result says so.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
   try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
 
@@ -101,6 +113,9 @@ need.
 - **The original log is never kept.** The module that loads a log returns a `RedactedLog`, a type
   that only `redact()` can create. The type checker then refuses any code that tries to page,
   search or explain an original log.
+- **The cache holds 100 MB of redacted text,** and drops the least recently used log first
+  (FR-012). Its key is the repository and the job id together, so a log can't be read through
+  another allowed repository (FR-008). Two calls for the same log share one download.
 - **Spec 001's pipeline gets a second entrance,** for a log that is already redacted. Redacting
   twice gives the same text but loses the counts in the report. `explainLog` keeps its behavior.
 - **Timestamps are removed from the lines,** as in spec 001. They take about 30 characters per
@@ -133,13 +148,16 @@ need.
   }
   ```
 
-- **The size counts the JSON once.** MCP sends a result both as structured data and as text, for
-  older clients. A model normally reads one of them, so the limit applies to each.
+- **Data and text.** MCP sends each result in two forms, so that older clients can read it too.
+  Both hold the same JSON, which counts once (NFR-003).
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when
   there is one. Each message is written by us. An error never repeats GitHub's text, a URL or the
   caller's input (FR-010).
 - **An explanation counts when it calls the model,** even if it fails, because a failed try costs
   money too. Two calls for the same job at the same time share one explanation (NFR-002).
+- **A paid report always fits.** Spec 001 quotes evidence lines whole, and one line can pass the
+  20,000 characters by itself. `explain_job` cleans and cuts them like every other line (FR-014),
+  and if the report is still too long, it cuts the longest texts until it fits.
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
   be followed (GR-004).
@@ -178,13 +196,16 @@ Every test runs without network, without a token and without an API key.
 
 - **A fake GitHub** replaces `fetch`. It serves a small repository, sends log downloads to a
   second host, and records every request. That record proves what never happened: no request for
-  another repository, no token sent to the second host, and nothing but reads.
+  another repository, no token sent to the second host, and nothing but reads. It can also answer
+  late, or stop halfway.
 - **Unit:** the allowed list, the scopes, the request counter, pages, search, cut lines, the cache
   and the result formats.
 - **Acceptance:** scenarios 1–8 of the spec, each test named after its scenario, through a real MCP
-  client.
+  client. Client and server run in the same process, over the SDK's in-process HTTP handler, which
+  opens no port: its simpler in-memory pair only speaks the older protocol.
 - **Security suite:** one test file per group of the spec's list. Spec 001's secret and injection
-  cases run through every tool.
+  cases run through every tool, and secrets are also planted in the names of branches, workflows,
+  jobs and steps.
 - **The real process:** a few tests start `src/mcp-server.ts` and talk to it over stdio, with the
   current protocol and with an older one. A file loaded before the server replaces `fetch` with the
   fake GitHub, so the server needs no test setting that could send the token elsewhere. The same
@@ -203,41 +224,42 @@ Every test runs without network, without a token and without an API key.
 - **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
   sample, the prices and the versions of the prompts.
 - **Cost:** about US$0.10 for 20 questions, and about US$0.40 if each one used five full-size
-  results and an explanation. The runner stops before a question that could pass US$0.50
-  (NFR-005). Without `--yes` it only prints the estimate.
+  results and an explanation. Each answer of the model has at most 4,000 tokens. One meter counts
+  every model call, `explain_job` included, and stops the run before a call that could take it over
+  US$0.50 (NFR-005). Without `--yes` the runner only prints the estimate.
 
 ## Budgets
 
-| Budget             | How the plan meets it                                                                                                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Time (NFR-001)     | The requests of `list_failed_runs` take about 0.12 s on an open connection (measured on this repository, 6 runs). Pages and searches work in memory. Each record has the duration. |
-| Cost (NFR-002)     | At most five explained jobs per process, with spec 001's limits for each. The record has the cost.                                                                                 |
-| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                           |
-| GitHub (NFR-004)   | One counter in the only file that calls GitHub.                                                                                                                                    |
-| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                |
+| Budget             | How the plan meets it                                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Time (NFR-001)     | `list_failed_runs` took 3 to 4 s with a token, for 6 runs of this repository, under its limit of 5 s. Pages and searches work in memory. Each record has the duration. |
+| Cost (NFR-002)     | At most five explained jobs per process, with spec 001's limits for each. The record has the cost.                                                                     |
+| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                               |
+| GitHub (NFR-004)   | One counter in the only file that calls GitHub.                                                                                                                        |
+| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                    |
 
 ## Checks against CLAUDE.md
 
-| Rule                    | How this plan meets it                                                                         |
-| ----------------------- | ---------------------------------------------------------------------------------------------- |
-| Ask before a dependency | Approving this plan approves the two in the Stack table, and no others.                        |
-| Secrets never committed | The settings come from the environment. `.env.example` gets fake values.                       |
-| Test data is synthetic  | The fake GitHub and spec 001's synthetic logs.                                                 |
-| Untrusted data          | The `untrusted` field, the descriptions, and the injection cases in the suite and in the eval. |
-| Redact before the model | `RedactedLog` is the only log type that leaves the loader.                                     |
-| Destructive actions     | There are none: the client only sends `GET`.                                                   |
-| Prompts are code        | The tool descriptions and the eval's prompt are versioned files.                               |
+| Rule                    | How this plan meets it                                                                              |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| Ask before a dependency | Approving this plan approves the two in the Stack table, and no others.                             |
+| Secrets never committed | The settings come from the environment. `.env.example` gets fake values.                            |
+| Test data is synthetic  | The fake GitHub and spec 001's synthetic logs.                                                      |
+| Untrusted data          | The `untrusted` field, the descriptions, and the injection cases in the suite and in the eval.      |
+| Redact before the model | `RedactedLog` is the only log type that leaves the loader, and names are redacted where they enter. |
+| Destructive actions     | There are none: the client only sends `GET`.                                                        |
+| Prompts are code        | The tool descriptions and the eval's prompt are versioned files.                                    |
 
 ## Risks
 
-| Risk                                                | What we do                                                                                                                                     |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| The first call is slow (3.6 s in one measure)       | It opens the connections. NFR-001 is a p95, so one slow call per session fits. If real sessions miss it, send fewer requests at the same time. |
-| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                          |
-| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.            |
-| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                               |
-| A 50 MB log blocks the server while it is redacted  | It takes about 2 seconds, once per log. One user, one process: acceptable for v1.                                                              |
-| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                |
+| Risk                                                | What we do                                                                                                                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| GitHub gets slower at listing jobs                  | It takes 3 to 4 s for a page of 100, and almost all of that is its own time. The records show the trend. If 5 s is not enough, ask for smaller pages at the same time: 4 pages of 25 took 1.2 s. |
+| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                            |
+| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                              |
+| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                 |
+| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                                                 |
+| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                  |
 
 ## Not in this plan
 
