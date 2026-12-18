@@ -40,8 +40,8 @@ request number.
 
 ## 4. Review, at most three rounds
 
-1. Start the **reviewer** agent with only the pull request number and the spec folder. Never
-   pass it the developer's report.
+1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
+   Never pass it the developer's report. What it needs to know is in the project's skills.
 2. "Ready to merge": go to step 5.
 3. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
    its push, then ask the same reviewer to check again.

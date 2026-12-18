@@ -1,0 +1,69 @@
+---
+name: github-actions-api
+description: Verified facts about the GitHub Actions REST API, such as failed runs, jobs, job logs, tokens, rate limits and response times. Use before you write, test, review or plan code that reads workflow runs, jobs or logs from GitHub, or a fake GitHub for the tests.
+---
+
+# GitHub Actions API: what we verified
+
+Each fact below was checked on a real repository or in GitHub's documentation, on 2026-12-18. Some
+of them are not what you would expect. The decisions built on them are in
+`specs/002-secure-mcp-tools/plan.md`, under "GitHub". If this file and the plan disagree, stop and
+say so.
+
+## Runs and jobs
+
+- The `status` filter of the run list takes one value per request. `failure` and `timed_out` need
+  two requests.
+- **A job that passes its own `timeout-minutes` ends as `cancelled`, and so does its run.** It is
+  not `timed_out`: large public repositories had no run with that status. A step that passes its
+  limit ends as `failure`.
+- A job asked through another repository gets a 404. The documentation doesn't promise it, so
+  compare the repository in the answer too.
+- A page has at most 100 items, and a run can have more jobs than that (we saw 129 and 153).
+- A run carries free text and personal data: `display_title` can be a commit message, and there are
+  `actor`, `triggering_actor` and `head_commit`. Read only the fields you need.
+
+## Logs
+
+- `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs` answers 302, with a link to another host
+  that lasts one minute. **The link works as a credential.** Never print, log or return it, and never
+  send the token to that host.
+- A log needs a token even in a public repository. Without one, the answer is 403.
+- Every line starts with a timestamp of about 29 characters.
+
+## Tokens
+
+- The `X-OAuth-Scopes` header lists the scopes of a classic token. Fine-grained tokens don't send
+  it.
+- For a private repository, a classic token needs `repo`, which can also write. `public_repo` can
+  write too.
+
+## Limits and errors
+
+- A rate limit answers 403 **or** 429. With `x-ratelimit-remaining: 0`, wait until
+  `x-ratelimit-reset`, in UTC epoch seconds. With `retry-after`, wait that many seconds.
+- A renamed repository answers its old name with a 301.
+- The newest API version is `2026-03-10`. Without the `X-GitHub-Api-Version` header, GitHub uses
+  `2022-11-28`.
+
+## Time
+
+Listing jobs is slow. Small pages are faster, and the time varies between repositories:
+
+| Request, with a token                | Time        |
+| ------------------------------------ | ----------- |
+| 1 job                                | about 0.6 s |
+| 5 jobs                               | about 1.2 s |
+| 18 jobs (this repository)            | about 3 s   |
+| 100 jobs in one page                 | 3 to 4 s    |
+| 100 jobs in 4 pages at the same time | about 1.2 s |
+
+**Always measure with a token.** Without one, the same requests took 0.12 s, probably from a cache,
+and that wrong number reached a plan once.
+
+## Check a new fact
+
+- Use `gh api`, with read requests only. Print only the fields you need: never a token, the
+  `Location` header, or a real log.
+- Real logs never enter the repository, not even as a test case.
+- Add the fact here, with its date, in the same pull request that needs it.
