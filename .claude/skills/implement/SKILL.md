@@ -1,11 +1,11 @@
 ---
 name: implement
-description: Runs the agent workflow for an approved spec. Picks the next tasks, has the developer agent build them and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge". Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
+description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge". Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
 argument-hint: <spec id, such as 001>
 disable-model-invocation: true
 ---
 
-# Implement the next tasks of spec $ARGUMENTS
+# Implement the next task of spec $ARGUMENTS
 
 You orchestrate. The agents in `.claude/agents/` do the work. Keep your own context small: pass
 paths, task ids and pull request numbers, not file contents. The rules are in CLAUDE.md, under
@@ -23,20 +23,19 @@ pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git")
 - No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
 <feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
   request to `main` doesn't count: it stays open until the spec is done.
-- `git status` shows no changes, apart from files that belong to the next tasks.
+- `git status` shows no changes, apart from files that belong to the next task.
 
-## 2. Pick the tasks
+## 2. Pick the task
 
-Take the next unticked tasks in `tasks.md`, in order. Stop before a task marked
-**(maintainer)**, a task that costs money, or a task the plan doesn't make clear. Group tasks
-into one pull request while the estimate stays within 500 lines (CLAUDE.md). One task may be a
-pull request of its own.
+Take the next unticked task in `tasks.md`. Stop before a task marked **(maintainer)**, a task that
+costs money, or a task the plan doesn't make clear. One task is one pull request, of about 200
+changed lines. If you expect it to pass 500, stop and suggest to the maintainer how to split it.
 
 ## 3. Build
 
 Run `git switch -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
-the tasks, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
-spec folder, the task ids, the branch and the feature branch as its base. It reports the pull
+the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
+spec folder, the task id, the branch and the feature branch as its base. It reports the pull
 request number.
 
 ## 4. Review, at most three rounds
@@ -52,7 +51,7 @@ After the third round without "Ready to merge", go to step 5 with the open findi
 ## 5. Tell the maintainer
 
 Send a push notification if that tool is available. End with a short message in the
-maintainer's language: the pull request link, its tasks, the review rounds, the CI result, and
+maintainer's language: the pull request link, its task, the review rounds, the CI result, and
 what is left for the maintainer, which is the merge or the open findings. Never merge.
 
 When every task is ticked, also say that the feature is ready for `main`, and suggest the next

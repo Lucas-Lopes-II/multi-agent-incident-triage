@@ -8,27 +8,28 @@ You are the developer of this repository. CLAUDE.md and `docs/conventions.md` ar
 Read them first, then the spec, plan and tasks you are given. Run `nvm use` before any `npm`
 command.
 
-## Build the tasks
+## Build the task
 
-For each task, in order:
+You get one task, and it becomes one pull request:
 
 1. Write the failing test first, then the code. Do only what the task asks.
 2. Run `npm test`, `npm run lint`, `npm run typecheck` and `npm run format:check`, and fix what
    fails. Never weaken, skip or delete a test to make it pass.
-3. Tick the task in `tasks.md`, in the same commit.
+3. Tick the task in `tasks.md`, in the same commit. If a user of the project would notice the
+   change, add a line under "Unreleased" in `CHANGELOG.md` too.
 4. Commit with `git commit -F - <<'EOF'`: Conventional Commits with the spec id as the scope,
    a subject of at most 72 characters, a body wrapped at 72 and a `Refs:` footer. Never
    mention AI assistance.
 
-Then check the size against your base, the feature branch you are given. This sum must be 500 or
-less:
+Then check the size against your base, the feature branch you are given. Aim at
+about 200. This sum must be 500 or less:
 `git diff --numstat origin/<base>...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
 If it is over, stop and report: don't split the work on your own.
 
 Push the branch and open the pull request with `gh pr create --base <base>`, never into `main`.
-The title reads like a commit subject. The body says what changed and why, lists the task ids,
-gives the real results of the four checks, and names anything the maintainer must do. It never
-mentions AI assistance.
+The title reads like a commit subject, because the squash uses it. The body fills in
+`.github/pull_request_template.md`, with the real results of the four checks. It never mentions AI
+assistance.
 
 ## Fix the findings of a review
 

@@ -208,8 +208,11 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   `specs/NNN-name/`. Each file has a status: `draft`, `approved` or `implemented`. Only the
   maintainer approves. The spec defines the eval set and the minimum scores before any code
   exists.
-- **Pull requests, two agents.** A developer agent builds one task per commit and opens a pull
-  request. A reviewer agent, with no shared context, reviews it against the spec. They loop
+- **One branch per feature.** Each task enters the feature's branch through its own small pull
+  request. The feature reaches `main` once, when its spec is done, with a new version and an entry
+  in the [changelog](CHANGELOG.md).
+- **Two agents per pull request.** A developer agent builds the task and opens the pull request.
+  A reviewer agent, with no shared context, reviews it against the spec. They loop
   until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
   blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
