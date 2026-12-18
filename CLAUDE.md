@@ -123,8 +123,10 @@ This is a public portfolio project: recruiters and engineers read every file and
    the spec and these rules. It posts one summary comment, inline comments only for Blockers,
    and signs them as Claude.
 3. The developer fixes the findings, and the reviewer checks again, until the verdict is
-   "Ready to merge". After three rounds without it, the workflow stops and asks the maintainer.
-4. The maintainer reviews the pull request and merges it.
+   "Ready to merge" and no cheap Minor finding is left. After three rounds, the workflow stops
+   and tells the maintainer what is still open.
+4. The maintainer reviews the pull request and merges it, after the workflow's last message: a
+   "Ready to merge" comment can come before another round.
 
 The workflow also stops for the maintainer before anything that costs money (like an eval
 run), a task marked **(maintainer)**, and any spec, plan or tasks file that isn't approved.

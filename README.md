@@ -224,9 +224,10 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   request. The feature reaches `main` once, when its spec is done, with a new version and an entry
   in the [changelog](CHANGELOG.md).
 - **Two agents per pull request.** A developer agent builds the task and opens the pull request.
-  A reviewer agent, with no shared context, reviews it against the spec. They loop
-  until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
-  blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
+  A reviewer agent, with no shared context, reviews it against the spec. They loop until the
+  reviewer says it is ready and no cheap finding is left, at most three rounds. Only the
+  maintainer merges. A hook blocks merges, pushes to `main`, history rewrites and AI attribution
+  before they run.
 - **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
   needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
   is built, how to write a spec, how to read an eval's scores. A fact that was checked once is
