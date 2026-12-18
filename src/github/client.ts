@@ -45,7 +45,7 @@ const MESSAGES: Record<Exclude<GithubFailure, 'rate-limit'>, string> = {
   forbidden:
     'GitHub refused this request. It can be a temporary limit, so wait a few minutes and try again. If it happens again, check that the token in TRIAGE_GITHUB_TOKEN has read access to the repository and its Actions.',
   'not-found':
-    'GitHub did not find it. The repository or job may not exist, or the token cannot see it: GitHub gives the same answer for a private repository. Check TRIAGE_REPOSITORIES and the access of the token.',
+    'GitHub did not find it. The repository or job may not exist, or the token cannot see it: GitHub gives the same answer for a private repository. Check the job id, TRIAGE_REPOSITORIES and the access of the token.',
   unavailable: 'GitHub is not working right now. Try again in a few minutes.',
   status:
     'GitHub refused the request. Check the repository and the job, and try again later.',

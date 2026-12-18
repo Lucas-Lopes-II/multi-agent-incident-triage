@@ -353,7 +353,7 @@ describe('what each status means', () => {
 
     expect(error.failure).toBe('not-found');
     expect(error.message).toMatch(/may not exist/i);
-    expect(error.message).toMatch(/cannot see|can't see|no access/i);
+    expect(error.message).toMatch(/cannot see.*job id/i);
   });
 
   it('tells the user what to do in every message', async () => {
