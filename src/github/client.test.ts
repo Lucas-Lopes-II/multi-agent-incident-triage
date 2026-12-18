@@ -10,9 +10,18 @@ import { createGithubClient, GithubRequestError } from './client.ts';
 
 const token = fakeSecrets.githubToken();
 
+// The clock is a plain number that a test sets, so no test waits or depends on the real time.
+const NOW_MS = Date.parse('2026-12-18T12:00:00Z');
+const NOW_SECONDS = NOW_MS / 1000;
+const soon = String(NOW_SECONDS + 90);
+
 function setup(options?: FakeGithubOptions) {
   const github = createFakeGithub(options);
-  const client = createGithubClient({ token, fetch: github.fetch });
+  const client = createGithubClient({
+    token,
+    fetch: github.fetch,
+    now: () => NOW_MS,
+  });
   return { github, client };
 }
 
@@ -45,7 +54,14 @@ function expectNothingLeaks(caught: GithubRequestError): void {
   }
   expect(caught.cause).toBeUndefined();
   expect(Object.getOwnPropertyNames(caught).sort()).toEqual(
-    ['failure', 'message', 'name', 'stack', 'status'].sort(),
+    [
+      'failure',
+      'message',
+      'name',
+      'retryAfterSeconds',
+      'stack',
+      'status',
+    ].sort(),
   );
 }
 
@@ -184,6 +200,35 @@ describe('errors never hold the token, a URL or GitHub text', () => {
     ],
     ['a redirect link', () => ({ status: 302, headers: { location: link } })],
     [
+      'a renamed repository, with its new address',
+      () => ({ status: 301, headers: { location: link } }),
+    ],
+    [
+      'a rate limit whose headers say text',
+      () => ({
+        status: 429,
+        headers: { 'retry-after': githubText, 'x-ratelimit-reset': link },
+        body: githubText,
+      }),
+    ],
+    [
+      'a rate limit with a usable time',
+      () => ({
+        status: 403,
+        headers: { 'retry-after': '30' },
+        body: githubText,
+      }),
+    ],
+    ...[400, 401, 403, 404, 410, 422, 451, 500, 502, 503, 599].map(
+      (status): [string, NonNullable<FakeGithubOptions['answer']>] => [
+        `an HTTP ${String(status)} with text and a link in its body`,
+        () => ({
+          status,
+          body: JSON.stringify({ message: githubText, url: link }),
+        }),
+      ],
+    ),
+    [
       'a body that is not JSON',
       () => ({ body: `not json ${githubText} ${link}` }),
     ],
@@ -231,7 +276,7 @@ describe('errors never hold the token, a URL or GitHub text', () => {
 
     const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
 
-    expect(error.failure).toBe('status');
+    expect(error.failure).toBe('forbidden');
     expect(error.status).toBe(403);
   });
 
@@ -248,6 +293,313 @@ describe('errors never hold the token, a URL or GitHub text', () => {
     expect(message).not.toBe('');
     expect(message).not.toContain(token);
     expect(() => createGithubClient({ token: '' })).toThrow();
+  });
+});
+
+describe('what each status means', () => {
+  const get = (client: ReturnType<typeof setup>['client']) =>
+    failureOf(client.get(['repos', 'acme', 'widgets']));
+
+  it.each([
+    [401, 'unauthorized'],
+    [403, 'forbidden'],
+    [404, 'not-found'],
+    [500, 'unavailable'],
+    [502, 'unavailable'],
+    [503, 'unavailable'],
+    [504, 'unavailable'],
+    [400, 'status'],
+    [410, 'status'],
+    [422, 'status'],
+    [451, 'status'],
+    [418, 'status'],
+  ])('names a %i %s', async (status, failure) => {
+    const { client } = setup({ answer: () => ({ status, body: githubText }) });
+
+    const error = await get(client);
+
+    expect(error.failure).toBe(failure);
+    expect(error.status).toBe(status);
+    expect(error.retryAfterSeconds).toBeUndefined();
+    expectNothingLeaks(error);
+  });
+
+  it('names a 301 as a renamed repository and does not follow it', async () => {
+    const { github, client } = setup({
+      answer: () => ({ status: 301, headers: { location: link } }),
+    });
+
+    const error = await get(client);
+
+    expect(error.failure).toBe('renamed');
+    expect(error.status).toBe(301);
+    expect(github.requests).toHaveLength(1);
+  });
+
+  it.each([302, 303, 307, 308, 304])(
+    'keeps a %i as a plain redirect',
+    async (status) => {
+      const { client } = setup({
+        answer: () => ({ status, headers: { location: link } }),
+      });
+
+      expect((await get(client)).failure).toBe('redirect');
+    },
+  );
+
+  it('says that a 404 may also be a private repository the token cannot see', async () => {
+    const { client } = setup();
+    const error = await failureOf(client.get(['repos', 'acme', 'nothing']));
+
+    expect(error.failure).toBe('not-found');
+    expect(error.message).toMatch(/may not exist/i);
+    expect(error.message).toMatch(/cannot see.*job id/i);
+  });
+
+  it('tells the user what to do in every message', async () => {
+    const statuses = [301, 401, 403, 404, 429, 400, 500];
+    for (const status of statuses) {
+      const { client } = setup({ answer: () => ({ status }) });
+      const error = await get(client);
+      expect(error.message).toMatch(
+        /\b(check|create|try|ask|wait|use|change|update|set)\b/i,
+      );
+    }
+  });
+});
+
+describe('a rate limit', () => {
+  const get = (client: ReturnType<typeof setup>['client']) =>
+    failureOf(client.get(['repos', 'acme', 'widgets']));
+
+  function limited(status: number, headers: Record<string, string>) {
+    return setup({ answer: () => ({ status, headers, body: githubText }) });
+  }
+
+  it.each([403, 429])(
+    'is told apart from a refusal with a %i',
+    async (status) => {
+      const { client } = limited(status, { 'retry-after': '30' });
+
+      const error = await get(client);
+
+      expect(error.failure).toBe('rate-limit');
+      expect(error.status).toBe(status);
+      expect(error.retryAfterSeconds).toBe(30);
+      expect(error.message).toContain('30 seconds');
+      expectNothingLeaks(error);
+    },
+  );
+
+  it.each([403, 429])(
+    'works out the wait from the reset time on a %i',
+    async (status) => {
+      const { client } = limited(status, {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(NOW_SECONDS + 90),
+      });
+
+      const error = await get(client);
+
+      expect(error.failure).toBe('rate-limit');
+      expect(error.retryAfterSeconds).toBe(90);
+    },
+  );
+
+  it('prefers retry-after over the reset time', async () => {
+    const { client } = limited(403, {
+      'retry-after': '20',
+      'x-ratelimit-remaining': '0',
+      'x-ratelimit-reset': String(NOW_SECONDS + 900),
+    });
+
+    expect((await get(client)).retryAfterSeconds).toBe(20);
+  });
+
+  it('uses the reset time when retry-after is not usable', async () => {
+    const { client } = limited(429, {
+      'retry-after': 'soon',
+      'x-ratelimit-remaining': '0',
+      'x-ratelimit-reset': String(NOW_SECONDS + 45),
+    });
+
+    expect((await get(client)).retryAfterSeconds).toBe(45);
+  });
+
+  it('rounds the wait up to a whole second', async () => {
+    const github = createFakeGithub({
+      answer: () => ({
+        status: 429,
+        headers: {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(NOW_SECONDS + 10),
+        },
+      }),
+    });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      now: () => NOW_MS + 500,
+    });
+
+    const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+    expect(error.retryAfterSeconds).toBe(10);
+  });
+
+  it.each(['4999', '4987'])(
+    'is a plain refusal when a 403 has %s requests left',
+    async (remaining) => {
+      const { client } = limited(403, {
+        'x-ratelimit-remaining': remaining,
+        'x-ratelimit-reset': String(NOW_SECONDS + 90),
+      });
+
+      const error = await get(client);
+
+      expect(error.failure).toBe('forbidden');
+      expect(error.message).toMatch(/temporary limit.*wait a few minutes/i);
+      expect(error.message).toMatch(/read access/i);
+    },
+  );
+
+  it.each([
+    [401, 'unauthorized'],
+    [404, 'not-found'],
+    [422, 'status'],
+    [503, 'unavailable'],
+  ])(
+    'is not one on a %i, whatever the headers say',
+    async (status, failure) => {
+      const { client } = limited(status, {
+        'retry-after': '30',
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(NOW_SECONDS + 90),
+      });
+
+      const error = await get(client);
+
+      expect(error.failure).toBe(failure);
+      expect(error.retryAfterSeconds).toBeUndefined();
+    },
+  );
+
+  it('reads the real clock when none is given', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW_MS);
+    try {
+      const github = createFakeGithub({
+        answer: () => ({
+          status: 429,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': String(NOW_SECONDS + 75),
+          },
+        }),
+      });
+      const client = createGithubClient({ token, fetch: github.fetch });
+
+      const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+      expect(error.retryAfterSeconds).toBe(75);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is a rate limit on a 403 that only has retry-after, even an unusable one', async () => {
+    const { client } = limited(403, { 'retry-after': 'tomorrow' });
+
+    const error = await get(client);
+
+    expect(error.failure).toBe('rate-limit');
+    expect(error.retryAfterSeconds).toBeUndefined();
+  });
+
+  const reset = (value: number | string) => ({
+    'x-ratelimit-remaining': '0',
+    'x-ratelimit-reset': String(value),
+  });
+
+  it.each([
+    ['no header', {}],
+    ['a 429 with only the remaining count', { 'x-ratelimit-remaining': '0' }],
+    [
+      'text instead of a number',
+      { 'retry-after': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+    ],
+    ['a negative number', { 'retry-after': '-5' }],
+    ['a decimal number', { 'retry-after': '1.5' }],
+    ['a number with a sign', { 'retry-after': '+5' }],
+    ['a number with text after it', { 'retry-after': '5 seconds' }],
+    ['a number in exponent form', { 'retry-after': '1e3' }],
+    ['an empty value', { 'retry-after': '' }],
+    ['zero', { 'retry-after': '0' }],
+    ['more than an hour', { 'retry-after': '3601' }],
+    ['a huge number', { 'retry-after': '99999999999999999999' }],
+    [
+      'a reset time while requests are left',
+      { ...reset(NOW_SECONDS + 90), 'x-ratelimit-remaining': '12' },
+    ],
+    ['a reset time in the past', reset(NOW_SECONDS - 10)],
+    ['a reset time that is now', reset(NOW_SECONDS)],
+    ['a reset time over an hour away', reset(NOW_SECONDS + 3601)],
+    ['a reset time in milliseconds', reset(NOW_MS)],
+    ['a reset time with a decimal point', reset(`${soon}.0`)],
+    ['a reset time with a sign', reset(`+${soon}`)],
+    ['a reset time that is text', reset('2026-12-18T12:05:00Z')],
+  ])(
+    'says it does not know the wait when it gets %s',
+    async (_name, headers) => {
+      const { client } = limited(429, headers);
+
+      const error = await get(client);
+
+      expect(error.failure).toBe('rate-limit');
+      expect(error.retryAfterSeconds).toBeUndefined();
+      expect(error.message).toMatch(/cannot tell when/i);
+      expect(error.message).not.toMatch(/\d/);
+      expectNothingLeaks(error);
+    },
+  );
+
+  it('accepts the largest wait, one hour, and refuses one second more', async () => {
+    const { client } = limited(429, { 'retry-after': '3600' });
+    const { client: over } = limited(429, { 'retry-after': '3601' });
+
+    expect((await get(client)).retryAfterSeconds).toBe(3600);
+    expect((await get(over)).retryAfterSeconds).toBeUndefined();
+  });
+
+  it('does not trust a reset time that comes without remaining set to 0', async () => {
+    const { client } = limited(429, {
+      'x-ratelimit-reset': String(NOW_SECONDS + 90),
+    });
+
+    expect((await get(client)).retryAfterSeconds).toBeUndefined();
+  });
+
+  it('reads the clock at the moment of the answer', async () => {
+    let now = NOW_MS;
+    const github = createFakeGithub({
+      answer: () => ({
+        status: 429,
+        headers: {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(NOW_SECONDS + 100),
+        },
+      }),
+    });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      now: () => now,
+    });
+
+    now += 40_000;
+    const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
+
+    expect(error.retryAfterSeconds).toBe(60);
   });
 });
 
