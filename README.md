@@ -216,7 +216,8 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
   blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
-  change at most 500 lines, not counting eval data or the lockfile.
+  change at most 500 lines, not counting eval data or the lockfile. Only a feature's pull request
+  into `main` is exempt, because it adds up smaller ones.
 - **Evals as the quality gate.** Prompts are versioned files. A change to a prompt means a new
   eval run, and a spec is done only when every score meets its minimum.
 

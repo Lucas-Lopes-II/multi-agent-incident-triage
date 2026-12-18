@@ -28,7 +28,7 @@ If it is over, stop and report: don't split the work on your own.
 
 Push with `git push -u origin HEAD`, never to the feature branch itself. Open the pull request with
 `gh pr create --base <base>`, never into `main`.
-The title reads like a commit subject, because the squash uses it. The body fills in
+The title reads like a commit subject, because the squash can use it. The body fills in
 `.github/pull_request_template.md`, with the real results of the four checks. It never mentions AI
 assistance.
 

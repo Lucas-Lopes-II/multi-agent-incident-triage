@@ -54,5 +54,5 @@ Send a push notification if that tool is available. End with a short message in 
 maintainer's language: the pull request link, its task, the review rounds, the CI result, and
 what is left for the maintainer, which is the merge or the open findings. Never merge.
 
-When every task is ticked, also say that the feature is ready for `main`, and suggest the next
-version with the reason. The maintainer decides both.
+Before the last task, which raises the version, suggest the next version with the reason and wait
+for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.

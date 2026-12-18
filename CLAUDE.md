@@ -42,11 +42,14 @@ This is a public portfolio project: recruiters and engineers read every file and
   `main`, not even to get around a tool's limit.
 - A feature reaches `main` once, when its spec is done. Its branch, named after the spec folder,
   has one draft pull request to `main` that stays open until every task is ticked. _Why:_ `main`
-  always holds a finished version.
+  always holds a finished version. When the maintainer asks for a new spec, create the branch and
+  the draft pull request, and ask for an OK to protect the branch with a ruleset of its own.
 - Work enters a feature's branch only through small pull requests, never through a direct commit:
   one for the spec, one for the plan, one for the tasks, and then one per task, from branches such
-  as `feature/002-secure-mcp-tools-plan`. The maintainer approves a spec, plan or tasks file in
-  its own pull request, before merging it.
+  as `feature/002-secure-mcp-tools-plan`.
+- The maintainer approves a spec, plan or tasks file by changing its `status:` to `approved`, as
+  the last commit of that file's pull request. If the file was merged as a `draft`, the maintainer
+  opens a one-line pull request for the change. An agent never makes that edit.
 - The maintainer squashes these small pull requests, so each one is a single commit on the
   feature's branch. The feature itself goes into `main` with a merge commit, which keeps them.
 - A change that a user of the project would notice adds a line under "Unreleased" in
