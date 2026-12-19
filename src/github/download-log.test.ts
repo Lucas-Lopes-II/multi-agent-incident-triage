@@ -261,35 +261,41 @@ describe('downloading a log', () => {
     expect(github.requests).toHaveLength(120);
   });
 
-  it('closes a body that nobody reads, in the first and in the second answer', async () => {
-    const closed: string[] = [];
-    const answer = (name: string, init: ResponseInit) =>
-      new Response(
-        new ReadableStream({
-          cancel() {
-            closed.push(name);
-          },
-        }),
-        init,
-      );
-    const client = createGithubClient({
-      token,
-      fetch: (input) =>
-        Promise.resolve(
-          input === LOGS_URL
-            ? answer('first', {
-                status: 302,
-                headers: { location: LINK },
-              })
-            : answer('second', { status: 500 }),
-        ),
-    });
+  it.each([
+    [
+      'a 302 and a failed download',
+      { status: 302, headers: { location: LINK } },
+      ['first', 'second'],
+    ],
+    ['a 410', { status: 410 }, ['first']],
+    ['an unexpected 200', { status: 200 }, ['first']],
+  ] as const)(
+    'closes the bodies that nobody reads after %s',
+    async (_n, init, expected) => {
+      const closed: string[] = [];
+      const answer = (name: string, status: ResponseInit) =>
+        new Response(
+          new ReadableStream({
+            cancel() {
+              closed.push(name);
+            },
+          }),
+          status,
+        );
+      const client = createGithubClient({
+        token,
+        fetch: (input) =>
+          Promise.resolve(
+            input === LOGS_URL
+              ? answer('first', init)
+              : answer('second', { status: 500 }),
+          ),
+      });
 
-    await expect(download(client)).rejects.toMatchObject({
-      failure: 'log-download',
-    });
-    expect(closed).toEqual(['first', 'second']);
-  });
+      await expect(download(client)).rejects.toBeInstanceOf(GithubRequestError);
+      expect(closed).toEqual(expected);
+    },
+  );
 
   it.each([
     ['a job id of 0', ['acme', 'widgets'], 0],

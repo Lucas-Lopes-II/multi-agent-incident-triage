@@ -3,7 +3,7 @@
 // Every limit here is a security rule of spec 002, not a convenience. A request ends in at
 // most 10 seconds. The timer starts before the connection opens and stops after the body.
 // The token goes to `https://api.github.com` only. The second request of a log goes to another
-// host, with no token and no other header.
+// host, with no token and none of our headers.
 
 import { scopesAreReadOnly } from './token-scopes.ts';
 import { usableLogLink } from './log-link.ts';
@@ -213,7 +213,8 @@ export interface GithubClient {
   checkToken(): Promise<void>;
   /**
    * The bytes of a job's log. GitHub answers with a link to another host: the second request
-   * goes there with no token and no other header, and follows no redirect. The caller decodes.
+   * goes there with no token and none of our headers, and follows no redirect. The caller
+   * decodes.
    */
   downloadLog(
     repository: readonly [owner: string, name: string],
