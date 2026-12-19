@@ -1,0 +1,76 @@
+import type { RedactedLog } from '../redaction/redact.ts';
+
+/** FR-012: the most redacted text that a session keeps. */
+export const DEFAULT_CACHE_BYTES = 100 * 1024 * 1024;
+
+export type LogCache = {
+  /** The log of a job: from memory if it is there, otherwise loaded once. */
+  get: (repository: string, jobId: number) => Promise<RedactedLog>;
+  /** The bytes of text that the cache holds now. */
+  size: () => number;
+};
+
+type Options = {
+  maxBytes?: number;
+  load: (repository: string, jobId: number) => Promise<RedactedLog>;
+};
+
+/**
+ * Keeps redacted logs in memory only, and drops the least recently used one first (FR-012).
+ * The key holds the repository and the job id, so a log is never read through another
+ * repository (FR-008). The size is that of the text in UTF-8, the part that is large.
+ */
+export function createLogCache({
+  maxBytes = DEFAULT_CACHE_BYTES,
+  load,
+}: Options): LogCache {
+  // A Map walks its keys in the order they were added, so the first key is the oldest use.
+  const logs = new Map<string, { log: RedactedLog; bytes: number }>();
+  const loading = new Map<string, Promise<RedactedLog>>();
+  let total = 0;
+
+  function keep(key: string, log: RedactedLog): void {
+    const bytes = Buffer.byteLength(log.text, 'utf8');
+    // A log that can never fit would empty the cache for nothing.
+    if (bytes > maxBytes) return;
+    logs.set(key, { log, bytes });
+    total += bytes;
+    for (const [oldest, entry] of logs) {
+      if (total <= maxBytes) break;
+      logs.delete(oldest);
+      total -= entry.bytes;
+    }
+  }
+
+  return {
+    get(repository, jobId) {
+      // GitHub does not tell repositories apart by case, so neither does the key.
+      const key = `${repository.toLowerCase()}#${String(jobId)}`;
+
+      const hit = logs.get(key);
+      if (hit !== undefined) {
+        logs.delete(key);
+        logs.set(key, hit);
+        return Promise.resolve(hit.log);
+      }
+
+      const pending = loading.get(key);
+      if (pending !== undefined) return pending;
+
+      const started = load(repository, jobId).then(
+        (log) => {
+          loading.delete(key);
+          keep(key, log);
+          return log;
+        },
+        (error: unknown) => {
+          loading.delete(key);
+          throw error;
+        },
+      );
+      loading.set(key, started);
+      return started;
+    },
+    size: () => total,
+  };
+}
