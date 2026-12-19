@@ -30,8 +30,12 @@ const ANSI_CODES =
   /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\r\n]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?/g;
 
 // Characters that nobody sees: zero-width spaces, soft hyphens, direction marks, a lone bell or
-// backspace. Spaces, tabs and line breaks are not among them, so every line keeps its number.
-const INVISIBLE = /\p{Default_Ignorable_Code_Point}|[\p{Cc}--\s]/gv;
+// backspace. Spaces, tabs and line breaks stay, so every line keeps its number. The separators
+// U+001C to U+001F stay too: they stand between two values, as in `git log --format=%an%x1f%ae`,
+// and the two would become one word without them.
+const INVISIBLE =
+  // eslint-disable-next-line no-control-regex
+  /\p{Default_Ignorable_Code_Point}|[\p{Cc}--[\p{White_Space}\x1c-\x1f]]/gv;
 
 export function marker(kind: SecretKind): string {
   return `[REDACTED:${kind}]`;

@@ -238,7 +238,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // The password ends at the last "@" before a space or the next "://", since people forget to
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
-      String.raw`:\/\/(?<=\b[a-z][a-z0-9+._-]*:\/\/)[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
+      String.raw`:\/\/(?<=[a-z][a-z0-9+._-]*:\/\/)[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
         String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!\/\/)[^\s:]*)*)@`,
       'gi',
     ),

@@ -346,7 +346,7 @@ describe('redact: secrets found by their context', () => {
         fakeSecrets.email(),
         `Authorization: Bearer ${secret}`,
         `postgres://app:${secret}@db`,
-        `DB_PASSWORD=${secret}`,
+        `DB_PASSWORD\\u001b[0m=${secret}`,
         `--password ${secret}`,
       ].join('\r\n');
 
@@ -358,10 +358,47 @@ describe('redact: secrets found by their context', () => {
   );
 
   it('keeps tabs, spaces and line breaks when it removes invisible characters', () => {
-    const log = 'a\tb  c\r\n\n\u00a0d\ve\f\u2028f';
+    const log = 'a\tb  c\r\n\n\u00a0d\ve\f\u2028f\u0085g';
 
     expect(redact(`\u200b${log}\u200b`).text).toBe(log);
   });
+
+  it('GR-001: redacts every value between two field separators', () => {
+    const secret = fakeSecrets.password();
+    const fields = [
+      'ca98bd2',
+      fakeSecrets.email(),
+      '2026-12-19',
+      fakeSecrets.githubToken(),
+      `postgres://app:${secret}@db`,
+      `pass=${secret}`,
+    ];
+
+    for (const separator of ['\x1c', '\x1d', '\x1e', '\x1f']) {
+      expect(redact(fields.join(separator)).text.split(separator)).toEqual([
+        'ca98bd2',
+        '[REDACTED:email]',
+        '2026-12-19',
+        '[REDACTED:github-token]',
+        'postgres://app:[REDACTED:url-password]@db',
+        'pass=[REDACTED:secret-variable]',
+      ]);
+    }
+  });
+
+  it.each([
+    ['a color code', `${ESC}[0m`],
+    ['an invisible character', '\u200b'],
+  ])(
+    'GR-001: a digit and %s do not hide the password in a URL',
+    (_name, end) => {
+      const secret = fakeSecrets.password();
+
+      expect(redact(`1${end}postgres://app:${secret}@db`).text).toBe(
+        '1postgres://app:[REDACTED:url-password]@db',
+      );
+    },
+  );
 
   it.each([
     ['a color code', `${ESC}[0m`],

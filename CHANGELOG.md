@@ -15,7 +15,8 @@ What changed for people who use this project, newest first. The format follows
 
 - Redaction finds a secret that has invisible characters in it, such as a zero-width space. They are
   removed from the log first, like color codes.
-- Redaction finds an AWS or Google key with other text right after it, or after its color code.
+- Redaction finds an AWS or Google key with other text right after it, and the password in a URL with
+  a digit right before it. A color code between the two made this possible.
 
 ### Fixed
 
