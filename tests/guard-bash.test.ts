@@ -44,6 +44,14 @@ describe('guard-bash hook', () => {
 
   it.each([
     ['a merge on GitHub', 'gh pr merge 3 --squash'],
+    ['a merge with -R before it', 'gh pr -R o/r merge 3'],
+    ['a merge with --repo= before it', 'gh pr --repo=o/r merge 3'],
+    ['a merge with --repo before pr', 'gh --repo o/r pr merge 3'],
+    ['a merge with two options before it', 'gh pr --help=false -R o/r merge 3'],
+    ['a pull request closed with -R before close', 'gh pr -R o/r close 3'],
+    ['a closed issue', 'gh issue close 3'],
+    ['a deleted issue', 'gh issue delete 3 --yes'],
+    ['a deleted repository', 'gh repo delete o/r --yes'],
     ['a merge through the API', 'gh api -X PUT repos/o/r/pulls/3/merge'],
     ['a local merge', 'git merge main'],
     ['a rebase', 'git rebase main'],
@@ -59,6 +67,18 @@ describe('guard-bash hook', () => {
     [
       'a "generated with" line',
       'gh pr create --title x --body "Generated with Claude Code"',
+    ],
+    [
+      'a "generated with" line after -R',
+      'gh pr -R o/r create --title x --body "Generated with Claude Code"',
+    ],
+    [
+      'a "generated with" line in gh pr edit',
+      'gh pr edit 3 --body "Generated with Claude Code"',
+    ],
+    [
+      'a "generated with" line in gh pr new',
+      'gh pr new --title x --body "Generated with Claude Code"',
     ],
     ['a delete on GitHub', 'gh api --method DELETE repos/o/r/git/refs/heads/x'],
     ['a delete with --method=', 'gh api --method=DELETE repos/o/r/issues/3'],
@@ -163,6 +183,10 @@ describe('guard-bash hook', () => {
       'gh api -X PATCH repos/o/r/pulls/3 --field state=closed',
     ],
     [
+      'a pull request closed with --field=',
+      'gh api -X PATCH repos/o/r/pulls/3 --field=state=closed',
+    ],
+    [
       'a pull request closed with --raw-field',
       'gh api -X PATCH repos/o/r/pulls/3 --raw-field state=closed',
     ],
@@ -174,6 +198,7 @@ describe('guard-bash hook', () => {
       'a pull request closed with a quoted field',
       'gh api -X PATCH repos/o/r/pulls/3 -f "state=closed"',
     ],
+    ['a push to master', 'git push origin master'],
     ['a push to a quoted main', 'git push origin "main"'],
     ['a push to a quoted ref of main', "git push origin 'refs/heads/main'"],
     [
@@ -309,6 +334,11 @@ describe('guard-bash hook', () => {
       'git commit -m "fix: no git rebase here"',
     ],
     ['a branch with main in its name', 'git push -u origin fix/main-menu'],
+    ['a branch that starts with main', 'git push -u origin main-menu'],
+    [
+      'a comment with -R before it that says merge',
+      'gh pr -R o/r comment 3 --body merge',
+    ],
     [
       'a push followed by a pull request against main',
       'git push -u origin feature/001-x && gh pr create --base main --title x',

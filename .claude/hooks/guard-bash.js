@@ -12,6 +12,20 @@ import process from 'node:process';
 const git = String.raw`\bgit(?:\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)|-c\s+\S+|--[\w-]+(?:=\S+)?))*\s+`;
 const isCommit = new RegExp(`${git}commit\\b`);
 const isPush = new RegExp(`${git}push\\b`);
+
+// gh accepts options before each of its words: `gh -R o/r pr merge`, `gh pr --repo=o/r merge`.
+const GH_OPTIONS = String.raw`(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+`;
+/** Matches `gh <group> <command>`. Each one may be a list, such as `close|delete`. */
+function ghCommand(group, command) {
+  return new RegExp(
+    String.raw`\bgh${GH_OPTIONS}(?:${group})${GH_OPTIONS}(?:${command})\b`,
+  );
+}
+const mergesPullRequest = ghCommand('pr', 'merge');
+const closesOrDeletes = ghCommand('pr|issue|repo', 'close|delete');
+// `new` is another name that gh has for `create`.
+const writesPullRequest = ghCommand('pr', 'create|new|edit');
+
 const AI_ATTRIBUTION =
   /co-authored-by|generated with|claude code|noreply@anthropic\.com|🤖/i;
 
@@ -89,7 +103,8 @@ function reasonForApiCall(command) {
 /** Returns why one simple command (no &&, ;, | or newline) must not run, or undefined. */
 function reasonForSegment(command, onMain) {
   if (
-    /\bgh\s+pr\s+merge\b|\/pulls\/\d+\/merge\b/.test(command) ||
+    mergesPullRequest.test(command) ||
+    /\/pulls\/\d+\/merge\b/.test(command) ||
     new RegExp(`${git}merge(?![\\w-])`).test(command)
   ) {
     return 'Only the maintainer merges, on GitHub.';
@@ -117,7 +132,7 @@ function reasonForSegment(command, onMain) {
   ) {
     return 'Work reaches main only through a pull request. Commit and push on your own branch.';
   }
-  if (/\bgh\s+(?:pr\s+close|issue\s+close|repo\s+delete)\b/.test(command)) {
+  if (closesOrDeletes.test(command)) {
     return 'Leave closing and deleting things on GitHub to the maintainer.';
   }
   if (/\bgh\s+api\b/.test(command)) return reasonForApiCall(command);
@@ -136,7 +151,7 @@ function reasonToBlock(command, branch) {
   // The message text is what this rule reads, so it checks the whole command.
   if (
     (isCommit.test(structure) ||
-      /\bgh\s+pr\s+(?:create|edit)\b/.test(structure) ||
+      writesPullRequest.test(structure) ||
       segments.some(
         (segment) =>
           isPullRequestPath.test(segment) &&

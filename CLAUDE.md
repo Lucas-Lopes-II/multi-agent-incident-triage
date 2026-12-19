@@ -43,8 +43,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 - A feature reaches `main` once, when its spec is done. Its branch, named after the spec folder,
   has one draft pull request to `main` that stays open until every task is ticked. _Why:_ `main`
   always holds a finished version. When the maintainer asks for a new spec, create the branch and
-  ask for an OK to protect it with a ruleset of its own. Open the draft pull request once the
-  spec's own pull request is merged, because GitHub refuses one with no commits.
+  ask the maintainer to protect it with a ruleset of its own. Open the draft pull request once
+  the spec's own pull request is merged, because GitHub refuses one with no commits.
 - Work enters a feature's branch only through small pull requests, never through a direct commit:
   one for the spec, one for the plan, one for the tasks, and then one per task, from branches such
   as `feature/002-secure-mcp-tools-plan`.
@@ -130,8 +130,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 The workflow also stops for the maintainer before anything that costs money (like an eval
 run), a task marked **(maintainer)**, and any spec, plan or tasks file that isn't approved.
-A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites and
-AI attribution before they run.
+A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites, AI
+attribution and any `gh api` write that the workflow doesn't need, before they run.
 
 ## Commands
 
