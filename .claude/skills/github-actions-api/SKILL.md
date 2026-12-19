@@ -28,6 +28,9 @@ say so.
 - `GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs` answers 302, with a link to another host
   that lasts one minute. **The link works as a credential.** Never print, log or return it, and never
   send the token to that host.
+- **An expired log answers 410 Gone to the first request**, the one to the API, not to the second
+  host. Checked on 2026-12-19, with `gh api`, on an old job of two public repositories (`cli/cli`
+  and `actions/runner`, runs of 2026-06-02). A job that doesn't exist gets a 404 (same date).
 - A log needs a token even in a public repository. Without one, the answer is 403.
 - Every line starts with a timestamp of about 29 characters.
 

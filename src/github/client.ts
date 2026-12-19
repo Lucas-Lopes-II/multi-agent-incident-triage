@@ -2,8 +2,11 @@
 // (`eslint.config.js` keeps `fetch` and Node's network modules out of the rest of `src/`).
 // Every limit here is a security rule of spec 002, not a convenience. A request ends in at
 // most 10 seconds. The timer starts before the connection opens and stops after the body.
+// The token goes to `https://api.github.com` only. The second request of a log goes to another
+// host, with no token and no other header.
 
 import { scopesAreReadOnly } from './token-scopes.ts';
+import { usableLogLink } from './log-link.ts';
 import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
 
 const API_ORIGIN = 'https://api.github.com';
@@ -35,7 +38,10 @@ export type GithubFailure =
   | 'status'
   | 'network'
   | 'invalid-answer'
-  | 'token-not-read-only';
+  | 'token-not-read-only'
+  | 'log-expired'
+  | 'bad-log-link'
+  | 'log-download';
 
 const MESSAGES: Record<
   Exclude<GithubFailure, 'rate-limit' | 'request-limit'>,
@@ -62,6 +68,14 @@ const MESSAGES: Record<
     'GitHub sent an answer that is not valid JSON. Try again later.',
   'token-not-read-only':
     'The token in TRIAGE_GITHUB_TOKEN has a permission that this server does not accept: it can write, or it is not on the read-only list. Create a fine-grained token with read access to Actions and Metadata only, and set it in TRIAGE_GITHUB_TOKEN.',
+  'log-expired':
+    'The log of this job expired: GitHub keeps logs for a limited time. Ask for a more recent job.',
+  'bad-log-link':
+    'GitHub did not give a usable link to the log. Ask again in a moment.',
+  // The storage host is not the GitHub API: what it answers says nothing about the token, the
+  // repository or GitHub's limits, so the message says none of that.
+  'log-download':
+    'The log could not be downloaded. Each try gets a new link, so ask again in a moment.',
 };
 
 function rateLimitMessage(retryAfterSeconds: number | undefined): string {
@@ -197,6 +211,14 @@ export interface GithubClient {
    * error: it never accepts the token.
    */
   checkToken(): Promise<void>;
+  /**
+   * The bytes of a job's log. GitHub answers with a link to another host: the second request
+   * goes there with no token and no other header, and follows no redirect. The caller decodes.
+   */
+  downloadLog(
+    repository: readonly [owner: string, name: string],
+    jobId: number,
+  ): Promise<Uint8Array>;
 }
 
 function buildUrl(
@@ -284,6 +306,58 @@ async function read(
   }
 }
 
+/** The first request of a log: only a 302 is a link, and a 410 is a log that expired. */
+async function askForLogLink(
+  doFetch: typeof fetch,
+  url: string,
+  token: string,
+  signal: AbortSignal,
+  now: () => number,
+): Promise<string> {
+  const response = await askApi(doFetch, url, token, signal);
+  const { status } = response;
+  if (status === 302) {
+    const link = usableLogLink(response.headers.get('location'));
+    await discard(response);
+    // The link is never in the error: it is a credential.
+    if (link === undefined) throw new GithubRequestError('bad-log-link');
+    return link;
+  }
+  if (status === 410) {
+    await discard(response);
+    throw new GithubRequestError('log-expired', { status });
+  }
+  if (status >= 200 && status < 300) {
+    // A log that arrives here, with no link, is not what GitHub documents: take no risk.
+    await discard(response);
+    throw new GithubRequestError('bad-log-link', { status });
+  }
+  return await refuse(response, now);
+}
+
+/**
+ * The second request. It is not a GitHub API request: no header from GitHub, and no token. Its
+ * answers say nothing about the token or the repository, so every status that is not a 200 is
+ * one `log-download` failure, and its headers are never read.
+ */
+async function fetchLog(
+  doFetch: typeof fetch,
+  link: string,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  const response = await doFetch(link, {
+    method: 'GET',
+    signal,
+    redirect: 'manual',
+  });
+  if (response.status !== 200) {
+    const { status } = response;
+    await discard(response);
+    throw new GithubRequestError('log-download', { status });
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export function createGithubClient(options: GithubClientOptions): GithubClient {
   const { token } = options;
   // A line break in the token would add a header. The message never repeats the token.
@@ -337,7 +411,8 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     }
   }
 
-  // `get` and `checkToken` both go through here, so every protection covers both.
+  // `get` and `checkToken` both go through here, so every protection covers both. A log goes
+  // through the same limit and timer, in `downloadLog`.
   const transport = {
     async send(
       segments: readonly string[],
@@ -364,6 +439,24 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       if (!scopesAreReadOnly(headers.get('x-oauth-scopes'))) {
         throw new GithubRequestError('token-not-read-only');
       }
+    },
+    async downloadLog([owner, name], jobId) {
+      if (!Number.isSafeInteger(jobId) || jobId < 1) {
+        throw new GithubRequestError('bad-path');
+      }
+      const url = buildUrl(
+        ['repos', owner, name, 'actions', 'jobs', String(jobId), 'logs'],
+        {},
+      );
+      // Only this request counts: NFR-004 protects GitHub's own limit, and the second request
+      // goes to a storage host.
+      takeFromLimit();
+      const doFetch = options.fetch ?? globalThis.fetch;
+      const now = options.now ?? Date.now;
+      const link = await withinTimeout((signal) =>
+        askForLogLink(doFetch, url, token, signal, now),
+      );
+      return await withinTimeout((signal) => fetchLog(doFetch, link, signal));
     },
   };
 }

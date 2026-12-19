@@ -13,6 +13,8 @@ export interface FakeAnswer {
   status?: number;
   headers?: Record<string, string>;
   body?: string;
+  /** Raw bytes instead of `body`, for a log that is not valid text. Not with `stopHalfway`. */
+  bytes?: Uint8Array;
   /** Wait this long before the headers arrive. */
   delayMs?: number;
   /**
@@ -150,7 +152,7 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
     const body = answer.body ?? '';
     const content = answer.stopHalfway
       ? halfBody(body, answer.stopHalfway, request, init?.signal)
-      : body;
+      : (answer.bytes ?? body);
     return new Response(noBody ? null : content, {
       status,
       headers: answer.headers,
