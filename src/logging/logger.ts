@@ -7,6 +7,7 @@ export type EventName =
   | 'log.redacted'
   | 'context.selected'
   | 'model.call.finished'
+  | 'tool.call.finished'
   | 'run.finished';
 
 /** Sizes, counts and ids only: never secrets, log text, prompts or model answers. */

@@ -1,0 +1,175 @@
+import type { z } from 'zod';
+import { GithubRequestError } from '../github/client.ts';
+import { MAX_RESULT_CHARS } from '../job-log/page.ts';
+import { JobLogError } from '../job-log/load.ts';
+import { findAllowedRepository } from '../github/repositories.ts';
+import type { CallLogger, ServerLogger } from '../logging/logger.ts';
+import {
+  errorResult,
+  successResult,
+  type ToolFailure,
+  type ToolResult,
+} from './result.ts';
+import type { Session } from './session.ts';
+
+export type ToolContext = {
+  session: Session;
+  /** The allowed repository, as the settings spell it: the only spelling that may reach a request. */
+  repository: string;
+  log: CallLogger;
+};
+
+export type Tool = {
+  name: string;
+  /** The schema that the client sees and the one that is checked are this same object. */
+  inputSchema: z.ZodType<{ repository: string }>;
+  resultSchema: z.ZodType<Record<string, unknown>>;
+  /** Its result is checked against `resultSchema`, and against the size limit. */
+  run(input: unknown, context: ToolContext): Promise<Record<string, unknown>>;
+};
+
+export type Gate = {
+  call(name: string, args: unknown): Promise<ToolResult>;
+};
+
+export type GateOptions = {
+  session: Session;
+  tools: readonly Tool[];
+  allowedRepositories: readonly string[];
+  logger: ServerLogger;
+  /** Tests replace the clock. It must never go back. */
+  now?: () => number;
+};
+
+// GR-007: what the record says about the repository when there is no allowed one to name.
+const NOT_ALLOWED = 'not allowed';
+const NO_REPOSITORY = 'none';
+
+const FAILURES = {
+  unknownTool: {
+    code: 'unknown-tool',
+    message: 'This server has no tool with that name. List the tools again.',
+  },
+  invalidInput: {
+    code: 'invalid-input',
+    message:
+      "The arguments do not match the tool's input schema. Check the names, the types and the limits, and call it again.",
+  },
+  notAllowed: {
+    code: 'repository-not-allowed',
+    message:
+      'This repository is not on the list that this server may read. Ask the user to add it to TRIAGE_REPOSITORIES.',
+  },
+  invalidResult: {
+    code: 'invalid-result',
+    message:
+      'The tool built a result that does not match its format, so it is not shown. Try again later.',
+  },
+  tooLarge: {
+    code: 'result-too-large',
+    message: `The result is over ${String(MAX_RESULT_CHARS)} characters, so it is not shown. Ask for less.`,
+  },
+  internal: {
+    code: 'internal-error',
+    message: 'Something went wrong inside the server. Try again later.',
+  },
+} satisfies Record<string, ToolFailure>;
+
+/**
+ * Errors that carry a code and a message that we wrote. A new `failure` value needs no change
+ * here: the code and the message come from the error itself, so none can lose its message.
+ */
+function knownFailure(error: unknown): ToolFailure | undefined {
+  if (error instanceof GithubRequestError || error instanceof JobLogError) {
+    return {
+      code: error.failure,
+      message: error.message,
+      retryAfterSeconds:
+        error instanceof JobLogError ? undefined : error.retryAfterSeconds,
+    };
+  }
+  return undefined;
+}
+
+/** The allowed repository (the only one a tool may get), and the word that the record uses. */
+function lookupRepository(
+  args: unknown,
+  allowed: readonly string[],
+): { allowed: string | undefined; recorded: string } {
+  const raw =
+    typeof args === 'object' && args !== null && 'repository' in args
+      ? args.repository
+      : undefined;
+  if (typeof raw !== 'string') {
+    return { allowed: undefined, recorded: NO_REPOSITORY };
+  }
+  const found = findAllowedRepository(allowed, raw);
+  return { allowed: found, recorded: found ?? NOT_ALLOWED };
+}
+
+/**
+ * The one path of every call (plan: "The gate"): check the input, look the repository up, run
+ * the tool, check the result, and write the record. Every error of the tool becomes an error
+ * result with its record, and the record never holds what the caller typed. Only a record that
+ * cannot be written makes it throw.
+ */
+export function createGate(options: GateOptions): Gate {
+  const { session, logger, allowedRepositories } = options;
+  const now = options.now ?? (() => performance.now());
+  const tools = new Map(options.tools.map((tool) => [tool.name, tool]));
+
+  /** Throws only a failure of the tool, or anything unexpected: `call` turns both into an error. */
+  async function run(
+    tool: Tool,
+    args: unknown,
+    repository: string | undefined,
+    log: CallLogger,
+  ): Promise<ToolResult> {
+    const input = tool.inputSchema.safeParse(args);
+    if (!input.success) return errorResult(FAILURES.invalidInput);
+    if (repository === undefined) return errorResult(FAILURES.notAllowed);
+
+    const data = await tool.run(input.data, { session, repository, log });
+    // The schema's own copy goes out, not the tool's object: a schema drops the fields it
+    // doesn't know, so nothing outside the format reaches the caller (FR-009).
+    const checked = tool.resultSchema.safeParse(data);
+    if (!checked.success) return errorResult(FAILURES.invalidResult);
+    const result = successResult(checked.data);
+    return result.content[0].text.length > MAX_RESULT_CHARS
+      ? errorResult(FAILURES.tooLarge)
+      : result;
+  }
+
+  return {
+    async call(name, args) {
+      const log = logger.forCall();
+      const started = now();
+      const tool = tools.get(name);
+      const repository = lookupRepository(args, allowedRepositories);
+
+      let result: ToolResult;
+      try {
+        result = tool
+          ? await run(tool, args, repository.allowed, log)
+          : errorResult(FAILURES.unknownTool);
+      } catch (error) {
+        result = errorResult(knownFailure(error) ?? FAILURES.internal);
+      }
+
+      const failure = result.isError
+        ? (result.structuredContent as { error: ToolFailure }).error
+        : undefined;
+      // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
+      log[failure ? 'warn' : 'info']('tool.call.finished', {
+        tool: tool?.name ?? 'unknown',
+        repository: repository.recorded,
+        durationMs: Math.round(now() - started),
+        // For an error, the size of the error that the caller gets.
+        resultChars: result.content[0].text.length,
+        outcome: failure ? 'error' : 'ok',
+        ...(failure ? { errorCode: failure.code } : {}),
+      });
+      return result;
+    },
+  };
+}
