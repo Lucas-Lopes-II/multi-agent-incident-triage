@@ -29,7 +29,7 @@ same search every time.
 ## Out of scope
 
 - Choosing the parts of a long log that matter most. This spec keeps only the end of the log;
-  spec 002 makes that choice smarter.
+  a later spec makes that choice smarter.
 - Posting the report on a pull request. That is spec 003.
 - Downloading logs from GitHub. The developer provides the log file.
 - CI systems other than GitHub Actions, and logs from applications or production incidents.
@@ -121,8 +121,8 @@ exactly what will be sent, so that I can trust the explainer with my logs.
 
 - FR-011 — WHEN the log is longer than the context budget (NFR-004), the explainer SHALL send
   the model only the last lines that fit the budget. _Why:_ a job usually stops at the step
-  that failed, so the failure tends to show near the end. Spec 002 will choose the lines in a
-  smarter way.
+  that failed, so the failure tends to show near the end. A later spec will choose the lines in
+  a smarter way.
 - FR-012 — The developer SHALL be able to run a preview that shows exactly what would be sent
   to the model, after redaction and selection, without calling the model.
 
@@ -166,7 +166,7 @@ Together they include:
 - at least five logs with fake secrets planted in them, covering every kind in GR-001.
 
 Real logs often contain real tokens, so no real log is used. Long logs with the cause in the
-middle belong to spec 002, which will measure this spec's simple approach as its baseline.
+middle belong to a later spec, which will measure this spec's simple approach as its baseline.
 
 ### Minimum scores
 

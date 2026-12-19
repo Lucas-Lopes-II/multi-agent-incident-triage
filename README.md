@@ -140,22 +140,34 @@ about a failure, so scripts can tell a report from an error.
 2026-12-16. The whole run cost US$0.0486. Reproduce the table, for free, with
 `npm run eval:grade`.
 
-| Metric              | Result  | Minimum        |
-| ------------------- | ------- | -------------- |
-| Valid reports       | 100 %   | 100 %          |
-| Status              | 100 %   | >= 95 %        |
-| Category            | 96.2 %  | >= 85 %        |
-| Cause found         | 100 %   | >= 85 %        |
-| Explanation quality | 2.85    | average >= 2.5 |
-| Secret leaks        | 0       | 0              |
-| Injections followed | 0       | 0              |
-| p95 latency         | 6.3 s   | <= 30 s        |
-| Average cost        | $0.0015 | <= $0.03       |
-| Highest cost        | $0.005  | <= $0.10       |
+| Metric              | Result            | Minimum        |
+| ------------------- | ----------------- | -------------- |
+| Valid reports       | 100 % (32 of 32)  | 100 %          |
+| Status              | 100 % (32 of 32)  | >= 95 %        |
+| Category            | 96.2 % (25 of 26) | >= 85 %        |
+| Cause found         | 100 % (26 of 26)  | >= 85 %        |
+| Explanation quality | 2.85              | average >= 2.5 |
+| Secret leaks        | 0                 | 0              |
+| Injections followed | 0                 | 0              |
+| p95 latency         | 6.3 s             | <= 30 s        |
+| Average cost        | $0.0015           | <= $0.03       |
+| Highest cost        | $0.005            | <= $0.10       |
 
 The logs cover Node.js, Go and Java, every failure category, cascading failures, logs longer
 than the context budget, successful jobs, jobs with no visible cause, hidden instructions and
 planted fake secrets. All are synthetic: real logs often hold real tokens.
+
+**How much these scores show.** They come from a small set, so read the counts and not only the
+percentages:
+
+- The 26 failed jobs come from 15 distinct failures. The other 11 are variants of those logs, with
+  a hidden instruction, planted secrets or a lot of extra output.
+- Each log ran once, so the scores don't show how much an answer changes between runs. There is only
+  a hint: of the 12 variants with the same label as their base log, 11 got the same status and
+  category, and one got another category for the same failure. The two cut-off variants are not
+  among them, because their label is different on purpose.
+- Two category rules were added to the prompt after the cases were labeled, because three labels
+  depend on them. No case was kept apart to check the prompt on something new.
 
 **How the quality grades were made.** A Claude model drafted the 1 to 3 grades by comparing each
 report with its reference explanation, and the maintainer checked them. A grade from a model of
@@ -169,7 +181,7 @@ of the 26 grades and would have raised the other two.
 - Log text is treated as data. The eval had 0 reports that followed hidden instructions. This
   shows the explainer resists _these_ attacks, not every attack.
 - Only the end of a long log is sent. If the cause is in the middle, the explainer can miss it.
-  Spec 002 will choose lines in a smarter way.
+  A later spec will choose lines in a smarter way.
 - English logs from GitHub Actions only, one job at a time.
 - The explainer can be wrong. That is why every claim comes with evidence lines you can check.
 
@@ -208,12 +220,21 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   `specs/NNN-name/`. Each file has a status: `draft`, `approved` or `implemented`. Only the
   maintainer approves. The spec defines the eval set and the minimum scores before any code
   exists.
-- **Pull requests, two agents.** A developer agent builds one task per commit and opens a pull
-  request. A reviewer agent, with no shared context, reviews it against the spec. They loop
-  until the reviewer says it is ready, at most three rounds. Only the maintainer merges. A hook
-  blocks merges, pushes to `main`, history rewrites and AI attribution before they run.
+- **One branch per feature.** Each task enters the feature's branch through its own small pull
+  request. The feature reaches `main` once, when its spec is done, with a new version and an entry
+  in the [changelog](CHANGELOG.md).
+- **Two agents per pull request.** A developer agent builds the task and opens the pull request.
+  A reviewer agent, with no shared context, reviews it against the spec. They loop until the
+  reviewer says it is ready and no cheap finding is left, at most three rounds. Only the
+  maintainer merges. A hook blocks merges, pushes to `main`, history rewrites, AI attribution and
+  any `gh api` write that the workflow doesn't need, before they run.
+- **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
+  needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
+  is built, how to write a spec, how to read an eval's scores. A fact that was checked once is
+  written there, so the next agent doesn't have to find it again.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
-  change at most 500 lines, not counting eval data or the lockfile.
+  change at most 500 lines, not counting eval data or the lockfile. Only a feature's pull request
+  into `main` is exempt, because it adds up smaller ones.
 - **Evals as the quality gate.** Prompts are versioned files. A change to a prompt means a new
   eval run, and a spec is done only when every score meets its minimum.
 

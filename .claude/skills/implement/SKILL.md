@@ -1,50 +1,64 @@
 ---
 name: implement
-description: Runs the agent workflow for an approved spec. Picks the next tasks, has the developer agent build them and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge". Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
+description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
 argument-hint: <spec id, such as 001>
 disable-model-invocation: true
 ---
 
-# Implement the next tasks of spec $ARGUMENTS
+# Implement the next task of spec $ARGUMENTS
 
 You orchestrate. The agents in `.claude/agents/` do the work. Keep your own context small: pass
 paths, task ids and pull request numbers, not file contents. The rules are in CLAUDE.md, under
 "Git" and "Agent workflow".
 
+The **feature branch** is named after the spec folder, such as `feature/002-secure-mcp-tools`. Every
+pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git").
+
 ## 1. Check, and stop to tell the maintainer if anything fails
 
+- The feature branch exists on GitHub. Run `git fetch origin`, switch to it and pull, because the
+  approved files may not be on `main` yet.
 - `gh auth status` succeeds.
 - The spec, plan and tasks in `specs/$ARGUMENTS-*/` all say `status: approved`.
-- No pull request of this workflow is still waiting for the maintainer (`gh pr list --author
-"@me"`). One at a time keeps every branch on top of `main`.
-- `git status` shows no changes, apart from files that belong to the next tasks.
+- No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
+<feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
+  request to `main` doesn't count: it stays open until the spec is done.
+- `git status` shows no changes, apart from files that belong to the next task.
 
-## 2. Pick the tasks
+## 2. Pick the task
 
-Take the next unticked tasks in `tasks.md`, in order. Stop before a task marked
-**(maintainer)**, a task that costs money, or a task the plan doesn't make clear. Group tasks
-into one pull request while the estimate stays within 500 lines (CLAUDE.md). One task may be a
-pull request of its own.
+Take the next unticked task in `tasks.md`. Stop before a task marked **(maintainer)**, a task that
+costs money, or a task the plan doesn't make clear. One task is one pull request, of about 200
+changed lines. If you expect it to pass 500, stop and suggest to the maintainer how to split it.
 
 ## 3. Build
 
-Run `git fetch origin` and `git switch -c <branch> origin/main`, with a branch named after the
-spec folder and the tasks, such as `feature/001-log-explainer-download`. Start the
-**developer** agent with the spec folder, the task ids and the branch. It reports the pull
+Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
+the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
+spec folder, the task id, the branch and the feature branch as its base. It reports the pull
 request number.
 
 ## 4. Review, at most three rounds
 
-1. Start the **reviewer** agent with only the pull request number and the spec folder. Never
-   pass it the developer's report.
-2. "Ready to merge": go to step 5.
-3. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
+1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
+   Never pass it the developer's report. What it needs to know is in the project's skills.
+2. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
    its push, then ask the same reviewer to check again.
+3. "Ready to merge" with Minor findings that are cheap to fix: do the same as in 2. _Why:_ later
+   tasks build on this code, and a new window doesn't know about a finding that was left behind.
+4. "Ready to merge" with nothing cheap left to fix: go to step 5.
 
-After the third round without "Ready to merge", go to step 5 with the open findings.
+A round is one review. After the third, go to step 5 with the findings that are still open, and
+ask for no more commits, because nobody would review them. If the developer pushes nothing,
+because it disagrees or the fix isn't cheap, go to step 5 with its reasons.
 
 ## 5. Tell the maintainer
 
-Send a push notification if that tool is available. End with a short message in the
-maintainer's language: the pull request link, its tasks, the review rounds, the CI result, and
-what is left for the maintainer, which is the merge or the open findings. Never merge.
+Say "Ready to merge" to the maintainer only in this step, never between rounds, because they
+merge when they read it. Send a push notification if that tool is available. End with a short
+message in the maintainer's language: the pull request link, its task, the review rounds, the CI
+result, and what is left for the maintainer, which is the merge or the open findings. Never
+merge.
+
+Before the last task, which raises the version, suggest the next version with the reason and wait
+for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.

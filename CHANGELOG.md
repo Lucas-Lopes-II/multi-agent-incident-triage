@@ -1,0 +1,33 @@
+# Changelog
+
+What changed for people who use this project, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+
+- `npm run eval:grade` shows the count behind each percentage, how many distinct failures are behind
+  the failed jobs, and how many variants got the same answer as their base log.
+
+### Fixed
+
+- A right answer from the model is no longer refused, and no longer costs a second call, when it
+  writes the status, category or confidence with other capitals, such as "High".
+
+## [0.1.0] - 2026-12-17
+
+The first milestone, M1: the log explainer ([spec 001](specs/001-log-explainer/spec.md)).
+
+### Added
+
+- Explain the log of one failed GitHub Actions job: the cause, its category, the next steps and
+  the log lines that prove it, as JSON.
+- Redact secrets and email addresses before anything reaches the model, with no way to turn it
+  off.
+- `--preview`, which shows exactly what would be sent to the model, for free.
+- An eval set of 32 synthetic logs, with minimum scores, a runner and a grader.
+
+[Unreleased]: https://github.com/Lucas-Lopes-II/multi-agent-incident-triage/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Lucas-Lopes-II/multi-agent-incident-triage/releases/tag/v0.1.0

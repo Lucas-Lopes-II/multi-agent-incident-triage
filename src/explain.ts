@@ -9,6 +9,7 @@ import {
 import { PROMPT_VERSION, buildRequest, loadPrompt } from './model/request.ts';
 import { redact } from './redaction/redact.ts';
 import { InvalidAnswerError, assembleReport } from './report/assemble.ts';
+import { lowerCaseFixedValues } from './report/letter-case.ts';
 import { ModelAnswer, type Report } from './report/schema.ts';
 
 /** The first try and one retry: never more than two model calls per log (NFR-003). */
@@ -187,7 +188,7 @@ async function tryOnce(
     error,
   });
 
-  const answer = ModelAnswer.safeParse(reply.answer);
+  const answer = ModelAnswer.safeParse(lowerCaseFixedValues(reply.answer));
   if (!answer.success) {
     // Zod's message can quote the answer, which is untrusted: a fixed message instead.
     return invalid(
