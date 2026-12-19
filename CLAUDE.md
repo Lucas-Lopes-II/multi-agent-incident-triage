@@ -139,6 +139,10 @@ measures what they miss, and it never replaces the pull request.
 
 They all stop for the maintainer before anything that costs money (like an eval run), a task marked
 **(maintainer)**, and any spec, plan or tasks file that isn't approved.
+
+Before the maintainer merges tasks that were built at the same time, a script joins them in a
+throwaway folder and runs the four checks, and the **integrator** looks for what was lost.
+
 A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites, AI
 attribution and any `gh api` write that the workflow doesn't need, before they run.
 
