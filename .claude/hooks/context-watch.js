@@ -2,9 +2,9 @@
 // (see .claude/settings.json), with the event as JSON on stdin. It tells the maintainer when the
 // window is getting expensive, and it never reaches the model's context.
 // It only warns, it never blocks: the report of a background agent also arrives as a message.
-// The transcript's format is internal to Claude Code and can change. This hook then finds nothing
-// and stays silent, because a warning must never break a session. Claude Code also writes the file
-// with a delay, so a warning can come one answer late.
+// The transcript's format is internal to Claude Code and can change. This hook then says once that
+// it can't read it, and never breaks the session. Claude Code also writes the file with a delay, so
+// a warning can come one answer late.
 // Plain JavaScript, because Claude Code may start it with an older Node than the project's.
 import { Buffer } from 'node:buffer';
 import {
@@ -24,6 +24,8 @@ const STEP = Number(process.env.CONTEXT_WATCH_STEP) || 100_000;
 // Below this size, paying for the window again is cheap enough to say nothing.
 const WORTH_A_WARNING = STEP / 2;
 const TAIL_BYTES = 4 * 1024 * 1024;
+// A transcript of this size has an answer. If we don't find one, the format has changed.
+const SURELY_HAS_AN_ANSWER = 100 * 1024;
 
 const NEXT_STEP =
   'Run /handoff here, then open a new window and type /handoff resume.';
@@ -48,6 +50,16 @@ function parse(line) {
     // The first line of the tail can be cut in half.
     return undefined;
   }
+}
+
+/** Whether a session that just gave an answer has none that we understand. */
+function cannotRead(path) {
+  if (typeof path !== 'string') return true;
+  const tail = readTail(path);
+  return (
+    tail.length > SURELY_HAS_AN_ANSWER &&
+    !tail.split('\n').some((line) => parse(line)?.message?.usage)
+  );
 }
 
 /** The size, the time and the cache lifetime of the main conversation's last answer. */
@@ -96,6 +108,18 @@ function warningFor(input, state) {
     return {
       state,
       message: `The cache of this window has expired: the next message pays for ${size(tokens)} again. If you don't need this conversation, open a new window. If you do: ${NEXT_STEP}`,
+    };
+  }
+
+  if (
+    input.hook_event_name === 'Stop' &&
+    !state.blind &&
+    cannotRead(input.transcript_path)
+  ) {
+    return {
+      state: { ...state, blind: true },
+      message:
+        "The hook context-watch.js can't read this session, so it can't warn about its cost. Claude Code may have changed its format. Run: node .claude/hooks/check-contract.js",
     };
   }
 

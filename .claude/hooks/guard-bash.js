@@ -192,12 +192,21 @@ function currentBranch(cwd) {
   }
 }
 
-const input = JSON.parse(readFileSync(0, 'utf8'));
-const command = input?.tool_input?.command;
-if (typeof command === 'string') {
-  const reason = reasonToBlock(command, currentBranch(input.cwd));
-  if (reason !== undefined) {
-    process.stderr.write(`Blocked by .claude/hooks/guard-bash.js: ${reason}\n`);
-    process.exit(2);
+/** Returns why this call must not run. A guard that doesn't understand a call refuses it. */
+function reasonForCall(text) {
+  try {
+    const input = JSON.parse(text);
+    if (typeof input.tool_input.command === 'string') {
+      return reasonToBlock(input.tool_input.command, currentBranch(input.cwd));
+    }
+  } catch {
+    // The same answer as for a call without a command.
   }
+  return 'This call has a format it does not know. Tell the maintainer to run `node .claude/hooks/check-contract.js`.';
+}
+
+const reason = reasonForCall(readFileSync(0, 'utf8'));
+if (reason !== undefined) {
+  process.stderr.write(`Blocked by .claude/hooks/guard-bash.js: ${reason}\n`);
+  process.exit(2);
 }

@@ -191,7 +191,20 @@ describe('context-watch hook', () => {
 
     it('is silent without a transcript', () => {
       expect(run('Stop')).toBeUndefined();
-      expect(run('Stop', { transcript_path: undefined })).toBeUndefined();
+    });
+
+    it('says once that it cannot read the session', async () => {
+      const other = JSON.stringify({ kind: 'answer', size: 120_000 });
+      await writeFile(transcript, `${other}\n`.repeat(4000));
+      expect(run('UserPromptSubmit', { prompt: 'go on' })).toBeUndefined();
+      expect(run('Stop')).toContain("can't read this session");
+      expect(run('Stop')).toBeUndefined();
+    });
+
+    it('says that the path of the transcript is gone', () => {
+      expect(run('Stop', { transcript_path: undefined })).toContain(
+        "can't read this session",
+      );
     });
 
     it('is silent with input that is not JSON', () => {
