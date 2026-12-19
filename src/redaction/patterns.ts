@@ -139,7 +139,7 @@ const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ON
 
 // The web's URLs often have a port and then an "@": http://localhost:4873/@types/node. In other
 // URLs, such as postgres://app:12/rest@db, the same shape is more likely a password.
-const NOT_A_WEB_PORT = String.raw`(?!(?<=\bhttps?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
+const NOT_A_WEB_PORT = String.raw`(?!(?<=https?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
 
 // In compact JSON, the next field comes right after the port: "redis://localhost:6379","email":…
 const NOT_A_PORT_IN_JSON = String.raw`(?!\d{1,5}(?:\/[^\s"'@:]*)?\\*["'][\])}]{0,8},[{[(]{0,8}\\*["'])`;

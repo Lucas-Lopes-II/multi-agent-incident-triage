@@ -708,6 +708,10 @@ describe('redact: secrets found by their context', () => {
       'GET http://localhost:4873/@types/node 200',
     ],
     [
+      'a registry URL with a digit right before it',
+      '200http://localhost:4873/@types/node',
+    ],
+    [
       'a URL with a port, before a package scope in compact JSON',
       '{"url":"redis://localhost:6379","pkg":"@types/node"}',
     ],
