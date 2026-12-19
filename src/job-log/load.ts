@@ -6,21 +6,29 @@ import { redactLog, type RedactedLog } from '../redaction/redact.ts';
 export type JobLogFailure =
   | 'job-not-found'
   | 'job-running'
+  | 'log-missing'
   | 'unexpected-answer'
   | 'log-not-text'
   | 'log-empty';
 
 const MESSAGES: Record<JobLogFailure, string> = {
-  // The same text for a job that does not exist, one that belongs to another repository and
-  // one whose log is gone: the caller cannot tell them apart (FR-008).
+  // The same text for a job that does not exist and one that belongs to another repository:
+  // the caller cannot tell them apart (FR-008). GitHub also answers 404 for a private
+  // repository that the token cannot see, so the text says to check the token.
   'job-not-found':
-    'GitHub did not find this job in this repository. Check the job id and the repository.',
+    'GitHub did not find this job in this repository. Check the job id, the repository and the access of the token.',
   'job-running':
     'This job has not finished, so its log is not complete. Try again when it ends.',
+  // GitHub gave the job, and its repository was checked: only the log is missing. A job that
+  // was skipped, or cancelled before it started, has none.
+  'log-missing':
+    'GitHub has no log for this job. A job that was skipped, or cancelled before it started, has none.',
   'unexpected-answer':
     'GitHub sent an answer about the job that this server cannot read. Try again later.',
-  'log-not-text': 'The log of this job is not UTF-8 text.',
-  'log-empty': 'The log of this job is empty.',
+  'log-not-text':
+    'The log of this job is not UTF-8 text, so this server cannot read it. Open the job on GitHub instead.',
+  'log-empty':
+    'The log of this job is empty, so there is nothing to read. Open the job on GitHub instead.',
 };
 
 /** Every message is written here, so none holds text from GitHub or from the log. */
@@ -48,13 +56,13 @@ function isThisJob(url: string, repository: string, jobId: number): boolean {
   );
 }
 
-/** A 404 is the same answer as a job of another repository. Other failures pass through. */
-async function orJobNotFound<T>(work: Promise<T>): Promise<T> {
+/** A 404 on `failure` becomes its own error. Other failures pass through. */
+async function on404<T>(work: Promise<T>, failure: JobLogFailure): Promise<T> {
   try {
     return await work;
   } catch (error) {
     if (error instanceof GithubRequestError && error.failure === 'not-found') {
-      throw new JobLogError('job-not-found');
+      throw new JobLogError(failure);
     }
     throw error;
   }
@@ -66,8 +74,9 @@ async function readJob(
   name: string,
   jobId: number,
 ): Promise<JobAnswer> {
-  const answer = await orJobNotFound(
+  const answer = await on404(
     client.get(['repos', owner, name, 'actions', 'jobs', String(jobId)]),
+    'job-not-found',
   );
   const job = JobAnswer.safeParse(answer);
   if (!job.success) throw new JobLogError('unexpected-answer');
@@ -108,6 +117,10 @@ export async function loadJobLog(
   }
   if (job.status !== 'completed') throw new JobLogError('job-running');
 
-  const bytes = await orJobNotFound(client.downloadLog([owner, name], jobId));
+  // The job exists and is ours, so a 404 here means that it has no log.
+  const bytes = await on404(
+    client.downloadLog([owner, name], jobId),
+    'log-missing',
+  );
   return redactLog(decode(bytes));
 }

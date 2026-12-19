@@ -133,6 +133,31 @@ describe('loadJobLog', () => {
     expect((error as JobLogError).failure).toBe('job-not-found');
   });
 
+  it('answers a running job of another repository as not found, not as running', async () => {
+    const { client } = setup(
+      undefined,
+      job({
+        status: 'in_progress',
+        url: 'https://api.github.com/repos/other/widgets/actions/jobs/42',
+      }),
+    );
+
+    const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
+
+    expect((error as JobLogError).failure).toBe('job-not-found');
+  });
+
+  it('refuses a url whose job id is another, when the id field matches', async () => {
+    const { client } = setup(
+      undefined,
+      job({ url: JOB_URL.replace('/jobs/42', '/jobs/43') }),
+    );
+
+    const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
+
+    expect((error as JobLogError).failure).toBe('job-not-found');
+  });
+
   it('refuses an answer for another job id', async () => {
     const { client, github } = setup(undefined, job({ id: 43 }));
 
@@ -202,7 +227,7 @@ describe('loadJobLog', () => {
     expect((error as GithubRequestError).failure).toBe('log-expired');
   });
 
-  it('answers a missing log as a job that does not exist', async () => {
+  it('says that a job has no log when GitHub gave the job but not its log', async () => {
     const github = createFakeGithub({
       answer(request) {
         if (request.url === JOB_URL) return job();
@@ -214,10 +239,13 @@ describe('loadJobLog', () => {
 
     const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
 
-    expect((error as JobLogError).failure).toBe('job-not-found');
+    expect((error as JobLogError).failure).toBe('log-missing');
+    expect((error as JobLogError).message).not.toBe(
+      new JobLogError('job-not-found').message,
+    );
   });
 
-  it('writes nothing to disk and keeps no copy of the original', async () => {
+  it('returns only the redacted fields, and nothing of the original', async () => {
     const secret = fakeSecrets.githubToken();
     const { client } = setup(`leak ${secret}\n`);
 

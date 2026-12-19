@@ -31,6 +31,10 @@ say so.
 - **An expired log answers 410 Gone to the first request**, the one to the API, not to the second
   host. Checked on 2026-12-19, with `gh api`, on an old job of two public repositories (`cli/cli`
   and `actions/runner`, runs of 2026-06-02). A job that doesn't exist gets a 404 (same date).
+- **A finished job that never ran has a job but no log: the log request answers 404.** Checked on
+  2026-12-19, with read-only requests, on seven jobs in `cli/cli`, `facebook/react`,
+  `microsoft/vscode` and `vercel/next.js`: three skipped, three cancelled with no steps and one
+  success with no steps. So a 404 on the log, after the job was read, is not "job not found".
 - A log needs a token even in a public repository. Without one, the answer is 403.
 - Every line starts with a timestamp of about 29 characters.
 
