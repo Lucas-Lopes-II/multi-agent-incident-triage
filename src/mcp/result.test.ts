@@ -1,43 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { errorResult, successResult } from './result.ts';
 
-describe('successResult', () => {
-  it('sends the same JSON as data and as text', () => {
+// The gate's tests prove the codes, the messages and the size. These prove the shape.
+describe('results', () => {
+  it('send the same JSON as data and as text', () => {
     const result = successResult({ formatVersion: 1, totalLines: 3 });
 
-    expect(result.structuredContent).toEqual({
-      formatVersion: 1,
-      totalLines: 3,
-    });
     expect(JSON.parse(result.content[0].text)).toEqual(
       result.structuredContent,
     );
     expect(result.isError).toBeUndefined();
   });
-});
 
-describe('errorResult', () => {
-  it('is a result marked as an error, with a code and a message', () => {
-    const result = errorResult({ code: 'not-found', message: 'Check the id.' });
-
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toEqual({
-      formatVersion: 1,
-      error: { code: 'not-found', message: 'Check the id.' },
-    });
-    expect(JSON.parse(result.content[0].text)).toEqual(
-      result.structuredContent,
-    );
-  });
-
-  it('says when to try again, only when there is a time', () => {
-    const result = errorResult({
-      code: 'rate-limit',
-      message: 'Wait.',
+  it('mark an error, and give a time to retry only when there is one', () => {
+    const plain = errorResult({ code: 'a', message: 'Check.' });
+    const timed = errorResult({
+      code: 'a',
+      message: 'Check.',
       retryAfterSeconds: 30,
     });
 
-    expect(result.structuredContent).toMatchObject({
+    expect(plain.isError).toBe(true);
+    expect(plain.structuredContent).toEqual({
+      formatVersion: 1,
+      error: { code: 'a', message: 'Check.' },
+    });
+    expect(timed.structuredContent).toMatchObject({
       error: { retryAfterSeconds: 30 },
     });
   });

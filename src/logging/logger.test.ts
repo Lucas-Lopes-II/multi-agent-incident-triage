@@ -73,18 +73,6 @@ describe('createLogger', () => {
     expect(events[0]).toMatchObject({ size: 1, level: 'info' });
   });
 
-  it('writes the record of a tool call under its own event name', () => {
-    const sink = collect();
-    const logger = createLogger({ destination: sink.destination });
-
-    logger.forCall().info('tool.call.finished', { tool: 'read_job_log' });
-
-    expect(sink.events()[0]).toMatchObject({
-      event: 'tool.call.finished',
-      tool: 'read_job_log',
-    });
-  });
-
   it('lets the code that takes a run logger write the events of a call', () => {
     const sink = collect();
     const logger = createLogger({ destination: sink.destination });

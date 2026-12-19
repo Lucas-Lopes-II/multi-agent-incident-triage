@@ -15,14 +15,9 @@ export type ToolFailure = {
   retryAfterSeconds?: number | undefined;
 };
 
-/** The JSON of a result, counted once whichever form carries it (NFR-003). */
-export function resultJson(data: Record<string, unknown>): string {
-  return JSON.stringify(data);
-}
-
 export function successResult(data: Record<string, unknown>): ToolResult {
   return {
-    content: [{ type: 'text', text: resultJson(data) }],
+    content: [{ type: 'text', text: JSON.stringify(data) }],
     structuredContent: data,
   };
 }
@@ -40,17 +35,4 @@ export function errorResult(failure: ToolFailure): ToolResult {
     ...successResult({ formatVersion: FORMAT_VERSION, error }),
     isError: true,
   };
-}
-
-/** An outcome that a tool expects, such as a job that is still running. The gate shows its message as written. */
-export class ToolError extends Error {
-  readonly failure: string;
-  readonly retryAfterSeconds: number | undefined;
-
-  constructor(failure: string, message: string, retryAfterSeconds?: number) {
-    super(message);
-    this.name = 'ToolError';
-    this.failure = failure;
-    this.retryAfterSeconds = retryAfterSeconds;
-  }
 }

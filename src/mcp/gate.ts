@@ -6,9 +6,7 @@ import { findAllowedRepository } from '../github/repositories.ts';
 import type { CallLogger, ServerLogger } from '../logging/logger.ts';
 import {
   errorResult,
-  resultJson,
   successResult,
-  ToolError,
   type ToolFailure,
   type ToolResult,
 } from './result.ts';
@@ -21,19 +19,13 @@ export type ToolContext = {
   log: CallLogger;
 };
 
-export type ToolOutput = {
-  /** Checked against the tool's result schema, and against the size limit. */
-  data: Record<string, unknown>;
-  /** What the call cost, for the record (only `explain_job` has one). */
-  costUsd?: number;
-};
-
 export type Tool = {
   name: string;
   /** The schema that the client sees and the one that is checked are this same object. */
   inputSchema: z.ZodType<{ repository: string }>;
   resultSchema: z.ZodType;
-  run(input: unknown, context: ToolContext): Promise<ToolOutput>;
+  /** Its result is checked against `resultSchema`, and against the size limit. */
+  run(input: unknown, context: ToolContext): Promise<Record<string, unknown>>;
 };
 
 /** Defines a tool whose `run` gets the input typed by its own schema. */
@@ -41,7 +33,10 @@ export function defineTool<S extends z.ZodType<{ repository: string }>>(tool: {
   name: string;
   inputSchema: S;
   resultSchema: z.ZodType;
-  run(input: z.output<S>, context: ToolContext): Promise<ToolOutput>;
+  run(
+    input: z.output<S>,
+    context: ToolContext,
+  ): Promise<Record<string, unknown>>;
 }): Tool {
   // `run` only ever gets what `inputSchema` parsed, so typing it as `unknown` is safe.
   return tool;
@@ -99,11 +94,7 @@ const FAILURES = {
  * here: the code and the message come from the error itself, so none can lose its message.
  */
 function knownFailure(error: unknown): ToolFailure | undefined {
-  if (
-    error instanceof GithubRequestError ||
-    error instanceof JobLogError ||
-    error instanceof ToolError
-  ) {
+  if (error instanceof GithubRequestError || error instanceof JobLogError) {
     return {
       code: error.failure,
       message: error.message,
@@ -133,35 +124,25 @@ export function createGate(options: GateOptions): Gate {
   const now = options.now ?? (() => performance.now());
   const tools = new Map(options.tools.map((tool) => [tool.name, tool]));
 
+  /** Throws only a failure of the tool, or anything unexpected: `call` turns both into an error. */
   async function run(
     tool: Tool,
     args: unknown,
     repository: string,
     log: CallLogger,
-  ): Promise<{ result: ToolResult; failure?: ToolFailure; costUsd?: number }> {
-    const fail = (failure: ToolFailure) => ({
-      result: errorResult(failure),
-      failure,
-    });
+  ): Promise<ToolResult> {
     const input = tool.inputSchema.safeParse(args);
-    if (!input.success) return fail(FAILURES.invalidInput);
-    if (repository === NOT_ALLOWED) return fail(FAILURES.notAllowed);
+    if (!input.success) return errorResult(FAILURES.invalidInput);
+    if (repository === NOT_ALLOWED) return errorResult(FAILURES.notAllowed);
 
-    let output: ToolOutput;
-    try {
-      output = await tool.run(input.data, { session, repository, log });
-    } catch (error) {
-      return fail(knownFailure(error) ?? FAILURES.internal);
+    const data = await tool.run(input.data, { session, repository, log });
+    if (!tool.resultSchema.safeParse(data).success) {
+      return errorResult(FAILURES.invalidResult);
     }
-    const checked = tool.resultSchema.safeParse(output.data);
-    if (!checked.success) return fail(FAILURES.invalidResult);
-    if (resultJson(output.data).length > MAX_RESULT_CHARS) {
-      return fail(FAILURES.tooLarge);
-    }
-    return {
-      result: successResult(output.data),
-      ...(output.costUsd === undefined ? {} : { costUsd: output.costUsd }),
-    };
+    const result = successResult(data);
+    return result.content[0].text.length > MAX_RESULT_CHARS
+      ? errorResult(FAILURES.tooLarge)
+      : result;
   }
 
   return {
@@ -171,23 +152,18 @@ export function createGate(options: GateOptions): Gate {
       const tool = tools.get(name);
       const repository = repositoryOf(args, allowedRepositories);
 
-      let outcome: Awaited<ReturnType<typeof run>>;
+      let result: ToolResult;
       try {
-        outcome = tool
+        result = tool
           ? await run(tool, args, repository, log)
-          : {
-              result: errorResult(FAILURES.unknownTool),
-              failure: FAILURES.unknownTool,
-            };
-      } catch {
-        // Not expected: `run` catches the tool's errors. The record still has to be written.
-        outcome = {
-          result: errorResult(FAILURES.internal),
-          failure: FAILURES.internal,
-        };
+          : errorResult(FAILURES.unknownTool);
+      } catch (error) {
+        result = errorResult(knownFailure(error) ?? FAILURES.internal);
       }
 
-      const { result, failure, costUsd } = outcome;
+      const failure = result.isError
+        ? (result.structuredContent as { error: ToolFailure }).error
+        : undefined;
       // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
       log[failure ? 'warn' : 'info']('tool.call.finished', {
         tool: tool?.name ?? 'unknown',
@@ -197,7 +173,6 @@ export function createGate(options: GateOptions): Gate {
         resultChars: result.content[0].text.length,
         outcome: failure ? 'error' : 'ok',
         ...(failure ? { errorCode: failure.code } : {}),
-        ...(costUsd === undefined ? {} : { costUsd }),
       });
       return result;
     },
