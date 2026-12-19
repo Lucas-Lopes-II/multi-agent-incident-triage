@@ -2,32 +2,26 @@ import { cleanLine, cutAround, stripTimestamp } from '../context/select.ts';
 import type { RedactedLog } from '../redaction/redact.ts';
 import { DEFAULT_LINES_CHARS, jsonArrayChars, type PageLine } from './page.ts';
 
-/** FR-006: the most matching lines in one result. */
+/** FR-006: the most matches, and the lines around each. */
 export const MAX_MATCHES = 20;
-
-/** FR-006: the most lines shown before and after a match. */
 export const CONTEXT_LINES = 2;
 
-/** FR-006: the longest text to search for. The tool's input check refuses more first. */
+/** FR-006: the longest text. The tool's input check refuses more first. */
 export const MAX_SEARCH_TEXT_CHARS = 200;
 
 export type SearchResult = {
-  /** The matches and their context, in order, without repeats. Each keeps its number in the log. */
+  /** The matches and their context, in order, without repeats. */
   lines: PageLine[];
-  /** The numbers of the matches that are returned. A context line that also matches is not here. */
+  /** The returned matches. A context line that also matches is not here. */
   matchingLines: number[];
   /** Every line of the log that contains the text. */
   totalMatches: number;
-  /** `totalMatches` minus the matches returned: more than 0 means the caller should search for something longer. */
+  /** More than 0 means the caller should search for something longer. */
   omittedMatches: number;
 };
 
 export type SearchOptions = {
-  /**
-   * The most characters that `JSON.stringify(result.lines)` and `JSON.stringify(result.matchingLines)`
-   * may take together. The caller subtracts the rest of its result from the 20,000 of NFR-003;
-   * the default keeps a fixed reserve for it, as `readPage` does.
-   */
+  /** The most characters of `JSON.stringify` of `lines` and `matchingLines` together. */
   maxChars?: number;
 };
 
@@ -35,16 +29,12 @@ type Match = { number: number; index: number; length: number };
 
 /**
  * Searches a redacted log for a plain text, ignoring case (FR-006). Only a `RedactedLog` is
- * accepted, so the original can't be searched and the count can't reveal a redacted value
- * (FR-013, GR-001). The text is used as typed, and every special character of a regular
- * expression is escaped. The expression has the Unicode flag, because changing the case of a
- * text can change its length, and the flag keeps the match on whole characters.
+ * accepted, so the count can't reveal a redacted value (FR-013). Every special character is
+ * escaped, and the Unicode flag keeps a match on whole characters when the case changes the
+ * length of a text. Lines are searched without GitHub's timestamp, so a match is visible.
  *
- * The search looks at each line without GitHub's timestamp, so a match is always visible. The
- * first 20 matches are returned with two lines around each. When they pass the size limit, the
- * result stops at the first match that does not fit with its context. The first match is the
- * exception: it is kept even when it has to lose its context lines, so a search that has
- * matches never comes back with none.
+ * At the size limit the result stops at the first match that does not fit with its context.
+ * The first match drops its context lines instead, so a search with matches is never empty.
  */
 export function searchLog(
   log: RedactedLog,
@@ -77,37 +67,29 @@ export function searchLog(
 
   const shown = new Map<number, PageLine>();
   const matchingLines: number[] = [];
-  let lineChars = 0;
-  let numberChars = 0;
+  const size = (lines: PageLine[], numbers: number[]) =>
+    jsonArrayChars(sumOfJson(lines), lines.length) +
+    jsonArrayChars(sumOfJson(numbers), numbers.length);
 
   for (const [position, match] of found.entries()) {
-    // Only the first match may lose its context to fit; the others stop the result.
+    // Only the first match may lose its context to fit.
     const radii = position === 0 ? [CONTEXT_LINES, 1, 0] : [CONTEXT_LINES];
-    let added = false;
-    for (const radius of radii) {
-      const from = Math.max(1, match.number - radius);
-      const to = Math.min(log.lines.length, match.number + radius);
-      const fresh: PageLine[] = [];
-      for (let number = from; number <= to; number += 1) {
-        if (!shown.has(number)) fresh.push(render(number));
+    const radius = radii.find((around) => {
+      const fresh = new Map(shown);
+      const last = Math.min(log.lines.length, match.number + around);
+      for (let n = Math.max(1, match.number - around); n <= last; n += 1) {
+        if (!fresh.has(n)) fresh.set(n, render(n));
       }
-      const nextLineChars =
-        lineChars + fresh.reduce((sum, l) => sum + JSON.stringify(l).length, 0);
-      const nextNumberChars = numberChars + String(match.number).length;
-      const size =
-        jsonArrayChars(nextLineChars, shown.size + fresh.length) +
-        jsonArrayChars(nextNumberChars, matchingLines.length + 1);
-      const lastChance = position === 0 && radius === 0;
-      if (size <= maxChars || lastChance) {
-        for (const line of fresh) shown.set(line.line, line);
+      const numbers = [...matchingLines, match.number];
+      const fits = size([...fresh.values()], numbers) <= maxChars;
+      if (fits || (position === 0 && around === 0)) {
+        fresh.forEach((line, n) => shown.set(n, line));
         matchingLines.push(match.number);
-        lineChars = nextLineChars;
-        numberChars = nextNumberChars;
-        added = true;
-        break;
+        return true;
       }
-    }
-    if (!added) break;
+      return false;
+    });
+    if (radius === undefined) break;
   }
 
   return {
@@ -118,7 +100,7 @@ export function searchLog(
   };
 }
 
-/** Counts every match, and keeps the position of the first 20: a big log may match on every line. */
+/** Counts every match, and keeps the first 20: a big log may match on every line. */
 function scan(
   lines: readonly string[],
   pattern: RegExp,
@@ -142,6 +124,13 @@ function scan(
     }
   }
   return { found, total };
+}
+
+function sumOfJson(items: unknown[]): number {
+  return items.reduce<number>(
+    (sum, item) => sum + JSON.stringify(item).length,
+    0,
+  );
 }
 
 function escapeForRegExp(text: string): string {

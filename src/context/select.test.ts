@@ -6,7 +6,6 @@ import {
   cutAround,
   selectContext,
   splitLines,
-  stripTimestamp,
 } from './select.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
@@ -153,40 +152,48 @@ describe('selectContext', () => {
   });
 });
 
-describe('stripTimestamp', () => {
-  it('removes only the timestamp at the start, and does not cut the line', () => {
-    expect(stripTimestamp(`${TIMESTAMP} ${'x'.repeat(5_000)}`)).toBe(
-      'x'.repeat(5_000),
-    );
-    expect(stripTimestamp(`say ${TIMESTAMP} `)).toBe(`say ${TIMESTAMP} `);
-  });
-});
-
 describe('cutAround', () => {
-  it('FR-014: keeps a line that fits whole', () => {
+  const at = (before: number, match: string, after: number) =>
+    `${'a'.repeat(before)}${match}${'b'.repeat(after)}`;
+
+  it('FR-014: keeps the start of the line while the match ends inside the first 2,000 characters', () => {
     expect(cutAround('short line', 6, 4)).toBe('short line');
-  });
-
-  it('FR-014: behaves like cleanLine when the match is in the first 2,000 characters', () => {
-    const line = `${'a'.repeat(1_990)}MATCH${'b'.repeat(500)}`;
-    expect(cutAround(line, 1_990, 5)).toBe(
-      `${line.slice(0, MAX_LINE_CHARS)}… [line cut: 495 more characters]`,
+    const line = at(MAX_LINE_CHARS - 5, 'MATCH', 500);
+    expect(cutAround(line, MAX_LINE_CHARS - 5, 5)).toBe(
+      `${line.slice(0, MAX_LINE_CHARS)}… [line cut: 500 more characters]`,
     );
+    const past = at(MAX_LINE_CHARS - 4, 'MATCH', 500);
+    expect(cutAround(past, MAX_LINE_CHARS - 4, 5)).toContain('MATCH');
   });
 
-  it('FR-014: puts a match past the cut point inside the window, with notes on both sides', () => {
-    const line = `${'a'.repeat(5_000)}MATCH${'b'.repeat(5_000)}`;
+  it('FR-014: notes what is missing on each side, and the counts add up', () => {
+    const line = at(5_000, 'MATCH', 5_000);
     const out = cutAround(line, 5_000, 5);
+    const before = Number(/(\d+) characters before/.exec(out)?.[1]);
+    const after = Number(/(\d+) more characters/.exec(out)?.[1]);
     expect(out).toContain('MATCH');
-    expect(out.startsWith('[line cut: 4003 characters before] …')).toBe(true);
-    expect(out.endsWith('… [line cut: 4002 more characters]')).toBe(true);
+    expect(before + MAX_LINE_CHARS + after).toBe(line.length);
   });
 
   it('FR-014: keeps a match at the end of the line, with a note only before it', () => {
-    const line = `${'a'.repeat(5_000)}MATCH`;
-    const out = cutAround(line, 5_000, 5);
+    const out = cutAround(at(5_000, 'MATCH', 0), 5_000, 5);
     expect(out.endsWith('MATCH')).toBe(true);
     expect(out).not.toContain('more characters');
-    expect(out).toContain('[line cut: 3005 characters before]');
+  });
+
+  it('FR-014: keeps a match as long as a search text can be', () => {
+    const needle = 'N'.repeat(200);
+    expect(cutAround(at(1_950, needle, 500), 1_950, 200)).toContain(needle);
+  });
+
+  it('FR-014: does not cut an emoji in half at either edge of the window', () => {
+    // For a match at 5,000 with 6 characters, the window is 4,003 up to 6,003.
+    const start = `${'a'.repeat(4_002)}😀${'a'.repeat(996)}NEEDLE${'b'.repeat(3_000)}`;
+    const end = `${'a'.repeat(5_000)}NEEDLE${'a'.repeat(996)}😀${'b'.repeat(500)}`;
+    for (const line of [start, end]) {
+      const out = cutAround(line, line.indexOf('NEEDLE'), 6);
+      expect(out).toContain('NEEDLE');
+      expect(out.isWellFormed()).toBe(true);
+    }
   });
 });

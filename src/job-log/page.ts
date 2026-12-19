@@ -18,10 +18,7 @@ export const RESULT_FACTS_RESERVE_CHARS = 1_000;
 export const DEFAULT_LINES_CHARS =
   MAX_RESULT_CHARS - RESULT_FACTS_RESERVE_CHARS;
 
-/**
- * What a JSON array takes: the brackets, a comma between items, and the items themselves.
- * `itemChars` is the sum of their JSON lengths.
- */
+/** What a JSON array takes: brackets, commas and the items, whose JSON lengths add up to `itemChars`. */
 export function jsonArrayChars(itemChars: number, items: number): number {
   return items === 0 ? 2 : itemChars + items + 1;
 }
