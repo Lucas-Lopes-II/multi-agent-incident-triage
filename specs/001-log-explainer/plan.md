@@ -39,9 +39,9 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
 ## How it works
 
 1. **Read** the file. Stop if it is empty, is not text, or is over 50 MB (FR-001, FR-002).
-2. **Redact** the whole log: remove the color codes, real or written as text (`\u001b[0m`), then
-   replace the secrets and count the matches by kind (GR-001). Any error stops the run before
-   anything is sent (GR-003). No flag can skip this step (GR-004).
+2. **Redact** the whole log: remove the color codes, real or written as text (`\u001b[0m`), and the
+   invisible characters, then replace the secrets and count the matches by kind (GR-001). Any error
+   stops the run before anything is sent (GR-003). No flag can skip this step (GR-004).
 3. **Select and format.** From the end of the log backwards, keep lines while they fit in
    80,000 characters and 85,000 bytes. Each line keeps its original number; timestamps are
    removed, a line over 2,000 characters is cut, with a note that says how much was left out, and

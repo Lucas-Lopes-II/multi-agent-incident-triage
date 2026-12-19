@@ -137,9 +137,10 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   (such as `PASSWORD`, `DB_PASS`, `SECRET`, `TOKEN`, `API_KEY` or `ENCRYPTION_KEY`), values of
   command-line flags with such a name (`--password=value` and `--password value`), and email
   addresses. Lists of arguments or headers (`['--password', 'value']`), names and values in
-  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes and escaped
-  text (such as a line break written as `\n`) SHALL NOT hide a secret. No set of patterns catches
-  every format: the clarifications list known examples that v1 does not cover.
+  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes, invisible
+  characters (such as a zero-width space) and escaped text (such as a line break written as `\n`)
+  SHALL NOT hide a secret. No set of patterns catches every format: the clarifications list known
+  examples that v1 does not cover.
 - GR-002 — The report SHALL NOT contain anything that was redacted.
 - GR-003 — IF redaction fails for any reason, THEN the explainer SHALL stop with an error and
   send nothing.
@@ -227,6 +228,8 @@ attack. The README's limitations section will say so.
   - a value on the line after its name, and YAML blocks (`password: |`);
   - a token with a line break in the middle, real or written as `\n`, or with an invisible
     character written as text there (`\u200b`), added on 2026-12-19;
+  - a secret next to other text with only an invisible character or a color code between them,
+    because removing it joins the two into one word, added on 2026-12-19;
   - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
   - the rest of an unquoted value with spaces, after its first word;
   - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
