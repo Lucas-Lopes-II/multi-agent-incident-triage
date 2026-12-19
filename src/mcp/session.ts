@@ -22,11 +22,8 @@ export type SessionOptions = {
   token: string;
   /** Tests replace the network with a fake. The default is the global fetch. */
   fetch?: typeof fetch;
-  /** The wall clock, in milliseconds. Tests set it. */
-  now?: () => number;
   /** The clock of the request counter. It must never go back. */
   monotonicNow?: () => number;
-  maxCacheBytes?: number;
 };
 
 export function createSession(options: SessionOptions): Session {
@@ -35,13 +32,9 @@ export function createSession(options: SessionOptions): Session {
     token: options.token,
     requestLimit: requests,
     ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.now ? { now: options.now } : {}),
   });
   const logs = createLogCache({
     load: (repository, jobId) => loadJobLog(github, repository, jobId),
-    ...(options.maxCacheBytes === undefined
-      ? {}
-      : { maxBytes: options.maxCacheBytes }),
   });
   return { github, requests, logs };
 }
