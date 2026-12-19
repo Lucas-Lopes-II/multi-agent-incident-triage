@@ -8,7 +8,7 @@ import {
 import { createLogger } from './logging/logger.ts';
 import { ModelCallError, type ModelCallProblem } from './model/client.ts';
 import { FAKE_USAGE, createFakeModel, type FakeReply } from './model/fake.ts';
-import type { ModelAnswer } from './report/schema.ts';
+import { Category, Confidence, type ModelAnswer } from './report/schema.ts';
 
 const log = [
   '##[group]Run npm ci',
@@ -201,6 +201,115 @@ describe('explainLog: the cost of a run', () => {
     expect(calls).toBe(2);
     expect(report?.status).toBe('failure found');
   });
+});
+
+describe('explainLog, letter case of the fixed values', () => {
+  const undetermined = {
+    status: 'could not determine',
+    summary: 'The Log Is Too Short.',
+    confidence: 'low',
+  };
+  const noFailure = {
+    status: 'no failure found',
+    summary: 'Every Step Passed.',
+    confidence: 'medium',
+  };
+
+  it.each([
+    ['failure found', validAnswer],
+    ['no failure found', noFailure],
+    ['could not determine', undetermined],
+  ])(
+    'FR-009: accepts "%s" with other capitals in one call',
+    async (status, answer) => {
+      for (const written of [
+        status.toUpperCase(),
+        status.replace(/^./, (c) => c.toUpperCase()),
+      ]) {
+        const { report, calls } = await explainWith([
+          { answer: { ...answer, status: written } },
+        ]);
+
+        expect(calls).toBe(1);
+        expect(report?.status).toBe(status);
+      }
+    },
+  );
+
+  it.each(Category.options)(
+    'FR-009: accepts the category "%s" with capitals',
+    async (category) => {
+      const { report, calls } = await explainWith([
+        { answer: { ...validAnswer, category: category.toUpperCase() } },
+      ]);
+
+      expect(calls).toBe(1);
+      expect(report).toMatchObject({ category });
+    },
+  );
+
+  it.each(Confidence.options)(
+    'FR-009: accepts the confidence "%s" with capitals',
+    async (confidence) => {
+      const { report, calls } = await explainWith([
+        { answer: { ...noFailure, confidence: confidence.toUpperCase() } },
+      ]);
+
+      expect(calls).toBe(1);
+      expect(report).toMatchObject({ confidence });
+    },
+  );
+
+  it('FR-009: keeps the capitals of the texts', async () => {
+    const answer = {
+      ...validAnswer,
+      confidence: 'High',
+      summary: 'NPM Could Not Find "Left-Pad".',
+      failedStep: 'Run NPM CI',
+      cause: 'The Registry Has No Such Package.',
+      nextSteps: [{ action: 'Fix The Name.', reason: 'It Is A Typo.' }],
+    };
+
+    const { report } = await explainWith([{ answer }]);
+
+    expect(report).toMatchObject({
+      summary: answer.summary,
+      failedStep: answer.failedStep,
+      cause: answer.cause,
+      nextSteps: answer.nextSteps,
+    });
+  });
+
+  it.each([
+    ['a wrong value', { confidence: 'Very High' }],
+    ['a value with spaces', { confidence: ' High ' }],
+    ['a misspelled value', { category: 'Test failures' }],
+    ['an unknown key', { Extra: 'x' }],
+  ])(
+    'FR-009: still refuses %s and uses the second try',
+    async (_name, change) => {
+      const { report, calls } = await explainWith([
+        { answer: { ...validAnswer, ...change } },
+        { answer: validAnswer },
+      ]);
+
+      expect(calls).toBe(2);
+      expect(report?.status).toBe('failure found');
+    },
+  );
+
+  it.each([null, 'High', 7, ['High']])(
+    'FR-009: refuses an answer that is not an object (%j) without throwing',
+    async (answer) => {
+      const { report, calls } = await explainWith([
+        { answer },
+        { answer: validAnswer },
+      ]);
+
+      expect(calls).toBe(2);
+      expect(report?.status).toBe('failure found');
+    },
+  );
 });
 
 describe('previewRequest', () => {
