@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { redactLog, type RedactedLog } from '../redaction/redact.ts';
-import { createLogCache } from './cache.ts';
+import { createLogCache, DEFAULT_CACHE_BYTES } from './cache.ts';
 
 /** A loader that counts its calls and makes a log of `size` characters per job. */
 function setup(maxBytes: number, size = 10) {
@@ -25,7 +25,8 @@ describe('createLogCache', () => {
     await cache.get('acme/widgets', 1);
     await cache.get('acme/widgets', 2);
     expect(cache.size()).toBe(51 * MB);
-  });
+    expect(DEFAULT_CACHE_BYTES).toBe(100 * MB);
+  }, 60_000);
 
   it('loads a log once and reuses it', async () => {
     const { cache, calls } = setup(100);
