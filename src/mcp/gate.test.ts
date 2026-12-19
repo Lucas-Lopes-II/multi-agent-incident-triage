@@ -65,17 +65,19 @@ function errorOf(result: { structuredContent: Record<string, unknown> }) {
 }
 
 describe('createGate', () => {
-  it('runs the tool and writes one record that names the repository as the settings spell it', async () => {
+  it('runs the tool, sends only the fields of its schema, and writes one record', async () => {
     const clock = [100, 142];
     const { gate, records } = setup(
-      () => ok(),
+      () => ({ ...ok(), leaked: secret }),
       () => clock.shift() ?? 0,
     );
 
     const result = await gate.call('made_up_tool', call);
 
     expect(result.isError).toBeUndefined();
+    // A field that the result schema doesn't know is dropped, in the data and in the text.
     expect(result.structuredContent).toEqual(ok());
+    expect(result.content[0].text).not.toContain(secret);
     expect(records()).toEqual([
       expect.objectContaining({
         event: 'tool.call.finished',
@@ -104,9 +106,8 @@ describe('createGate', () => {
     const second = await gate.call('made_up_tool', call);
 
     expect(second.isError).toBeUndefined();
-    const [one, two] = records();
-    expect(one?.['callId']).toEqual(expect.any(String));
-    expect(two?.['callId']).not.toBe(one?.['callId']);
+    const ids = records().map((record) => record['callId']);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('gives the tool the checked input and the repository as the settings spell it', async () => {
@@ -119,15 +120,6 @@ describe('createGate', () => {
     await gate.call('made_up_tool', { ...call, extra: 'dropped' });
 
     expect(seen).toEqual([call, 'Acme/Widgets']);
-  });
-
-  it('sends only the fields that the result schema knows', async () => {
-    const { gate } = setup(() => ({ ...ok(), leaked: secret }));
-
-    const result = await gate.call('made_up_tool', call);
-
-    expect(result.structuredContent).toEqual(ok());
-    expect(result.content[0].text).not.toContain(secret);
   });
 
   const bad = { repository: 'acme/widgets', jobId: secret, extra: secret };
