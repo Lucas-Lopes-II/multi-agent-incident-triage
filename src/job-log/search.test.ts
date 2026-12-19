@@ -156,7 +156,7 @@ describe('searchLog', () => {
       expect(at(exact - 1)).toEqual([5]);
     });
 
-    it('drops context lines from the first match one side at a time, and still adds later matches whole', () => {
+    it('drops context lines from the first match one line on each side at a time, and still adds later matches whole', () => {
       const big = 'c'.repeat(900);
       const one = searchLog(logOf([big, 'small', 'hit', 'small', big]), 'hit', {
         maxChars: 1_000,

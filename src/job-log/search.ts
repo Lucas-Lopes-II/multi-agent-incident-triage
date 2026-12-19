@@ -115,15 +115,9 @@ function scan(
   const found: number[] = [];
   let total = 0;
   for (const [index, raw] of lines.entries()) {
-    const line = stripTimestamp(raw);
-    if (found.length < MAX_MATCHES) {
-      if (pattern.test(line)) {
-        total += 1;
-        found.push(index + 1);
-      }
-    } else if (pattern.test(line)) {
-      total += 1;
-    }
+    if (!pattern.test(stripTimestamp(raw))) continue;
+    total += 1;
+    if (found.length < MAX_MATCHES) found.push(index + 1);
   }
   return { found, total };
 }
