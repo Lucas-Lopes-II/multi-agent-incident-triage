@@ -106,12 +106,34 @@ describe('readPage', () => {
   });
 
   it('counts the size on the JSON, where quotes and control characters grow', () => {
-    // Each of these characters takes six characters in JSON, not one.
-    const nasty = '"\\\t\u0001'.repeat(20);
+    // A quote, a backslash and a tab take two characters in JSON, and U+001F takes six. Redaction
+    // keeps U+001F on purpose, so it reaches the page.
+    const nasty = '"\\\t\u001f'.repeat(20);
     const log = logOf(50, () => nasty);
     const page = readPage(log, { start: 1, maxChars: 2_000 });
     expect(JSON.stringify(page.lines).length).toBeLessThanOrEqual(2_000);
     expect(page.nextPageStart).not.toBeNull();
+  });
+
+  it('uses a default limit that keeps the whole result under 20,000 characters', () => {
+    const log = logOf(300, () => 'z'.repeat(300));
+    const page = readPage(log, { start: 1 });
+    expect(page.lines.length).toBeLessThan(MAX_PAGE_LINES);
+    expect(JSON.stringify(page.lines).length).toBeLessThanOrEqual(19_000);
+    expect(page.nextPageStart).toBe(page.lines.length + 1);
+  });
+
+  it('counts the brackets and commas of the array, at the exact limit', () => {
+    const log = logOf(5, () => 'x'.repeat(10));
+    const three = JSON.stringify(
+      readPage(log, { start: 1, maxChars: 1_000 }).lines.slice(0, 3),
+    ).length;
+    expect(readPage(log, { start: 1, maxChars: three }).lines).toHaveLength(3);
+    expect(readPage(log, { start: 1, maxChars: three - 1 }).lines).toHaveLength(
+      2,
+    );
+    expect(readPage(log, { maxChars: three }).lines).toHaveLength(3);
+    expect(readPage(log, { maxChars: three - 1 }).lines).toHaveLength(2);
   });
 
   it('always moves forward, even when one line is bigger than the limit', () => {
@@ -158,6 +180,12 @@ describe('readPage', () => {
     expect(page.totalLines).toBe(450);
     expect(page.nextPageStart).toBeNull();
     expect(page.previousPageStart).toBe(251);
+  });
+
+  it('measures the last page by size when start is past the end', () => {
+    const log = logOf(3, () => 'x'.repeat(500));
+    const page = readPage(log, { start: 99, maxChars: 1_100 });
+    expect(page.previousPageStart).toBe(2);
   });
 
   it('refuses a start that is not a positive whole number', () => {

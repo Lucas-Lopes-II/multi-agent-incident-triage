@@ -47,7 +47,8 @@ export type PageOptions = {
  * the previous page is measured the same way backwards, so walking through the page starts
  * shows every line. A page always has at least one line when it can: a line that is alone
  * over the limit still goes out, because the next page could not start anywhere else. The
- * cut at 2,000 characters keeps such a line at a few thousand characters of JSON at most.
+ * cut at 2,000 characters keeps such a line under about 12,100 characters of JSON, when every
+ * character is one that JSON writes with six (as `\u001f`).
  */
 export function readPage(
   log: RedactedLog,
@@ -97,10 +98,10 @@ export function readPage(
 
 type Filled = { first: number; last: number; lines: PageLine[] };
 
-function filler(rawLines: readonly string[], maxChars: number) {
+function filler(redactedLines: readonly string[], maxChars: number) {
   const entry = (number: number): PageLine => ({
     line: number,
-    text: cleanLine(rawLines[number - 1] ?? ''),
+    text: cleanLine(redactedLines[number - 1] ?? ''),
   });
 
   // The array is "[" + entries joined by "," + "]", so the first line pays 2 and the rest 1 each.
@@ -112,7 +113,7 @@ function filler(rawLines: readonly string[], maxChars: number) {
     let chars = 0;
     for (
       let number = first;
-      number <= rawLines.length && lines.length < MAX_PAGE_LINES;
+      number <= redactedLines.length && lines.length < MAX_PAGE_LINES;
       number += 1
     ) {
       const line = entry(number);

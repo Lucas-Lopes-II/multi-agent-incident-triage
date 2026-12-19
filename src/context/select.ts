@@ -70,8 +70,8 @@ export function selectContext(log: string): SelectedContext {
 }
 
 /**
- * A line as every reader of a log sees it: without GitHub's timestamp, and cut at the limit with
- * a note (FR-014). Spec 002's pages use it too, so both specs shorten a line the same way.
+ * A line without GitHub's timestamp, cut at the limit with a note (spec 002, FR-014). The
+ * context of spec 001 and the pages of spec 002 both use it, so they shorten a line the same way.
  */
 export function cleanLine(line: string): string {
   return capLine(line.replace(ACTIONS_TIMESTAMP, ''));
