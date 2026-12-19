@@ -85,7 +85,7 @@ created: 2026-12-18
   - `src/job-log/`: ask for the job, check its repository and that it has finished, download,
     decode and redact. Nothing is written to disk, and the original is not kept.
   - Refs: FR-008, FR-012, FR-013.
-- [ ] **T07b · Keep logs in memory** — `feat(002): keep redacted logs in memory`
+- [x] **T07b · Keep logs in memory** — `feat(002): keep redacted logs in memory`
   - Keep at most 100 MB, drop the least recently used log first, and use the repository and the job
     id as the key. Two calls for the same log share one download, and a failed one is not kept.
   - Refs: FR-008, FR-012.
