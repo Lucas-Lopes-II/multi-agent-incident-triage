@@ -1,11 +1,13 @@
 ---
 name: implement
 description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
-argument-hint: <spec id, such as 001>
+argument-hint: <spec id, such as 001> [parallel, or a task id in the folder made for it]
 disable-model-invocation: true
 ---
 
-# Implement the next task of spec $ARGUMENTS
+# Implement the next task of a spec
+
+Arguments: $ARGUMENTS
 
 You orchestrate. The agents in `.claude/agents/` do the work. Keep your own context small: pass
 paths, task ids and pull request numbers, not file contents. The rules are in CLAUDE.md, under
@@ -14,12 +16,21 @@ paths, task ids and pull request numbers, not file contents. The rules are in CL
 The **feature branch** is named after the spec folder, such as `feature/002-secure-mcp-tools`. Every
 pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git").
 
+**With `parallel`,** follow [parallel.md](parallel.md) and not the steps below. It finds the tasks that can
+be built at the same time, and prepares one folder for each.
+
+**With a task id,** you are in one of those folders, already on the task's branch, while other tasks are
+built in other folders. Take that task, and don't switch or create a branch. Skip the rule about waiting
+pull requests. In its place, `node .claude/skills/implement/check-plan.js specs/<spec folder> <task id>`
+must say that it can run now. Tell the developer which files the plan gives to this task, and to report
+instead of touching another one.
+
 ## 1. Check, and stop to tell the maintainer if anything fails
 
 - The feature branch exists on GitHub. Run `git fetch origin`, switch to it and pull, because the
   approved files may not be on `main` yet.
 - `gh auth status` succeeds.
-- The spec, plan and tasks in `specs/$ARGUMENTS-*/` all say `status: approved`.
+- The spec, plan and tasks in `specs/<spec id>-*/` all say `status: approved`.
 - No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
 <feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
   request to `main` doesn't count: it stays open until the spec is done.
