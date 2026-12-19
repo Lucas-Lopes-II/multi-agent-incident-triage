@@ -5,8 +5,9 @@ import { ModelCallError } from './model/client.ts';
 import { FAKE_USAGE, createFakeModel, type FakeReply } from './model/fake.ts';
 import { redactLog } from './redaction/redact.ts';
 import type { ModelAnswer } from './report/schema.ts';
+import { fakeSecrets } from '../tests/support/fake-secrets.ts';
 
-const secret = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+const secret = fakeSecrets.githubToken();
 const rawLog = [
   '##[group]Run npm ci',
   `token: ${secret}`,
@@ -31,6 +32,9 @@ function options(script: readonly FakeReply[]) {
   return { model, logger };
 }
 
+// The type tests below do on purpose what the lint rules warn about: they build a value that
+// must not pass for a RedactedLog, and the type checker has to refuse it.
+/* eslint-disable @typescript-eslint/no-misused-spread, @typescript-eslint/no-unsafe-class-instance-assignment */
 describe('explainRedactedLog', () => {
   it('FR-007: gives the report of a redacted log, with the counts found when it was redacted', async () => {
     const redacted = redactLog(rawLog);
@@ -56,6 +60,23 @@ describe('explainRedactedLog', () => {
     expect(outcome).toMatchObject({ ok: true, report: viaText });
   });
 
+  it('FR-007: counts a call that threw something unexpected', async () => {
+    const model = {
+      model: 'fake',
+      explain: () => Promise.reject(new Error('boom')),
+    };
+    const logger = createLogger({ destination: { write: () => undefined } });
+    const outcome = await explainRedactedLog(redactLog(rawLog), {
+      model,
+      logger,
+    });
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      spent: { modelCalls: 1, costUsd: 0 },
+    });
+  });
+
   it('FR-007: gives the cost of a try that failed, and no report', async () => {
     const failure = new ModelCallError('refusal', 'The model refused.', {
       retryable: false,
@@ -79,6 +100,13 @@ describe('explainRedactedLog', () => {
     await outcome.catch(() => undefined);
   });
 
+  it('GR-001: the type checker refuses a copy of a redacted log with other text', async () => {
+    const copy = { ...redactLog('nothing to hide'), text: rawLog };
+    // @ts-expect-error A copy is not a RedactedLog, even with the same fields.
+    const outcome = explainRedactedLog(copy, options([{ answer }]));
+    await outcome.catch(() => undefined);
+  });
+
   it('GR-001: the type checker refuses an object that only looks redacted', async () => {
     const original = { text: rawLog, counts: {}, lines: rawLog.split('\n') };
     // @ts-expect-error Only redactLog can make a RedactedLog, whatever the shape.
@@ -86,6 +114,8 @@ describe('explainRedactedLog', () => {
     await outcome.catch(() => undefined);
   });
 });
+
+/* eslint-enable @typescript-eslint/no-misused-spread, @typescript-eslint/no-unsafe-class-instance-assignment */
 
 describe('redactLog', () => {
   it('FR-013: keeps the redacted text, its counts and its lines', () => {

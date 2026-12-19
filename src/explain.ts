@@ -130,8 +130,9 @@ async function explainRedacted(
 
   for (let attempt = 1; ; attempt += 1) {
     const callStartedAt = performance.now();
-    const result = await tryOnce(model, request, facts);
+    // Counted before the call: a client that throws something unexpected was still asked.
     spent.modelCalls = attempt;
+    const result = await tryOnce(model, request, facts);
     spent.costUsd += result.usage?.costUsd ?? 0;
     logger[result.ok ? 'info' : 'warn']('model.call.finished', {
       model: model.model,
@@ -165,7 +166,7 @@ async function explainRedacted(
   }
 }
 
-/** Redacts the log, selects the context and builds the request, with the facts to check the answer. */
+/** Selects the context and builds the request, with the facts to check the answer. */
 async function prepare(
   log: RedactedLog,
   logger: RunLogger,

@@ -11,20 +11,22 @@ export type RedactionResult = {
   counts: Partial<Record<SecretKind, number>>;
 };
 
-declare const redactedBrand: unique symbol;
+// A class that is not exported, used only as a type. Its private member makes the type nominal:
+// an object with the same fields, or a spread copy of a RedactedLog, does not fit it.
+class Redacted {
+  declare readonly text: string;
+  declare readonly counts: RedactionResult['counts'];
+  /** `text` split at its line breaks, so line numbers match the original log (FR-004). */
+  declare readonly lines: readonly string[];
+  declare private readonly redacted: true;
+}
 
 /**
- * A log that `redactLog` has already cleaned. The brand is not exported, so the type checker
- * refuses a plain string where a `RedactedLog` is needed: code that pages, searches or explains
- * a log can't be handed the original by mistake (GR-001, FR-013).
+ * A log that `redactLog` has already cleaned. Code that pages, searches or explains a log takes
+ * this type, so the type checker refuses the original text, or a copy with other text in it
+ * (GR-001, FR-013).
  */
-export type RedactedLog = Readonly<{
-  text: string;
-  counts: RedactionResult['counts'];
-  /** `text` split at its line breaks, so line numbers match the original log (FR-004). */
-  lines: readonly string[];
-  [redactedBrand]: true;
-}>;
+export type RedactedLog = Redacted;
 
 export class RedactionError extends Error {
   constructor(cause: unknown) {
@@ -85,7 +87,7 @@ export function redact(text: string): RedactionResult {
   }
 }
 
-/** Like `redact`, but the answer is a `RedactedLog`, the only way to make one. */
+/** Like `redact`, but the answer is a `RedactedLog`, which the type checker lets nothing else make. */
 export function redactLog(text: string): RedactedLog {
   const { text: redacted, counts } = redact(text);
   // The brand exists only in the type, so the one cast to it stays in this function.
