@@ -82,6 +82,22 @@ describe('guard-bash hook', () => {
     ],
     ['a delete on GitHub', 'gh api --method DELETE repos/o/r/git/refs/heads/x'],
     ['a delete with --method=', 'gh api --method=DELETE repos/o/r/issues/3'],
+    [
+      'a delete with -X before api',
+      'gh -X DELETE api repos/o/r/git/refs/heads/x',
+    ],
+    [
+      'a write with --method= before api',
+      'gh --method=PUT api repos/o/r/rulesets/1 -f enforcement=disabled',
+    ],
+    [
+      'a write with --hostname before api',
+      'gh --hostname github.com api -X PUT repos/o/r/rulesets/1 -f enforcement=disabled',
+    ],
+    [
+      'a pull request closed with a field before api',
+      'gh -f state=closed api -X PATCH repos/o/r/pulls/3',
+    ],
     ['a delete with -XDELETE', 'gh api -XDELETE repos/o/r/git/refs/heads/x'],
     [
       'a branch moved with PATCH',
@@ -355,6 +371,10 @@ describe('guard-bash hook', () => {
     [
       'a review comment with a body from a file',
       "gh api --method POST '/repos/{owner}/{repo}/issues/3/comments' --input comment.json",
+    ],
+    [
+      'a read with --hostname before api',
+      'gh --hostname github.com api repos/o/r/pulls/3',
     ],
     ['a read of a ref', 'gh api repos/o/r/git/refs/heads/x'],
     ['a read with fields', 'gh api -X GET search/issues -f q=repo:o/r'],

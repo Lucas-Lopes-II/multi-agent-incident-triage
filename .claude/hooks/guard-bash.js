@@ -21,6 +21,7 @@ function ghCommand(group, command) {
     String.raw`\bgh${GH_OPTIONS}(?:${group})${GH_OPTIONS}(?:${command})\b`,
   );
 }
+const callsApi = new RegExp(String.raw`\bgh${GH_OPTIONS}api\b`);
 const mergesPullRequest = ghCommand('pr', 'merge');
 const closesOrDeletes = ghCommand('pr|issue|repo', 'close|delete');
 // `new` is another name that gh has for `create`.
@@ -135,7 +136,7 @@ function reasonForSegment(command, onMain) {
   if (closesOrDeletes.test(command)) {
     return 'Leave closing and deleting things on GitHub to the maintainer.';
   }
-  if (/\bgh\s+api\b/.test(command)) return reasonForApiCall(command);
+  if (callsApi.test(command)) return reasonForApiCall(command);
   return undefined;
 }
 
