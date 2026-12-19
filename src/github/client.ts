@@ -9,7 +9,7 @@
 import { MAX_LOG_BYTES } from '../input/read-log.ts';
 import { scopesAreReadOnly } from './token-scopes.ts';
 import { usableLogLink } from './log-link.ts';
-import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
+import { REQUESTS_PER_MINUTE, type RequestLimit } from './request-limit.ts';
 
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
@@ -203,10 +203,10 @@ export interface GithubClientOptions {
   /** The clock, in milliseconds since 1970. Tests set it, so a wait is the same every time. */
   now?: () => number;
   /**
-   * The clock of our own request limit, in milliseconds. It must never go back, so the default
-   * is `performance.now`: unlike `Date.now`, a change of the computer's clock cannot move it.
+   * Our own limit on requests (NFR-004). The session owns it and passes it in, so that every
+   * client of a session counts on the same one.
    */
-  monotonicNow?: () => number;
+  requestLimit: RequestLimit;
 }
 
 export interface GithubClient {
@@ -449,9 +449,7 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     );
   }
 
-  const limit = createRequestLimit(
-    options.monotonicNow ?? performance.now.bind(performance),
-  );
+  const limit = options.requestLimit;
 
   /**
    * Counted before anything is sent and with no await in between, so calls that start together

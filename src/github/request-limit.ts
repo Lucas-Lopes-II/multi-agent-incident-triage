@@ -5,6 +5,8 @@
 export const REQUESTS_PER_MINUTE = 60;
 const WINDOW_MS = 60_000;
 
+export const monotonicClock = (): number => performance.now();
+
 export interface RequestLimit {
   /**
    * Counts one request that is about to be sent. Returns nothing when it may go, or the
@@ -13,6 +15,10 @@ export interface RequestLimit {
   take(): number | undefined;
 }
 
+/**
+ * `clock` must never go back, so a session uses `monotonicClock`: unlike `Date.now`, a change of
+ * the computer's clock cannot move it.
+ */
 export function createRequestLimit(
   clock: () => number,
   limit: number = REQUESTS_PER_MINUTE,

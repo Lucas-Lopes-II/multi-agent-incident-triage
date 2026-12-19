@@ -7,6 +7,7 @@ import {
 } from '../../tests/support/fake-github.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { createGithubClient, GithubRequestError } from './client.ts';
+import { createRequestLimit, monotonicClock } from './request-limit.ts';
 
 const token = fakeSecrets.githubToken();
 
@@ -19,6 +20,7 @@ function setup(options?: FakeGithubOptions) {
   const github = createFakeGithub(options);
   const client = createGithubClient({
     token,
+    requestLimit: createRequestLimit(monotonicClock),
     fetch: github.fetch,
     now: () => NOW_MS,
   });
@@ -285,14 +287,22 @@ describe('errors never hold the token, a URL or GitHub text', () => {
 
     let message = '';
     try {
-      createGithubClient({ token: bad });
+      createGithubClient({
+        token: bad,
+        requestLimit: createRequestLimit(monotonicClock),
+      });
     } catch (error) {
       message = (error as Error).message;
     }
 
     expect(message).not.toBe('');
     expect(message).not.toContain(token);
-    expect(() => createGithubClient({ token: '' })).toThrow();
+    expect(() =>
+      createGithubClient({
+        token: '',
+        requestLimit: createRequestLimit(monotonicClock),
+      }),
+    ).toThrow();
   });
 });
 
@@ -438,6 +448,7 @@ describe('a rate limit', () => {
     });
     const client = createGithubClient({
       token,
+      requestLimit: createRequestLimit(monotonicClock),
       fetch: github.fetch,
       now: () => NOW_MS + 500,
     });
@@ -497,7 +508,11 @@ describe('a rate limit', () => {
           },
         }),
       });
-      const client = createGithubClient({ token, fetch: github.fetch });
+      const client = createGithubClient({
+        token,
+        fetch: github.fetch,
+        requestLimit: createRequestLimit(monotonicClock),
+      });
 
       const error = await failureOf(client.get(['repos', 'acme', 'widgets']));
 
@@ -592,6 +607,7 @@ describe('a rate limit', () => {
     });
     const client = createGithubClient({
       token,
+      requestLimit: createRequestLimit(monotonicClock),
       fetch: github.fetch,
       now: () => now,
     });
@@ -701,6 +717,7 @@ describe('the time limit of 10 seconds', () => {
   it('stops waiting even when fetch ignores the abort signal', async () => {
     const client = createGithubClient({
       token,
+      requestLimit: createRequestLimit(monotonicClock),
       fetch: () => new Promise<Response>(() => undefined),
     });
 
@@ -711,6 +728,7 @@ describe('the time limit of 10 seconds', () => {
     let signal: AbortSignal | null | undefined;
     const client = createGithubClient({
       token,
+      requestLimit: createRequestLimit(monotonicClock),
       fetch: (_input, init) => {
         signal = init?.signal;
         return new Promise<Response>(() => undefined);

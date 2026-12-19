@@ -103,7 +103,7 @@ created: 2026-12-18
 
 ## Phase 3 — The server and its tools
 
-- [ ] **T10a · The session** — `feat(002): keep the state of a session in one object`
+- [x] **T10a · The session** — `feat(002): keep the state of a session in one object`
   - The session object, with the cache and the counters. The GitHub client uses the session's
     request counter, instead of making its own.
   - An id per call in the logger.

@@ -14,6 +14,7 @@ import {
   GithubRequestError,
   type GithubFailure,
 } from './client.ts';
+import { createRequestLimit, monotonicClock } from './request-limit.ts';
 
 const token = fakeSecrets.githubToken();
 
@@ -56,7 +57,7 @@ function setup({ first, second, monotonicNow }: Scenario = {}) {
   const client = createGithubClient({
     token,
     fetch: github.fetch,
-    ...(monotonicNow ? { monotonicNow } : {}),
+    requestLimit: createRequestLimit(monotonicNow ?? monotonicClock),
   });
   return { github, client };
 }
@@ -189,7 +190,11 @@ describe('downloading a log', () => {
 
   it('does not call a 410 of another request an expired log', async () => {
     const github = createFakeGithub({ answer: () => ({ status: 410 }) });
-    const client = createGithubClient({ token, fetch: github.fetch });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      requestLimit: createRequestLimit(monotonicClock),
+    });
 
     const error = await client
       .get(['repos', 'acme', 'widgets'])
@@ -201,7 +206,11 @@ describe('downloading a log', () => {
 
   it('still refuses a 302 for get and checkToken', async () => {
     const github = createFakeGithub({ answer: () => redirectTo(LINK) });
-    const client = createGithubClient({ token, fetch: github.fetch });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      requestLimit: createRequestLimit(monotonicClock),
+    });
 
     await expect(
       client.get(['repos', 'acme', 'widgets']),
@@ -409,6 +418,7 @@ describe('downloading a log', () => {
         );
       const client = createGithubClient({
         token,
+        requestLimit: createRequestLimit(monotonicClock),
         fetch: (input) =>
           Promise.resolve(
             input === LOGS_URL
