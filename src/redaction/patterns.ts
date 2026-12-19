@@ -173,12 +173,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'aws-access-key',
-    regex: /(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g,
+    regex: /(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}/g,
   },
   {
     kind: 'google-api-key',
-    // The key can end with "-", where \b does not work, so a lookahead closes it instead.
-    regex: /AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g,
+    regex: /AIza[A-Za-z0-9_-]{35}/g,
   },
   {
     kind: 'jwt',

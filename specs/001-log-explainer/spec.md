@@ -225,6 +225,8 @@ attack. The README's limitations section will say so.
 - 2026-12-02 — _Where does redaction stop in v1?_ Patterns can't catch every format. These are
   known examples that we accept, not a complete list, and the README will say the same:
   - a value on the line after its name, and YAML blocks (`password: |`);
+  - a token with a line break in the middle, real or written as `\n`, or with an invisible
+    character written as text there (`\u200b`), added on 2026-12-19;
   - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
   - the rest of an unquoted value with spaces, after its first word;
   - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);

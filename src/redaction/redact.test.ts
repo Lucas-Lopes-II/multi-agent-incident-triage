@@ -321,6 +321,60 @@ describe('redact: secrets found by their context', () => {
     });
   });
 
+  it.each([
+    ['a zero-width space', 0x200b],
+    ['a soft hyphen', 0xad],
+    ['a byte order mark', 0xfeff],
+    ['a right-to-left mark', 0x200f],
+    ['a variation selector', 0xfe0f],
+    ['a tag character', 0xe0041],
+    ['a bell', 0x07],
+    ['a backspace', 0x08],
+    ['a delete', 0x7f],
+    ['a C1 control', 0x9f],
+  ])(
+    'GR-001: %s between all characters does not hide a secret',
+    (_name, code) => {
+      const secret = fakeSecrets.password();
+      const log = [
+        ...fakeSecrets.privateKeyLines(),
+        fakeSecrets.githubToken(),
+        fakeSecrets.githubFineGrainedToken(),
+        fakeSecrets.awsAccessKey(),
+        fakeSecrets.googleApiKey(),
+        fakeSecrets.jwt(),
+        fakeSecrets.email(),
+        `Authorization: Bearer ${secret}`,
+        `postgres://app:${secret}@db`,
+        `DB_PASSWORD=${secret}`,
+        `--password ${secret}`,
+      ].join('\r\n');
+
+      const result = redact(log.split('').join(String.fromCodePoint(code)));
+
+      expect(result).toEqual(redact(log));
+      expect(Object.values(result.counts)).toEqual([1, 2, 1, 1, 1, 1, 1, 2, 1]);
+    },
+  );
+
+  it('keeps tabs, spaces and line breaks when it removes invisible characters', () => {
+    const log = 'a\tb  c\r\n\n\u00a0d\ve\f\u2028f';
+
+    expect(redact(`\u200b${log}\u200b`).text).toBe(log);
+  });
+
+  it.each([
+    ['a color code', `${ESC}[0m`],
+    ['an invisible character', '\u200b'],
+  ])('GR-001: text after a key and %s does not hide the key', (_name, end) => {
+    const log = `${fakeSecrets.awsAccessKey()}${end}A1 ${fakeSecrets.googleApiKey()}${end}a1`;
+
+    expect(redact(log)).toEqual({
+      text: '[REDACTED:aws-access-key]A1 [REDACTED:google-api-key]a1',
+      counts: { 'aws-access-key': 1, 'google-api-key': 1 },
+    });
+  });
+
   // In JSON and in Python's output, a line break is two characters, and its "n" touches what
   // comes next.
   it.each([

@@ -189,6 +189,8 @@ of the 26 grades and would have raised the other two.
 is incomplete:
 
 - a value on the line after its name, and YAML blocks (`password: |`);
+- a token with a line break in the middle, real or written as `\n`, or with an invisible character
+  written as text there (`\u200b`);
 - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
 - the rest of an unquoted value with spaces, after its first word;
 - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);

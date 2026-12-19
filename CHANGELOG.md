@@ -11,6 +11,12 @@ What changed for people who use this project, newest first. The format follows
 - `npm run eval:grade` shows the count behind each percentage, how many distinct failures are behind
   the failed jobs, and how many variants got the same answer as their base log.
 
+### Security
+
+- Redaction finds a secret that has invisible characters in it, such as a zero-width space. They are
+  removed from the log first, like color codes.
+- Redaction finds an AWS or Google key with other text right after it, or after its color code.
+
 ### Fixed
 
 - A right answer from the model is no longer refused, and no longer costs a second call, when it
