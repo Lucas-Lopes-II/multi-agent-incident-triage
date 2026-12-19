@@ -89,7 +89,7 @@ created: 2026-12-18
   - Keep at most 100 MB, drop the least recently used log first, and use the repository and the job
     id as the key. Two calls for the same log share one download, and a failed one is not kept.
   - Refs: FR-008, FR-012.
-- [ ] **T08 · Pages and cut lines** — `feat(002): page through a log without skipping a line`
+- [x] **T08 · Pages and cut lines** — `feat(002): page through a log without skipping a line`
   - Remove timestamps, and cut lines at 2,000 characters with a note.
   - A page from a given line, or the last one: at most 200 lines, and it ends early at the size
     limit, counted on the final JSON. It says where the previous and next pages start.
