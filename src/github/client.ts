@@ -81,9 +81,9 @@ const MESSAGES: Record<
   // The storage host is not the GitHub API: what it answers says nothing about the token, the
   // repository or GitHub's limits, so the message says none of that.
   'log-download':
-    "The log could not be downloaded. Each try gets a new link, so ask again in a moment. If it happens again, check that the network lets this computer reach the storage of GitHub's logs.",
+    "The log could not be downloaded. Each try gets a new link, so ask again in a moment. If it happens again, open the job on GitHub. The network can also be blocking the storage of GitHub's logs.",
   'log-timeout':
-    'The log did not arrive within 60 seconds. Try again in a moment.',
+    'The log did not arrive within 60 seconds. Try again in a moment. If it happens again, open the job on GitHub.',
   'log-too-large':
     'The log is over 50 MB, which is the limit. This server cannot read it: open the job on GitHub instead.',
 };
@@ -389,28 +389,55 @@ async function fetchLog(
 
   const reader: ReadableStreamDefaultReader<Uint8Array> =
     response.body.getReader();
-  const pieces: Uint8Array[] = [];
-  let size = 0;
+  const log = createLogBuffer();
   for (;;) {
     const result = await reader.read();
     if (result.done) break;
-    const piece = result.value;
-    size += piece.length;
-    if (size > MAX_LOG_BYTES) {
+    // Checked before the copy, so a piece that goes over the limit is never written.
+    if (log.size + result.value.length > MAX_LOG_BYTES) {
       // Not awaited: closing a connection that went quiet can wait forever. The caller aborts
       // the request, and the rest of the log never arrives.
       reader.cancel().catch(() => undefined);
       throw new GithubRequestError('log-too-large');
     }
-    pieces.push(piece);
+    log.add(result.value);
   }
-  const log = new Uint8Array(size);
-  let offset = 0;
-  for (const piece of pieces) {
-    log.set(piece, offset);
-    offset += piece.length;
-  }
-  return log;
+  return log.bytes();
+}
+
+/**
+ * Keeps the pieces of a log in one buffer that starts at 1 MB and doubles when it is full, never
+ * past `MAX_LOG_BYTES`. A list of pieces would cost about 450 bytes for each one, however small,
+ * and a slow server can send one byte at a time. The caller checks the size before `add`.
+ */
+function createLogBuffer(): {
+  readonly size: number;
+  add(piece: Uint8Array): void;
+  bytes(): Uint8Array;
+} {
+  let buffer = new Uint8Array(1024 * 1024);
+  let size = 0;
+  return {
+    get size() {
+      return size;
+    },
+    add(piece) {
+      if (size + piece.length > buffer.length) {
+        const grown = new Uint8Array(
+          Math.min(
+            Math.max(buffer.length * 2, size + piece.length),
+            MAX_LOG_BYTES,
+          ),
+        );
+        grown.set(buffer.subarray(0, size));
+        buffer = grown;
+      }
+      buffer.set(piece, size);
+      size += piece.length;
+    },
+    // A copy, so that the result holds no spare bytes of the buffer.
+    bytes: () => buffer.slice(0, size),
+  };
 }
 
 export function createGithubClient(options: GithubClientOptions): GithubClient {

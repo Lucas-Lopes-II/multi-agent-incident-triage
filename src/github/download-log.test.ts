@@ -300,6 +300,19 @@ describe('downloading a log', () => {
     expect(await download(empty.client)).toHaveLength(0);
   });
 
+  it('grows its buffer more than once for uneven pieces, and keeps no spare bytes', async () => {
+    const sizes = [700_000, 1_500_000, 3, 5_000_000, 100, 0, 2_000_001];
+    const parts = sizes.map((size, i) => new Uint8Array(size).fill(i + 1));
+    const { client } = setup({
+      second: { stream: piecesBody((i) => parts[i]) },
+    });
+
+    const log = await download(client);
+
+    expect(Buffer.from(log).equals(Buffer.concat(parts))).toBe(true);
+    expect(log.buffer.byteLength).toBe(log.length);
+  });
+
   it('accepts a log of exactly 50 MB', async () => {
     expect(MAX_LOG_BYTES).toBe(50 * MB);
     const { client } = setup({
@@ -309,6 +322,7 @@ describe('downloading a log', () => {
     const log = await download(client);
 
     expect(log).toHaveLength(MAX_LOG_BYTES);
+    expect(log.buffer.byteLength).toBe(MAX_LOG_BYTES);
     expect([log[0], log[MAX_LOG_BYTES - 1]]).toEqual([7, 7]);
   });
 
