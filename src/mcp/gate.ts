@@ -28,20 +28,6 @@ export type Tool = {
   run(input: unknown, context: ToolContext): Promise<Record<string, unknown>>;
 };
 
-/** Defines a tool whose `run` gets the input typed by its own schema. */
-export function defineTool<S extends z.ZodType<{ repository: string }>>(tool: {
-  name: string;
-  inputSchema: S;
-  resultSchema: z.ZodType<Record<string, unknown>>;
-  run(
-    input: z.output<S>,
-    context: ToolContext,
-  ): Promise<Record<string, unknown>>;
-}): Tool {
-  // `run` only ever gets what `inputSchema` parsed, so typing it as `unknown` is safe.
-  return tool;
-}
-
 export type Gate = {
   call(name: string, args: unknown): Promise<ToolResult>;
 };

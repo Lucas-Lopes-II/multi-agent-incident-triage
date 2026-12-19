@@ -20,6 +20,7 @@ describe('results', () => {
     });
 
     expect(plain.isError).toBe(true);
+    expect(JSON.parse(plain.content[0].text)).toEqual(plain.structuredContent);
     expect(plain.structuredContent).toEqual({
       formatVersion: 1,
       error: { code: 'a', message: 'Check.' },

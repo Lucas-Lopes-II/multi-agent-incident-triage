@@ -6,7 +6,7 @@ import { GithubRequestError } from '../github/client.ts';
 import { JobLogError } from '../job-log/load.ts';
 import { MAX_RESULT_CHARS } from '../job-log/page.ts';
 import { createLogger } from '../logging/logger.ts';
-import { createGate, defineTool, type ToolContext } from './gate.ts';
+import { createGate, type Tool, type ToolContext } from './gate.ts';
 import { createSession } from './session.ts';
 
 const secret = fakeSecrets.githubToken();
@@ -29,15 +29,15 @@ function setup(
 ) {
   const lines: string[] = [];
   let ran = 0;
-  const tool = defineTool({
+  const tool: Tool = {
     name: 'made_up_tool',
     inputSchema,
     resultSchema,
     run: (input, context) => {
       ran += 1;
-      return Promise.resolve(run(input, context));
+      return Promise.resolve(run(inputSchema.parse(input), context));
     },
-  });
+  };
   const gate = createGate({
     session: createSession({ token: secret, fetch: createFakeGithub().fetch }),
     tools: [tool],
@@ -88,6 +88,25 @@ describe('createGate', () => {
         callId: expect.any(String) as unknown,
       }),
     ]);
+  });
+
+  it('gives each call its own id, and keeps working after an unexpected error', async () => {
+    let first = true;
+    const { gate, records } = setup(() => {
+      if (first) {
+        first = false;
+        throw new Error('boom');
+      }
+      return ok();
+    });
+
+    await gate.call('made_up_tool', call);
+    const second = await gate.call('made_up_tool', call);
+
+    expect(second.isError).toBeUndefined();
+    const [one, two] = records();
+    expect(one?.['callId']).toEqual(expect.any(String));
+    expect(two?.['callId']).not.toBe(one?.['callId']);
   });
 
   it('gives the tool the checked input and the repository as the settings spell it', async () => {
