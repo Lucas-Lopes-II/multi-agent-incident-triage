@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { redactLog, type RedactedLog } from '../redaction/redact.ts';
-import { createLogCache, DEFAULT_CACHE_BYTES } from './cache.ts';
+import { createLogCache } from './cache.ts';
 
 /** A loader that counts its calls and makes a log of `size` characters per job. */
 function setup(maxBytes: number, size = 10) {
@@ -17,8 +17,14 @@ function setup(maxBytes: number, size = 10) {
 }
 
 describe('createLogCache', () => {
-  it('holds 100 MB by default', () => {
-    expect(DEFAULT_CACHE_BYTES).toBe(100 * 1024 * 1024);
+  it('keeps at most 100 MB when no limit is given', async () => {
+    const MB = 1024 * 1024;
+    // One object serves both ids, so the test builds 51 MB of text only once.
+    const big = redactLog('x'.repeat(51 * MB));
+    const cache = createLogCache({ load: () => Promise.resolve(big) });
+    await cache.get('acme/widgets', 1);
+    await cache.get('acme/widgets', 2);
+    expect(cache.size()).toBe(51 * MB);
   });
 
   it('loads a log once and reuses it', async () => {
@@ -103,6 +109,24 @@ describe('createLogCache', () => {
     });
     await cache.get('acme/widgets', 1);
     expect(cache.size()).toBe(20);
+  });
+
+  it('keeps logs that add up to exactly the limit', async () => {
+    const { cache, calls } = setup(20);
+    await cache.get('acme/widgets', 1);
+    await cache.get('acme/widgets', 2);
+    expect(cache.size()).toBe(20);
+    await cache.get('acme/widgets', 1);
+    await cache.get('acme/widgets', 2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps a log that is exactly the limit', async () => {
+    const { cache, calls } = setup(10);
+    await cache.get('acme/widgets', 1);
+    await cache.get('acme/widgets', 1);
+    expect(cache.size()).toBe(10);
+    expect(calls).toHaveLength(1);
   });
 
   it('answers a log bigger than the limit without keeping it', async () => {

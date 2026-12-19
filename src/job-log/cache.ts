@@ -4,7 +4,12 @@ import type { RedactedLog } from '../redaction/redact.ts';
 export const DEFAULT_CACHE_BYTES = 100 * 1024 * 1024;
 
 export type LogCache = {
-  /** The log of a job: from memory if it is there, otherwise loaded once. */
+  /**
+   * The log of a job: from memory if it is there, otherwise loaded once. `repository` is the
+   * name as the settings spell it, which the allowed list returns. The key ignores case, but
+   * `toLowerCase()` also turns a look-alike such as the Kelvin sign into `k`, so a name that
+   * did not come from that list could reach the log of a real one.
+   */
   get: (repository: string, jobId: number) => Promise<RedactedLog>;
   /** The bytes of text that the cache holds now. */
   size: () => number;
@@ -18,7 +23,8 @@ type Options = {
 /**
  * Keeps redacted logs in memory only, and drops the least recently used one first (FR-012).
  * The key holds the repository and the job id, so a log is never read through another
- * repository (FR-008). The size is that of the text in UTF-8, the part that is large.
+ * repository (FR-008). The size is that of the text in UTF-8, as the plan sets it. The array of
+ * lines is not counted, and it can take more room than the text when the lines are very short.
  */
 export function createLogCache({
   maxBytes = DEFAULT_CACHE_BYTES,
