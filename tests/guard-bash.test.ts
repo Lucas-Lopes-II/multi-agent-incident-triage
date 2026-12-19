@@ -17,7 +17,7 @@ describe('guard-bash hook', () => {
   const repos: Record<string, string> = {};
 
   beforeAll(async () => {
-    for (const branch of ['main', 'feature/001-x']) {
+    for (const branch of ['main', 'feature/001-x', 'autopilot/001-x']) {
       const dir = await mkdtemp(join(tmpdir(), 'guard-bash-'));
       execFileSync('git', ['init', '--quiet', '--initial-branch', branch, dir]);
       repos[branch] = dir;
@@ -324,6 +324,24 @@ describe('guard-bash hook', () => {
     ['a push', 'git push'],
   ])('blocks %s on main', (_case, command) => {
     expect(run(command, 'main').status).toBe(2);
+  });
+
+  it.each([
+    ['a push', 'git push -u origin HEAD'],
+    ['a pull request', 'npm test && gh pr create --title x'],
+    ['an eval run', 'npm run eval'],
+    ['the API key', 'node --env-file-if-exists=.env src/cli.ts job.log'],
+  ])('blocks %s in a practice run', (_case, command) => {
+    expect(run(command, 'autopilot/001-x').status).toBe(2);
+    expect(run(command).status).toBe(0);
+  });
+
+  it.each([
+    ['a commit', 'git commit -m "feat(001): add x"'],
+    ['a check', 'npm run eval:grade'],
+    ['a preview', 'node src/cli.ts job.log --preview'],
+  ])('allows %s in a practice run', (_case, command) => {
+    expect(run(command, 'autopilot/001-x').status).toBe(0);
   });
 
   it.each([

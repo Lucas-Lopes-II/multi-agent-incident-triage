@@ -128,8 +128,12 @@ This is a public portfolio project: recruiters and engineers read every file and
 4. The maintainer reviews the pull request and merges it, after the workflow's last message: a
    "Ready to merge" comment can come before another round.
 
-The workflow also stops for the maintainer before anything that costs money (like an eval
-run), a task marked **(maintainer)**, and any spec, plan or tasks file that isn't approved.
+`/autopilot <spec id>` is a practice run of the same work with nobody in the middle. It stays on a
+local branch, where a script and hidden scenarios judge the code before the reviewer does. It
+measures what they miss, and it never replaces the pull request.
+
+Both stop for the maintainer before anything that costs money (like an eval run), a task marked
+**(maintainer)**, and any spec, plan or tasks file that isn't approved.
 A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites, AI
 attribution and any `gh api` write that the workflow doesn't need, before they run.
 

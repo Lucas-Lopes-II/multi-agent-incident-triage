@@ -140,13 +140,27 @@ function reasonForSegment(command, onMain) {
   return undefined;
 }
 
+/** Returns why a command must not run in a practice run of /autopilot, or undefined. */
+function reasonInPractice(command) {
+  if (isPush.test(command) || /\bgh\s/.test(command)) {
+    return 'A practice run stays on this computer: no pushes and nothing on GitHub.';
+  }
+  if (/\bnpm\s+run\s+eval(?![\w:-])|--env-file/.test(command)) {
+    return 'A practice run never spends money.';
+  }
+  return undefined;
+}
+
 /** Returns why the command must not run on this branch, or undefined if it may. */
 function reasonToBlock(command, branch) {
   const onMain = branch === 'main' || branch === 'master';
+  const inPractice = branch.startsWith('autopilot/');
   const structure = withoutText(command);
   const segments = structure.split(/&&|\|\||[;|\n]/);
   for (const segment of segments) {
-    const reason = reasonForSegment(segment, onMain);
+    const reason =
+      reasonForSegment(segment, onMain) ??
+      (inPractice ? reasonInPractice(segment) : undefined);
     if (reason !== undefined) return reason;
   }
   // The message text is what this rule reads, so it checks the whole command.
