@@ -108,7 +108,7 @@ created: 2026-12-18
     request counter, instead of making its own.
   - An id per call in the logger.
   - Refs: FR-012, GR-007, NFR-004.
-- [ ] **T10b · The gate** — `feat(002): send every tool call through one gate`
+- [x] **T10b · The gate** — `feat(002): send every tool call through one gate`
   - `src/mcp/gate.ts` and `result.ts`: check the input, look up the repository, run the tool, check
     the result's schema and size, and write one `tool.call.finished` record. Any other error
     becomes a fixed message.
