@@ -60,7 +60,7 @@ created: 2026-12-18
   - Prepare `client.ts`: its timer, request limit and refusals become shared functions. Its
     behavior and its tests don't change.
   - Refs: GR-005.
-- [ ] **T05b · Follow the link to a log** —
+- [x] **T05b · Follow the link to a log** —
       `feat(002): follow a log's link without sending the token`
   - Ask GitHub for a job's log, and follow the link it gives in a second request, with no token
     and no more redirects. Only a link that passes T05a's rules is followed. Until T05c, it has
