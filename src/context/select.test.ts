@@ -3,8 +3,10 @@ import {
   CONTEXT_BUDGET_BYTES,
   CONTEXT_BUDGET_CHARS,
   MAX_LINE_CHARS,
+  cutAround,
   selectContext,
   splitLines,
+  stripTimestamp,
 } from './select.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
@@ -148,5 +150,43 @@ describe('selectContext', () => {
       `1\tfirst line\n2\t${'x'.repeat(MAX_LINE_CHARS)}… [line cut: ${String(cut)} more characters]`,
     );
     expect(context.linesSeen).toEqual([{ from: 1, to: 2 }]);
+  });
+});
+
+describe('stripTimestamp', () => {
+  it('removes only the timestamp at the start, and does not cut the line', () => {
+    expect(stripTimestamp(`${TIMESTAMP} ${'x'.repeat(5_000)}`)).toBe(
+      'x'.repeat(5_000),
+    );
+    expect(stripTimestamp(`say ${TIMESTAMP} `)).toBe(`say ${TIMESTAMP} `);
+  });
+});
+
+describe('cutAround', () => {
+  it('FR-014: keeps a line that fits whole', () => {
+    expect(cutAround('short line', 6, 4)).toBe('short line');
+  });
+
+  it('FR-014: behaves like cleanLine when the match is in the first 2,000 characters', () => {
+    const line = `${'a'.repeat(1_990)}MATCH${'b'.repeat(500)}`;
+    expect(cutAround(line, 1_990, 5)).toBe(
+      `${line.slice(0, MAX_LINE_CHARS)}… [line cut: 495 more characters]`,
+    );
+  });
+
+  it('FR-014: puts a match past the cut point inside the window, with notes on both sides', () => {
+    const line = `${'a'.repeat(5_000)}MATCH${'b'.repeat(5_000)}`;
+    const out = cutAround(line, 5_000, 5);
+    expect(out).toContain('MATCH');
+    expect(out.startsWith('[line cut: 4003 characters before] …')).toBe(true);
+    expect(out.endsWith('… [line cut: 4002 more characters]')).toBe(true);
+  });
+
+  it('FR-014: keeps a match at the end of the line, with a note only before it', () => {
+    const line = `${'a'.repeat(5_000)}MATCH`;
+    const out = cutAround(line, 5_000, 5);
+    expect(out.endsWith('MATCH')).toBe(true);
+    expect(out).not.toContain('more characters');
+    expect(out).toContain('[line cut: 3005 characters before]');
   });
 });
