@@ -7,7 +7,7 @@ import {
   type ModelUsage,
 } from './model/client.ts';
 import { PROMPT_VERSION, buildRequest, loadPrompt } from './model/request.ts';
-import { redact } from './redaction/redact.ts';
+import { redactLog, type RedactedLog } from './redaction/redact.ts';
 import { InvalidAnswerError, assembleReport } from './report/assemble.ts';
 import { lowerCaseFixedValues } from './report/letter-case.ts';
 import { ModelAnswer, type Report } from './report/schema.ts';
@@ -31,7 +31,7 @@ export type ExplainOptions = {
   logger: RunLogger;
 };
 
-type Spent = { modelCalls: number; costUsd: number };
+export type Spent = { modelCalls: number; costUsd: number };
 
 type Facts = {
   redactedLog: string;
@@ -52,8 +52,36 @@ type Attempt =
 /** Turns the text of one job log into a report, or throws: redact, select, call, check. */
 export async function explainLog(
   log: string,
-  { model, logger }: ExplainOptions,
+  options: ExplainOptions,
 ): Promise<Report> {
+  const outcome = await run(() => redactLog(log), options);
+  if (!outcome.ok) {
+    throw outcome.error;
+  }
+  return outcome.report;
+}
+
+/** How a run ended. The cost is there for a failed run too, because the calls were paid. */
+export type ExplainOutcome =
+  | { ok: true; report: Report; spent: Spent }
+  | { ok: false; error: unknown; spent: Spent };
+
+/**
+ * The second entrance of the pipeline, for a log that is already redacted: the report keeps
+ * the counts that `redactLog` found, which redacting twice would lose. It never throws; a run
+ * that ends without a report comes back as `ok: false`, with what it spent.
+ */
+export function explainRedactedLog(
+  log: RedactedLog,
+  options: ExplainOptions,
+): Promise<ExplainOutcome> {
+  return run(() => log, options);
+}
+
+async function run(
+  source: () => RedactedLog,
+  { model, logger }: ExplainOptions,
+): Promise<ExplainOutcome> {
   const startedAt = performance.now();
   const spent: Spent = { modelCalls: 0, costUsd: 0 };
   logger.info('run.started', {
@@ -62,13 +90,13 @@ export async function explainLog(
   });
 
   try {
-    const report = await explainRedacted(log, model, logger, spent);
+    const report = await explainRedacted(source(), model, logger, spent);
     logger.info('run.finished', {
       outcome: report.status,
       ...spent,
       durationMs: since(startedAt),
     });
-    return report;
+    return { ok: true, report, spent };
   } catch (error) {
     logger.error('run.finished', {
       outcome: 'no report',
@@ -76,7 +104,7 @@ export async function explainLog(
       ...spent,
       durationMs: since(startedAt),
     });
-    throw error;
+    return { ok: false, error, spent };
   }
 }
 
@@ -88,12 +116,12 @@ export async function previewRequest(
   log: string,
   { logger }: { logger: RunLogger },
 ): Promise<ModelRequest> {
-  const { request } = await prepare(log, logger);
+  const { request } = await prepare(redactLog(log), logger);
   return request;
 }
 
 async function explainRedacted(
-  log: string,
+  log: RedactedLog,
   model: ModelClient,
   logger: RunLogger,
   spent: Spent,
@@ -102,8 +130,9 @@ async function explainRedacted(
 
   for (let attempt = 1; ; attempt += 1) {
     const callStartedAt = performance.now();
-    const result = await tryOnce(model, request, facts);
+    // Counted before the call: a client that throws something unexpected was still asked.
     spent.modelCalls = attempt;
+    const result = await tryOnce(model, request, facts);
     spent.costUsd += result.usage?.costUsd ?? 0;
     logger[result.ok ? 'info' : 'warn']('model.call.finished', {
       model: model.model,
@@ -137,14 +166,14 @@ async function explainRedacted(
   }
 }
 
-/** Redacts the log, selects the context and builds the request, with the facts to check the answer. */
+/** Selects the context and builds the request, with the facts to check the answer. */
 async function prepare(
-  log: string,
+  log: RedactedLog,
   logger: RunLogger,
 ): Promise<{ request: ModelRequest; facts: Facts }> {
-  // The first step, with no way around it: nothing below ever sees the original log
-  // (GR-001, GR-004). A redaction error ends the run before anything is sent (GR-003).
-  const { text: redactedLog, counts: redacted } = redact(log);
+  // Nothing below ever sees the original log: its type says it is redacted already
+  // (GR-001, GR-004). A redaction error ended the run before anything was sent (GR-003).
+  const { text: redactedLog, counts: redacted } = log;
   logger.info('log.redacted', { redacted });
 
   const context = selectContext(redactedLog);

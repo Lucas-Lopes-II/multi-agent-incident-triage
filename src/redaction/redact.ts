@@ -1,3 +1,4 @@
+import { splitLines } from '../context/select.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -9,6 +10,23 @@ export type RedactionResult = {
   /** How many secrets of each kind were replaced. Kinds that were not found are left out. */
   counts: Partial<Record<SecretKind, number>>;
 };
+
+// A class that is not exported, used only as a type. Its private member makes the type nominal:
+// an object with the same fields, or a spread copy of a RedactedLog, does not fit it.
+class Redacted {
+  declare readonly text: string;
+  declare readonly counts: RedactionResult['counts'];
+  /** `text` split at its line breaks, so line numbers match the original log (FR-004). */
+  declare readonly lines: readonly string[];
+  declare private readonly redacted: true;
+}
+
+/**
+ * A log that `redactLog` has already cleaned. Code that pages, searches or explains a log takes
+ * this type, so the type checker refuses the original text, or a copy with other text in it
+ * (GR-001, FR-013).
+ */
+export type RedactedLog = Redacted;
 
 export class RedactionError extends Error {
   constructor(cause: unknown) {
@@ -67,6 +85,17 @@ export function redact(text: string): RedactionResult {
   } catch (error) {
     throw new RedactionError(error);
   }
+}
+
+/** Like `redact`, but the answer is a `RedactedLog`, which the type checker lets nothing else make. */
+export function redactLog(text: string): RedactedLog {
+  const { text: redacted, counts } = redact(text);
+  // The brand exists only in the type, so the one cast to it stays in this function.
+  return {
+    text: redacted,
+    counts,
+    lines: splitLines(redacted),
+  } as unknown as RedactedLog;
 }
 
 function replaceSecrets(
