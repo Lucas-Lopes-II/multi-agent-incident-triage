@@ -6,15 +6,15 @@ What changed for people who use this project, newest first. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- A right answer from the model is no longer refused, and no longer costs a second call, when it writes
-  the status, category or confidence with other capitals, such as "High".
-
 ### Changed
 
 - `npm run eval:grade` shows the count behind each percentage, how many distinct failures are behind
   the failed jobs, and how many variants got the same answer as their base log.
+
+### Fixed
+
+- A right answer from the model is no longer refused, and no longer costs a second call, when it
+  writes the status, category or confidence with other capitals, such as "High".
 
 ## [0.1.0] - 2026-12-17
 

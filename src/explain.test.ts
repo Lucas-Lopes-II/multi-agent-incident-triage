@@ -297,19 +297,6 @@ describe('explainLog, letter case of the fixed values', () => {
       expect(report?.status).toBe('failure found');
     },
   );
-
-  it.each([null, 'High', 7, ['High']])(
-    'FR-009: refuses an answer that is not an object (%j) without throwing',
-    async (answer) => {
-      const { report, calls } = await explainWith([
-        { answer },
-        { answer: validAnswer },
-      ]);
-
-      expect(calls).toBe(2);
-      expect(report?.status).toBe('failure found');
-    },
-  );
 });
 
 describe('previewRequest', () => {

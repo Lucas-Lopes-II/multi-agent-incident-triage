@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { lowerCaseFixedValues } from './letter-case.ts';
-import { Category, Confidence } from './schema.ts';
+import { Category, Confidence, ModelAnswer } from './schema.ts';
 
 describe('lowerCaseFixedValues', () => {
   it('FR-009: every fixed value is written in lower case, so the fix cannot break one', () => {
-    for (const value of [...Category.options, ...Confidence.options]) {
+    const statuses = ModelAnswer.options.map(({ shape }) => shape.status.value);
+    for (const value of [
+      ...statuses,
+      ...Category.options,
+      ...Confidence.options,
+    ]) {
       expect(value).toBe(value.toLowerCase());
     }
   });
