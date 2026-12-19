@@ -133,6 +133,10 @@ run), a task marked **(maintainer)**, and any spec, plan or tasks file that isn'
 A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history rewrites, AI
 attribution and any `gh api` write that the workflow doesn't need, before they run.
 
+When a window gets long, `/handoff` writes a note for the next one in `.handoff/`, which git
+ignores, and an agent that saw nothing of the conversation checks it. Another hook
+(`.claude/hooks/context-watch.js`) tells the maintainer when it is time.
+
 ## Commands
 
 Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
