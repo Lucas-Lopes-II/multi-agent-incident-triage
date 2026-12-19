@@ -114,11 +114,12 @@ This is a public portfolio project: recruiters and engineers read every file and
 
 ## Agent workflow
 
-`/implement <spec id>` builds the next approved task of a spec, with two agents in
+`/implement <spec id>` builds the next approved task of a spec, with the agents in
 `.claude/agents/`:
 
 1. The **developer** builds one task on a branch and opens a pull request into the feature's
-   branch.
+   branch. Before that, the **examiner** prepared hidden scenarios from the spec. It runs them now,
+   and a script breaks the protections of the new code, to see a test fail for each one.
 2. The **reviewer**, which never sees the developer's context, reviews the pull request against
    the spec and these rules. It posts one summary comment, inline comments only for Blockers,
    and signs them as Claude.

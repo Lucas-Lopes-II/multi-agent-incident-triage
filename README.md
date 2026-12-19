@@ -227,11 +227,13 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
 - **One branch per feature.** Each task enters the feature's branch through its own small pull
   request. The feature reaches `main` once, when its spec is done, with a new version and an entry
   in the [changelog](CHANGELOG.md).
-- **Two agents per pull request.** A developer agent builds the task and opens the pull request.
-  A reviewer agent, with no shared context, reviews it against the spec. They loop until the
-  reviewer says it is ready and no cheap finding is left, at most three rounds. Only the
-  maintainer merges. A hook blocks merges, pushes to `main`, history rewrites, AI attribution and
-  any `gh api` write that the workflow doesn't need, before they run.
+- **Agents that check each other.** Before any code exists, an examiner prepares hidden scenarios from
+  the spec. A developer agent builds the task and opens the pull request. Then the scenarios run, and
+  a script breaks the protections of the new code one by one, to see a test fail for each. Last, a
+  reviewer agent, with no shared context, reviews it against the spec. They loop until the reviewer
+  says it is ready and no cheap finding is left, at most three rounds. Only the maintainer merges. A
+  hook blocks merges, pushes to `main`, history rewrites, AI attribution and any `gh api` write that
+  the workflow doesn't need, before they run.
 - **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
   needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
   is built, how to handle untrusted text, how to write a spec, how to read an eval's scores. A fact
