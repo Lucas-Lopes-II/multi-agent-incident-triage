@@ -7,6 +7,7 @@ import {
 } from '../../tests/support/fake-github.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { createGithubClient, GithubRequestError } from '../github/client.ts';
+import { createRequestLimit, monotonicClock } from '../github/request-limit.ts';
 import { JobLogError, loadJobLog } from './load.ts';
 
 const token = fakeSecrets.githubToken();
@@ -48,7 +49,11 @@ function setup(
       return undefined;
     },
   });
-  const client = createGithubClient({ token, fetch: github.fetch });
+  const client = createGithubClient({
+    token,
+    fetch: github.fetch,
+    requestLimit: createRequestLimit(monotonicClock),
+  });
   return { github, client };
 }
 
@@ -219,7 +224,11 @@ describe('loadJobLog', () => {
         return undefined;
       },
     });
-    const client = createGithubClient({ token, fetch: github.fetch });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      requestLimit: createRequestLimit(monotonicClock),
+    });
 
     const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
 
@@ -235,7 +244,11 @@ describe('loadJobLog', () => {
         return undefined;
       },
     });
-    const client = createGithubClient({ token, fetch: github.fetch });
+    const client = createGithubClient({
+      token,
+      fetch: github.fetch,
+      requestLimit: createRequestLimit(monotonicClock),
+    });
 
     const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
 

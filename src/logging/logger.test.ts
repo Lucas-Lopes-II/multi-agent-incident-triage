@@ -49,6 +49,39 @@ describe('createLogger', () => {
     expect(first.runId).not.toBe(second.runId);
   });
 
+  it('gives every event of a call its own id next to the run id', () => {
+    const sink = collect();
+    const logger = createLogger({ destination: sink.destination });
+    const first = logger.forCall();
+    const second = logger.forCall();
+
+    first.info('run.started', { size: 1 });
+    second.info('run.started');
+    first.warn('run.finished');
+    logger.info('run.started');
+
+    const events = sink.events();
+    expect(events.map((event) => event.callId)).toEqual([
+      first.callId,
+      second.callId,
+      first.callId,
+      undefined,
+    ]);
+    expect(first.callId).not.toBe(second.callId);
+    expect(events.every((event) => event.runId === logger.runId)).toBe(true);
+    expect(first.runId).toBe(logger.runId);
+    expect(events[0]).toMatchObject({ size: 1, level: 'info' });
+  });
+
+  it('keeps the level of the run for a call', () => {
+    const sink = collect();
+    const call = createLogger({ destination: sink.destination }).forCall();
+
+    call.debug('run.started');
+
+    expect(sink.events()).toEqual([]);
+  });
+
   it('leaves out the host name and process id', () => {
     const sink = collect();
     createLogger({ destination: sink.destination }).info('run.started');

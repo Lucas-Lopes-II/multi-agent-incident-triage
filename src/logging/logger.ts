@@ -12,12 +12,23 @@ export type EventName =
 /** Sizes, counts and ids only: never secrets, log text, prompts or model answers. */
 export type LogFields = Record<string, unknown>;
 
-export type RunLogger = {
+type EventLogger = {
   readonly runId: string;
   debug(event: EventName, fields?: LogFields): void;
   info(event: EventName, fields?: LogFields): void;
   warn(event: EventName, fields?: LogFields): void;
   error(event: EventName, fields?: LogFields): void;
+};
+
+/** The logger of one tool call: its events carry the run id and the call id. */
+export type CallLogger = EventLogger & { readonly callId: string };
+
+export type RunLogger = EventLogger & {
+  /**
+   * A server runs many calls in one process, so each call gets its own id, and all its events
+   * carry it next to the run id.
+   */
+  forCall(): CallLogger;
 };
 
 export type LoggerOptions = {
@@ -47,17 +58,27 @@ export function createLogger({
     destination ?? pino.destination({ dest: 2, sync: true }),
   );
 
-  const at =
-    (method: Level) =>
-    (event: EventName, fields: LogFields = {}) => {
-      logger[method](fields, event);
-    };
+  const writersOf = (target: pino.Logger) => ({
+    debug: (event: EventName, fields: LogFields = {}) => {
+      target.debug(fields, event);
+    },
+    info: (event: EventName, fields: LogFields = {}) => {
+      target.info(fields, event);
+    },
+    warn: (event: EventName, fields: LogFields = {}) => {
+      target.warn(fields, event);
+    },
+    error: (event: EventName, fields: LogFields = {}) => {
+      target.error(fields, event);
+    },
+  });
 
   return {
     runId,
-    debug: at('debug'),
-    info: at('info'),
-    warn: at('warn'),
-    error: at('error'),
+    ...writersOf(logger),
+    forCall() {
+      const callId = randomUUID();
+      return { runId, callId, ...writersOf(logger.child({ callId })) };
+    },
   };
 }

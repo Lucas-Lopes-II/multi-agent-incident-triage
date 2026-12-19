@@ -6,6 +6,7 @@ import {
 } from '../../tests/support/fake-github.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { createGithubClient, GithubRequestError } from './client.ts';
+import { createRequestLimit, monotonicClock } from './request-limit.ts';
 
 const token = fakeSecrets.githubToken();
 
@@ -16,7 +17,11 @@ function setup(answer: FakeAnswer | ((index: number) => FakeAnswer)) {
   });
   return {
     github,
-    client: createGithubClient({ token, fetch: github.fetch }),
+    client: createGithubClient({
+      token,
+      fetch: github.fetch,
+      requestLimit: createRequestLimit(monotonicClock),
+    }),
   };
 }
 

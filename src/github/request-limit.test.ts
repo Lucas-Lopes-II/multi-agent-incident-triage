@@ -137,7 +137,7 @@ describe('the GitHub client', () => {
       token,
       fetch: github.fetch,
       now: () => clock.wall,
-      monotonicNow: () => clock.tick,
+      requestLimit: createRequestLimit(() => clock.tick),
     });
     const get = () => client.get(['repos', 'acme', 'widgets']);
     return { github, clock, client, get };
@@ -203,7 +203,7 @@ describe('the GitHub client', () => {
     const client = createGithubClient({
       token,
       fetch: github.fetch,
-      monotonicNow: () => 0,
+      requestLimit: createRequestLimit(() => 0),
     });
     const attempts: Promise<unknown>[] = [];
     for (let i = 0; i < 30; i += 1) {
@@ -261,19 +261,5 @@ describe('the GitHub client', () => {
     expect((await failureOf(get())).failure).toBe('request-limit');
     clock.wall -= 48 * 3_600_000;
     expect((await failureOf(get())).failure).toBe('request-limit');
-  });
-
-  it('uses a clock that the computer clock cannot move when none is given', async () => {
-    vi.useFakeTimers();
-    const github = createFakeGithub();
-    const client = createGithubClient({ token, fetch: github.fetch });
-    for (let i = 0; i < 60; i += 1)
-      await client.get(['repos', 'acme', 'widgets']);
-
-    vi.setSystemTime(Date.now() + 24 * 3_600_000);
-
-    expect(
-      (await failureOf(client.get(['repos', 'acme', 'widgets']))).failure,
-    ).toBe('request-limit');
   });
 });
