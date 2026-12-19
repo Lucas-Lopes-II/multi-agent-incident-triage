@@ -93,21 +93,14 @@ describe('createGate', () => {
   });
 
   it('gives each call its own id, and keeps working after an unexpected error', async () => {
-    let first = true;
-    const { gate, records } = setup(() => {
-      if (first) {
-        first = false;
-        throw new Error('boom');
-      }
-      return ok();
-    });
+    const outcomes = [() => Promise.reject(new Error('boom')), ok];
+    const { gate, records } = setup(() => outcomes.shift()?.() ?? ok());
 
     await gate.call('made_up_tool', call);
     const second = await gate.call('made_up_tool', call);
 
     expect(second.isError).toBeUndefined();
-    const ids = records().map((record) => record['callId']);
-    expect(new Set(ids).size).toBe(2);
+    expect(new Set(records().map((r) => r['callId'])).size).toBe(2);
   });
 
   it('gives the tool the checked input and the repository as the settings spell it', async () => {
@@ -160,6 +153,10 @@ describe('createGate', () => {
 
       expect(errorOf(result)['code']).toBe(code);
       expect(ran()).toBe(0);
+      // Our own words: a validator's message can quote the names that the caller typed.
+      expect(errorOf(result)['message']).toMatch(
+        code === 'invalid-input' ? /input schema\./ : /./,
+      );
       expect(records()[0]).toMatchObject({
         tool: unknown ? 'unknown' : 'made_up_tool',
         repository: recordedRepository,
@@ -236,8 +233,10 @@ describe('createGate', () => {
 
   it('counts the size on the final JSON: the limit passes, one character more does not', async () => {
     const overhead = JSON.stringify(ok('')).length;
-    const fits = setup(() => ok('a'.repeat(MAX_RESULT_CHARS - overhead)));
-    const over = setup(() => ok('a'.repeat(MAX_RESULT_CHARS - overhead + 1)));
+    // A quote takes two characters in the JSON: the plain text is shorter than its size.
+    const quoted = (n: number) => '"'.repeat(n >> 1) + 'a'.repeat(n % 2);
+    const fits = setup(() => ok(quoted(MAX_RESULT_CHARS - overhead)));
+    const over = setup(() => ok(quoted(MAX_RESULT_CHARS - overhead + 1)));
 
     const passed = await fits.gate.call('made_up_tool', call);
     const refused = await over.gate.call('made_up_tool', call);
