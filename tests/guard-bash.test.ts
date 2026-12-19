@@ -80,6 +80,143 @@ describe('guard-bash hook', () => {
       'gh api --method PATCH repos/o/r/issues/3 --field state=closed',
     ],
     [
+      'a merge through GraphQL',
+      'gh api graphql -f query=\'mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }\'',
+    ],
+    ['a push to main on two lines', 'git push \\\n  origin main'],
+    ['a force push on two lines', 'git push \\\n  --force'],
+    [
+      'an API write on two lines',
+      'gh api repos/o/r/merges \\\n  -f base=main -f head=x',
+    ],
+    ['a GraphQL call from a file', 'gh api graphql --input change.json'],
+    [
+      'a file written straight to main',
+      'gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=main',
+    ],
+    [
+      'a branch merged with the merges endpoint',
+      'gh api repos/o/r/merges -f base=main -f head=feature/001-x',
+    ],
+    [
+      'a ref created without a method',
+      'gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc',
+    ],
+    [
+      'a body from a file without a method',
+      'gh api repos/o/r/rulesets --input rules.json',
+    ],
+    [
+      'a ruleset changed',
+      'gh api -X PUT repos/o/r/rulesets/1 -f enforcement=disabled',
+    ],
+    ['a field glued to its flag', 'gh api repos/o/r/releases -ftag_name=v9'],
+    [
+      'a pull request moved to another base',
+      'gh api -X PATCH repos/o/r/pulls/3 -f base=main',
+    ],
+    [
+      'a pull request edited from a file',
+      'gh api -X PATCH repos/o/r/pulls/3 --input edit.json',
+    ],
+    [
+      'a second method after a read',
+      'gh api -X GET -X PUT repos/o/r/rulesets/1 -f enforcement=disabled',
+    ],
+    [
+      'a write that names a pull request in a field',
+      'gh api -X PATCH repos/o/r/rulesets/1 -f name=/pulls/3',
+    ],
+    ['a method glued to -i', 'gh api -iX DELETE repos/o/r/git/refs/heads/x'],
+    ['a method after =', 'gh api -X=DELETE repos/o/r/git/refs/heads/x'],
+    ['a method in a variable', 'gh api -X "$METHOD" repos/o/r/rulesets/1'],
+    [
+      'a quoted field glued to its flag',
+      'gh api repos/o/r/merges -f"base=main" -f"head=x"',
+    ],
+    [
+      'a write that names a comment path in a field',
+      'gh api repos/o/r/merges -f base=main -f head=x -f commit_message=repos/o/r/pulls/3/comments',
+    ],
+    ['a write with -F', 'gh api repos/o/r/merges -F base=main -F head=x'],
+    ['a write with --field', 'gh api repos/o/r/merges --field base=main'],
+    ['a write with --raw-field', 'gh api repos/o/r/merges --raw-field base=x'],
+    ['a write with -if', 'gh api repos/o/r/merges -if base=main'],
+    [
+      'a reply in a review thread',
+      'gh api repos/o/r/pulls/3/comments/9/replies -f body=Fixed',
+    ],
+    [
+      'an edit of something under a pull request',
+      'gh api -X PATCH repos/o/r/pulls/3/requested_reviewers -f reviewers=x',
+    ],
+    [
+      'a pull request closed with a field glued to its flag',
+      'gh api -X PATCH repos/o/r/pulls/3 -fstate=closed',
+    ],
+    [
+      'a pull request moved with a field glued to its flag',
+      'gh api -X PATCH repos/o/r/pulls/3 -Fbase=main',
+    ],
+    [
+      'a pull request closed with --field',
+      'gh api -X PATCH repos/o/r/pulls/3 --field state=closed',
+    ],
+    [
+      'a pull request closed with --raw-field',
+      'gh api -X PATCH repos/o/r/pulls/3 --raw-field state=closed',
+    ],
+    [
+      'a pull request closed with -if',
+      'gh api -X PATCH repos/o/r/pulls/3 -if state=closed',
+    ],
+    [
+      'a pull request closed with a quoted field',
+      'gh api -X PATCH repos/o/r/pulls/3 -f "state=closed"',
+    ],
+    ['a push to a quoted main', 'git push origin "main"'],
+    ['a push to a quoted ref of main', "git push origin 'refs/heads/main'"],
+    [
+      'a push to main after a # inside a word',
+      'curl https://x.y/#a && git push origin main',
+    ],
+    [
+      'a push to main after a string with an escaped quote',
+      'echo "a \\" b" && git push origin main && echo "c"',
+    ],
+    [
+      'a push to main after a string that continues on the next line',
+      'echo "a \\\n b" && git push origin main && echo "c"',
+    ],
+    [
+      'a write after a read that ends with a backslash and a blank line',
+      'gh api -X GET repos/o/r \\\n\ngh api repos/o/r/merges -f base=main',
+    ],
+    [
+      'a write after a string with a semicolon',
+      "gh api repos/o/r/merges --jq '.a;.b' -f base=main",
+    ],
+    [
+      'a pull request closed with a number read from the API',
+      "gh pr close $(gh api repos/o/r/pulls --jq '.[0].number')",
+    ],
+    [
+      'an API write after a comment with an apostrophe',
+      "# Let's update the file\ngh api -X PUT 'repos/o/r/contents/README.md' -f message=x",
+    ],
+    [
+      'a push to main after a comment with an apostrophe',
+      "# it's ready\ngit push origin main && echo 'ok'",
+    ],
+    [
+      'an API write after a jq filter with a pipe',
+      "gh api repos/o/r/merges --jq '.sha|.[0:7]' -f base=main -f head=x",
+    ],
+    [
+      'AI attribution in a pull request edited through the API',
+      'gh api -X PATCH repos/o/r/pulls/3 -f body="Generated with Claude Code"',
+    ],
+    [
       'a force push after -C with a quoted path with a space',
       'git -C "/path with space/repo" push --force',
     ],
@@ -109,6 +246,36 @@ describe('guard-bash hook', () => {
     const result = run(command);
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/^Blocked by/);
+  });
+
+  it.each([
+    [
+      'a GraphQL query',
+      "gh api graphql -f query='{ viewer { login } }'",
+      'gh pr view --json',
+    ],
+    [
+      'a quoted GraphQL query',
+      'gh api "graphql" -f query=@q.graphql',
+      'gh pr view --json',
+    ],
+    [
+      'a read with fields and no method',
+      'gh api search/issues -f q=x',
+      'add -X GET',
+    ],
+    [
+      'an edit with --input',
+      'gh api -X PATCH repos/o/r/pulls/3 --input x.json',
+      '-F body=@file',
+    ],
+    [
+      'a comment with its number in a variable',
+      'gh api -X POST "repos/o/r/issues/$PR/comments" -f body=x',
+      'written out',
+    ],
+  ])('says what to do instead of %s', (_case, command, advice) => {
+    expect(run(command).stderr).toContain(advice);
   });
 
   it.each([
@@ -151,7 +318,41 @@ describe('guard-bash hook', () => {
       'git -C "/path with space/repo" push -u origin feature/001-x',
     ],
     ['a pull request edit', 'gh api -X PATCH repos/o/r/pulls/3 -f title=x'],
+    [
+      'a pull request text from a file',
+      "gh api -X PATCH 'repos/{owner}/{repo}/pulls/3' -F body=@body.md",
+    ],
+    [
+      'a review comment with a body from a file',
+      "gh api --method POST '/repos/{owner}/{repo}/issues/3/comments' --input comment.json",
+    ],
     ['a read of a ref', 'gh api repos/o/r/git/refs/heads/x'],
+    ['a read with fields', 'gh api -X GET search/issues -f q=repo:o/r'],
+    ['a read of the headers', 'gh api -X HEAD repos/o/r'],
+    [
+      'a comment that mentions a force push',
+      '# never git push --force here\nnpm test',
+    ],
+    [
+      'a pull request edit that reads the state and the base',
+      "gh api -X PATCH repos/o/r/pulls/3 -f title=fix:state=x --jq '{state:.state,base:.base.ref}'",
+    ],
+    [
+      'a search for AI attribution in a pull request',
+      "gh api repos/o/r/pulls/3 --jq .body | grep -i 'generated with'",
+    ],
+    [
+      'a comment with an escaped apostrophe that mentions a write',
+      "gh pr comment 3 --body 'It'\\''s wrong: gh api -X PUT passes'",
+    ],
+    [
+      'a read with jq and a pipe',
+      "gh api 'repos/o/r/contents/docs/testing.md?ref=v2.6.0' --jq .content | base64 -d",
+    ],
+    [
+      'an inline review comment',
+      'gh api repos/o/r/pulls/3/comments -f body="Blocker: x" -f commit_id=abc -f path=a.ts -F line=3 -f side=RIGHT',
+    ],
   ])('allows %s', (_case, command) => {
     const result = run(command);
     expect(result.stderr).toBe('');
