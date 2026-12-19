@@ -115,7 +115,8 @@ export interface PiecesLog {
 /**
  * A body in pieces, read one at a time. `next(i)` gives piece `i`, or nothing at the end. After
  * the last piece the body closes (`end`), goes quiet and never closes (`quiet`), or breaks with
- * an error that quotes the URL and the `authorization` value of the request (`error`). `log` tells what the client did to it.
+ * an error that quotes the URL and the `authorization` value of the request (`error`). `log`
+ * tells what the client did to it.
  */
 export function piecesBody(
   next: (index: number) => Uint8Array | undefined,

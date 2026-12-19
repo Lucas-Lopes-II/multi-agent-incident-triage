@@ -301,7 +301,8 @@ describe('downloading a log', () => {
   });
 
   it('grows its buffer more than once for uneven pieces, and keeps no spare bytes', async () => {
-    const sizes = [700_000, 1_500_000, 3, 5_000_000, 100, 0, 2_000_001];
+    // The first piece fills the buffer exactly, so the byte after it must make it grow.
+    const sizes = [MB, 1, 700_000, 1_500_000, 3, 5_000_000, 100, 0, 2_000_001];
     const parts = sizes.map((size, i) => new Uint8Array(size).fill(i + 1));
     const { client } = setup({
       second: { stream: piecesBody((i) => parts[i]) },
