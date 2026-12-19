@@ -62,3 +62,8 @@ merge.
 
 Before the last task, which raises the version, suggest the next version with the reason and wait
 for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.
+
+## Join what was built at the same time
+
+When every task of a round has its pull request, or when a merge stopped halfway in this folder because of
+a conflict, follow [join.md](join.md). It runs before the maintainer merges the first one.
