@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createFakeGithub,
@@ -69,7 +69,7 @@ describe('checking the token', () => {
 
       const error = await failureOf(client.checkToken());
 
-      expect(error.failure).toBe('token-can-write');
+      expect(error.failure).toBe('token-not-read-only');
       expect(error.message).toContain('TRIAGE_GITHUB_TOKEN');
       expect(error.message).toContain('fine-grained');
       expect(error.message).toContain('Actions and Metadata');
@@ -90,6 +90,11 @@ describe('checking the token', () => {
     ],
     ['a broken answer', { body: 'not json' }, 'invalid-answer'],
     ['a network failure', { fail: new Error('down') }, 'network'],
+    [
+      'a rate limit',
+      { status: 429, headers: { 'retry-after': '30' } },
+      'rate-limit',
+    ],
   ] as [string, FakeAnswer, string][])(
     'never accepts the token after %s',
     async (_name, answer, failure) => {
@@ -109,5 +114,21 @@ describe('checking the token', () => {
 
     expect(error.failure).toBe('request-limit');
     expect(github.requests).toHaveLength(60);
+  });
+
+  describe('with a slow GitHub', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('never accepts the token after 10 seconds', async () => {
+      vi.useFakeTimers();
+      const { client } = setup({ delayMs: 60_000, body: '{}' });
+
+      const failure = failureOf(client.checkToken());
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect((await failure).failure).toBe('timeout');
+    });
   });
 });

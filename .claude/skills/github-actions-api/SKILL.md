@@ -33,16 +33,19 @@ say so.
 
 ## Tokens
 
-- The `X-OAuth-Scopes` header lists the scopes of a classic token. Fine-grained tokens don't send
-  it.
+- The `X-OAuth-Scopes` header lists the scopes of a classic token. Fine-grained tokens are expected
+  not to send it, but nobody has checked (see below).
 - `GET /rate_limit` answers with `X-OAuth-Scopes` for a token that has scopes, for example
   `gist, read:org, repo`: separated by a comma and a space. It answers 401 for a made-up token, and
   200 with no `X-OAuth-Scopes` header when no token is sent. (Checked on 2026-12-19.)
-- `GET /rate_limit` doesn't use up GitHub's limit: asking twice in a row didn't change
-  `x-ratelimit-used`. Its body has only the limits, with no personal data, unlike `/user`. (Checked
+- `GET /rate_limit` doesn't use up GitHub's primary limit: asking twice in a row didn't change
+  `x-ratelimit-used`. It can count against the secondary limit (docs.github.com, "Rate limits for
+  the REST API", read on 2026-12-19). Its body has only the limits, with no personal data, unlike `/user`. (Checked
   on 2026-12-19.)
-- Not checked: the answer for a fine-grained token, because we had none. Those tokens are said not
-  to send the header.
+- Not checked: the answer for a fine-grained token, because we had none. GitHub's public
+  documentation doesn't say whether those tokens send the header. **Check it with a real
+  fine-grained token before T13:** a scope in that header would make the server refuse the token
+  we recommend.
 - For a private repository, a classic token needs `repo`, which can also write. `public_repo` can
   write too.
 

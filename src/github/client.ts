@@ -35,7 +35,7 @@ export type GithubFailure =
   | 'status'
   | 'network'
   | 'invalid-answer'
-  | 'token-can-write';
+  | 'token-not-read-only';
 
 const MESSAGES: Record<
   Exclude<GithubFailure, 'rate-limit' | 'request-limit'>,
@@ -60,8 +60,8 @@ const MESSAGES: Record<
   network: 'The request to GitHub failed. Check the network and try again.',
   'invalid-answer':
     'GitHub sent an answer that is not valid JSON. Try again later.',
-  'token-can-write':
-    'The token in TRIAGE_GITHUB_TOKEN can do more than read. Create a fine-grained token with read access to Actions and Metadata only, and set it in TRIAGE_GITHUB_TOKEN.',
+  'token-not-read-only':
+    'The token in TRIAGE_GITHUB_TOKEN has a permission that this server does not accept: it can write, or it is not on the read-only list. Create a fine-grained token with read access to Actions and Metadata only, and set it in TRIAGE_GITHUB_TOKEN.',
 };
 
 function rateLimitMessage(retryAfterSeconds: number | undefined): string {
@@ -192,7 +192,7 @@ export interface GithubClient {
     query?: Record<string, string>,
   ): Promise<unknown>;
   /**
-   * Asks GitHub for the token's scopes and refuses a token that can write, with the failure
+   * Asks GitHub for the token's scopes and refuses a token that can write or has a scope we don't know, with the failure
    * `token-can-write`. A request that fails is its own error: it never accepts the token.
    */
   checkToken(): Promise<void>;
@@ -332,10 +332,10 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       return (await transport.send(segments, query)).body;
     },
     async checkToken() {
-      // `/rate_limit` doesn't use GitHub's limit and holds no personal data, unlike `/user`.
+      // `/rate_limit` doesn't count against GitHub's primary limit and holds no personal data, unlike `/user`.
       const { headers } = await transport.send(['rate_limit'], {});
       if (!scopesAreReadOnly(headers.get('x-oauth-scopes'))) {
-        throw new GithubRequestError('token-can-write');
+        throw new GithubRequestError('token-not-read-only');
       }
     },
   };

@@ -2,7 +2,9 @@
 // list of what we allow, not of what we forbid: a scope that we don't know, a new one too, is
 // refused. The header is untrusted text, so anything odd is refused too.
 
-// Read-only in GitHub's "Scopes for OAuth apps" (read on 2026-12-19). Left out on purpose,
+// The server needs none of these. A classic token that can only read is enough for public
+// repositories (plan, "GitHub"), so we accept the scopes that GitHub's "Scopes for OAuth apps"
+// (read on 2026-12-19) describes as read-only and that such a token can carry. Left out on purpose,
 // although the names sound harmless: `repo:status`, `security_events`, `public_repo` and
 // `gist` can write, `notifications` can mark threads and watch repositories, and
 // `read:repo_hook` can ping a hook.
@@ -18,12 +20,13 @@ const MAX_HEADER_LENGTH = 500;
 
 /**
  * `header` is the value of `X-OAuth-Scopes`, or null when GitHub sent none. A token with no
- * scopes shown (no header, or an empty one) passes: a fine-grained token never sends it. Any
+ * scopes shown (no header, an empty one or only spaces) passes: a fine-grained token is
+ * expected not to send it, but nobody has checked. Any
  * other value passes only when every item is on the list. An empty item, a repeated one,
  * capitals and anything else that is not a plain comma-separated list are refused.
  */
 export function scopesAreReadOnly(header: string | null): boolean {
-  if (header === null || header.trim() === '') return true;
+  if (header === null || /^ *$/.test(header)) return true;
   if (header.length > MAX_HEADER_LENGTH) return false;
 
   const seen = new Set<string>();
