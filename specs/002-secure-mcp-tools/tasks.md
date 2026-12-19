@@ -11,8 +11,8 @@ created: 2026-12-18
 
 ## How to work through this list
 
-- One task at a time, in order, and one pull request per task into the feature's branch. Each
-  task starts with its failing tests, then the code. The four checks pass before it is done, and
+- One task at a time, in order, unless `/parallel` says that two can be built together. One pull
+  request per task into the feature's branch. Each task starts with its failing tests, then the code. The four checks pass before it is done, and
   the real results are reported.
 - The subject of each task is also the title of its pull request, so it becomes the commit.
 - A task aims at about 200 changed lines. If one can't stay under 500, stop and split it here
