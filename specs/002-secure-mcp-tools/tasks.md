@@ -11,9 +11,9 @@ created: 2026-12-18
 
 ## How to work through this list
 
-- One task at a time, in order, unless `/parallel` says that two can be built together. One pull
-  request per task into the feature's branch. Each task starts with its failing tests, then the code. The four checks pass before it is done, and
-  the real results are reported.
+- One task at a time, in order, unless `/implement 002 parallel` says that two can be built
+  together. One pull request per task into the feature's branch. Each task starts with its failing
+  tests, then the code. The four checks pass before it is done, and the real results are reported.
 - The subject of each task is also the title of its pull request, so it becomes the commit.
 - A task aims at about 200 changed lines. If one can't stay under 500, stop and split it here
   first, with the maintainer's OK.
@@ -103,11 +103,15 @@ created: 2026-12-18
 
 ## Phase 3 — The server and its tools
 
-- [ ] **T10 · The gate** — `feat(002): send every tool call through one gate`
+- [ ] **T10a · The session** — `feat(002): keep the state of a session in one object`
+  - The session object, with the cache and the counters. The GitHub client uses the session's
+    request counter, instead of making its own.
+  - An id per call in the logger.
+  - Refs: FR-012, GR-007, NFR-004.
+- [ ] **T10b · The gate** — `feat(002): send every tool call through one gate`
   - `src/mcp/gate.ts` and `result.ts`: check the input, look up the repository, run the tool, check
     the result's schema and size, and write one `tool.call.finished` record. Any other error
     becomes a fixed message.
-  - The session object, with the cache and the counters. An id per call in the logger.
   - Tests use a small made-up tool: every way to end a call leaves one record, without the
     caller's text.
   - Refs: FR-003, FR-009, FR-010, GR-002, GR-007, NFR-003.
