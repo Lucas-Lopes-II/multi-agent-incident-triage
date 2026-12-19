@@ -191,6 +191,7 @@ is incomplete:
 - a value on the line after its name, and YAML blocks (`password: |`);
 - a token with a line break in the middle, real or written as `\n`, or with an invisible character
   written as text there (`\u200b`);
+- two values with only an invisible character or a color code between them, which become one word;
 - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
 - the rest of an unquoted value with spaces, after its first word;
 - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
