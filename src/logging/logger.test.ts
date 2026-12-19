@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createLogger } from './logger.ts';
+import { createLogger, type RunLogger } from './logger.ts';
 
 function collect() {
   const lines: string[] = [];
@@ -71,6 +71,24 @@ describe('createLogger', () => {
     expect(events.every((event) => event.runId === logger.runId)).toBe(true);
     expect(first.runId).toBe(logger.runId);
     expect(events[0]).toMatchObject({ size: 1, level: 'info' });
+  });
+
+  it('lets the code that takes a run logger write the events of a call', () => {
+    const sink = collect();
+    const logger = createLogger({ destination: sink.destination });
+    const call = logger.forCall();
+    const pipeline = (log: RunLogger) => {
+      log.info('run.started');
+    };
+
+    pipeline(call);
+
+    expect(sink.events()).toEqual([
+      expect.objectContaining({
+        runId: logger.runId,
+        callId: call.callId,
+      }) as unknown,
+    ]);
   });
 
   it('keeps the level of the run for a call', () => {

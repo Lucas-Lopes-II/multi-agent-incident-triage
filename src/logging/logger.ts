@@ -12,7 +12,8 @@ export type EventName =
 /** Sizes, counts and ids only: never secrets, log text, prompts or model answers. */
 export type LogFields = Record<string, unknown>;
 
-type EventLogger = {
+/** What the code that writes events needs. A run's logger and a call's logger both fit it. */
+export type RunLogger = {
   readonly runId: string;
   debug(event: EventName, fields?: LogFields): void;
   info(event: EventName, fields?: LogFields): void;
@@ -21,9 +22,10 @@ type EventLogger = {
 };
 
 /** The logger of one tool call: its events carry the run id and the call id. */
-export type CallLogger = EventLogger & { readonly callId: string };
+export type CallLogger = RunLogger & { readonly callId: string };
 
-export type RunLogger = EventLogger & {
+/** What `createLogger` returns: the logger of a run, which can also make one for each call. */
+export type ServerLogger = RunLogger & {
   /**
    * A server runs many calls in one process, so each call gets its own id, and all its events
    * carry it next to the run id.
@@ -41,7 +43,7 @@ export type LoggerOptions = {
 export function createLogger({
   level = 'info',
   destination,
-}: LoggerOptions = {}): RunLogger {
+}: LoggerOptions = {}): ServerLogger {
   const runId = randomUUID();
   const logger = pino(
     {
