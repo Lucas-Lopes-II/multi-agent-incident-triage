@@ -426,4 +426,17 @@ describe('guard-bash hook', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
   });
+
+  it.each([
+    ['another name for the command', '{"tool_input":{"script":"npm test"}}'],
+    ['no input of the tool', '{}'],
+    ['something that is not JSON', 'npm test'],
+  ])('refuses a call with %s', (_case, input) => {
+    const result = spawnSync(process.execPath, [HOOK], {
+      input,
+      encoding: 'utf8',
+    });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('a format it does not know');
+  });
 });
