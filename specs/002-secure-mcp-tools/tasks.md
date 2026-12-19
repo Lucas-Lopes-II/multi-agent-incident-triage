@@ -50,7 +50,7 @@ created: 2026-12-18
 - [x] **T04a · Count requests** — `feat(002): allow at most 60 GitHub requests a minute`
   - At most 60 requests in any minute. The next one is an error that says when to try again.
   - Refs: NFR-004.
-- [ ] **T04b · Check the token** — `feat(002): refuse a GitHub token that can write`
+- [x] **T04b · Check the token** — `feat(002): refuse a GitHub token that can write`
   - Ask GitHub about the token. Accept one with no scopes shown or with read-only scopes from a
     list, and refuse any other.
   - Refs: FR-002.

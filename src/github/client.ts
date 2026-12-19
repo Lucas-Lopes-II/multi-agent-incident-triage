@@ -3,6 +3,7 @@
 // Every limit here is a security rule of spec 002, not a convenience. A request ends in at
 // most 10 seconds. The timer starts before the connection opens and stops after the body.
 
+import { scopesAreReadOnly } from './token-scopes.ts';
 import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
 
 const API_ORIGIN = 'https://api.github.com';
@@ -33,7 +34,8 @@ export type GithubFailure =
   | 'unavailable'
   | 'status'
   | 'network'
-  | 'invalid-answer';
+  | 'invalid-answer'
+  | 'token-can-write';
 
 const MESSAGES: Record<
   Exclude<GithubFailure, 'rate-limit' | 'request-limit'>,
@@ -58,6 +60,8 @@ const MESSAGES: Record<
   network: 'The request to GitHub failed. Check the network and try again.',
   'invalid-answer':
     'GitHub sent an answer that is not valid JSON. Try again later.',
+  'token-can-write':
+    'The token in TRIAGE_GITHUB_TOKEN can do more than read. Create a fine-grained token with read access to Actions and Metadata only, and set it in TRIAGE_GITHUB_TOKEN.',
 };
 
 function rateLimitMessage(retryAfterSeconds: number | undefined): string {
@@ -187,6 +191,11 @@ export interface GithubClient {
     segments: readonly string[],
     query?: Record<string, string>,
   ): Promise<unknown>;
+  /**
+   * Asks GitHub for the token's scopes and refuses a token that can write, with the failure
+   * `token-can-write`. A request that fails is its own error: it never accepts the token.
+   */
+  checkToken(): Promise<void>;
 }
 
 function buildUrl(
@@ -224,7 +233,7 @@ async function read(
   token: string,
   signal: AbortSignal,
   now: () => number,
-): Promise<unknown> {
+): Promise<{ body: unknown; headers: Headers }> {
   const response = await doFetch(url, {
     method: 'GET',
     signal,
@@ -255,7 +264,7 @@ async function read(
 
   const text = await response.text();
   try {
-    return JSON.parse(text) as unknown;
+    return { body: JSON.parse(text) as unknown, headers: response.headers };
   } catch {
     throw new GithubRequestError('invalid-answer');
   }
@@ -274,8 +283,12 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     options.monotonicNow ?? performance.now.bind(performance),
   );
 
-  return {
-    async get(segments, query = {}) {
+  // `get` and `checkToken` both go through here, so every protection covers both.
+  const transport = {
+    async send(
+      segments: readonly string[],
+      query: Record<string, string>,
+    ): Promise<{ body: unknown; headers: Headers }> {
       const url = buildUrl(segments, query);
       // Counted here, before anything is sent and with no await in between, so calls that start
       // together cannot pass the limit together. Nothing waits and nothing is retried.
@@ -310,6 +323,19 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
         throw new GithubRequestError('network');
       } finally {
         clearTimeout(timer);
+      }
+    },
+  };
+
+  return {
+    async get(segments, query = {}) {
+      return (await transport.send(segments, query)).body;
+    },
+    async checkToken() {
+      // `/rate_limit` doesn't use GitHub's limit and holds no personal data, unlike `/user`.
+      const { headers } = await transport.send(['rate_limit'], {});
+      if (!scopesAreReadOnly(headers.get('x-oauth-scopes'))) {
+        throw new GithubRequestError('token-can-write');
       }
     },
   };

@@ -35,6 +35,14 @@ say so.
 
 - The `X-OAuth-Scopes` header lists the scopes of a classic token. Fine-grained tokens don't send
   it.
+- `GET /rate_limit` answers with `X-OAuth-Scopes` for a token that has scopes, for example
+  `gist, read:org, repo`: separated by a comma and a space. It answers 401 for a made-up token, and
+  200 with no `X-OAuth-Scopes` header when no token is sent. (Checked on 2026-12-19.)
+- `GET /rate_limit` doesn't use up GitHub's limit: asking twice in a row didn't change
+  `x-ratelimit-used`. Its body has only the limits, with no personal data, unlike `/user`. (Checked
+  on 2026-12-19.)
+- Not checked: the answer for a fine-grained token, because we had none. Those tokens are said not
+  to send the header.
 - For a private repository, a classic token needs `repo`, which can also write. `public_repo` can
   write too.
 
