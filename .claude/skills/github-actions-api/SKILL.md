@@ -40,8 +40,8 @@ say so.
   200 with no `X-OAuth-Scopes` header when no token is sent. (Checked on 2026-12-19.)
 - `GET /rate_limit` doesn't use up GitHub's primary limit: asking twice in a row didn't change
   `x-ratelimit-used`. It can count against the secondary limit (docs.github.com, "Rate limits for
-  the REST API", read on 2026-12-19). Its body has only the limits, with no personal data, unlike `/user`. (Checked
-  on 2026-12-19.)
+  the REST API", read on 2026-12-19). Its body has only the limits, with no personal data, unlike
+  `/user`. (Checked on 2026-12-19.)
 - Not checked: the answer for a fine-grained token, because we had none. GitHub's public
   documentation doesn't say whether those tokens send the header. **Check it with a real
   fine-grained token before T13:** a scope in that header would make the server refuse the token

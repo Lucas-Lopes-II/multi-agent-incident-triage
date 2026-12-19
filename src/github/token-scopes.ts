@@ -3,11 +3,12 @@
 // refused. The header is untrusted text, so anything odd is refused too.
 
 // The server needs none of these. A classic token that can only read is enough for public
-// repositories (plan, "GitHub"), so we accept the scopes that GitHub's "Scopes for OAuth apps"
-// (read on 2026-12-19) describes as read-only and that such a token can carry. Left out on purpose,
-// although the names sound harmless: `repo:status`, `security_events`, `public_repo` and
-// `gist` can write, `notifications` can mark threads and watch repositories, and
-// `read:repo_hook` can ping a hook.
+// repositories (plan, "GitHub"), so we accept a short choice of scopes that GitHub's "Scopes
+// for OAuth apps" (read on 2026-12-19) describes as read-only. Every other scope is refused,
+// even one that only reads, such as `read:packages`, `read:public_key`, `read:gpg_key` and
+// `read:audit_log`: nothing here needs it. Some names sound harmless but are not: `repo:status`,
+// `security_events`, `public_repo` and `gist` can write, `notifications` can mark threads and
+// watch repositories, and `read:repo_hook` can ping a hook.
 export const READ_ONLY_SCOPES: ReadonlySet<string> = new Set([
   'read:org',
   'read:user',
@@ -21,9 +22,9 @@ const MAX_HEADER_LENGTH = 500;
 /**
  * `header` is the value of `X-OAuth-Scopes`, or null when GitHub sent none. A token with no
  * scopes shown (no header, an empty one or only spaces) passes: a fine-grained token is
- * expected not to send it, but nobody has checked. Any
- * other value passes only when every item is on the list. An empty item, a repeated one,
- * capitals and anything else that is not a plain comma-separated list are refused.
+ * expected not to send it, but nobody has checked. Any other value passes only when every
+ * item is on the list. An empty item, a repeated one, capitals and anything else that is not a
+ * plain comma-separated list are refused.
  */
 export function scopesAreReadOnly(header: string | null): boolean {
   if (header === null || /^ *$/.test(header)) return true;

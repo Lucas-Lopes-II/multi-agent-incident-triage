@@ -192,8 +192,9 @@ export interface GithubClient {
     query?: Record<string, string>,
   ): Promise<unknown>;
   /**
-   * Asks GitHub for the token's scopes and refuses a token that can write or has a scope we don't know, with the failure
-   * `token-can-write`. A request that fails is its own error: it never accepts the token.
+   * Asks GitHub for the token's scopes and refuses a token that can write or has a scope we
+   * don't know, with the failure `token-not-read-only`. A request that fails is its own error:
+   * it never accepts the token.
    */
   checkToken(): Promise<void>;
 }
@@ -332,7 +333,8 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       return (await transport.send(segments, query)).body;
     },
     async checkToken() {
-      // `/rate_limit` doesn't count against GitHub's primary limit and holds no personal data, unlike `/user`.
+      // `/rate_limit` doesn't count against GitHub's primary limit and holds no personal data,
+      // unlike `/user`.
       const { headers } = await transport.send(['rate_limit'], {});
       if (!scopesAreReadOnly(headers.get('x-oauth-scopes'))) {
         throw new GithubRequestError('token-not-read-only');
