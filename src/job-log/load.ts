@@ -22,7 +22,7 @@ const MESSAGES: Record<JobLogFailure, string> = {
   // GitHub gave the job, and its repository was checked: only the log is missing. A job that
   // was skipped, or cancelled before it started, has none.
   'log-missing':
-    'GitHub has no log for this job. A job that was skipped, or cancelled before it started, has none.',
+    'GitHub has no log for this job. A job that was skipped, or cancelled before it started, has none. Choose a job that ran.',
   'unexpected-answer':
     'GitHub sent an answer about the job that this server cannot read. Try again later.',
   'log-not-text':
@@ -56,7 +56,7 @@ function isThisJob(url: string, repository: string, jobId: number): boolean {
   );
 }
 
-/** A 404 on `failure` becomes its own error. Other failures pass through. */
+/** A 404 from `work` becomes a `JobLogError` with this `failure`. Other failures pass through. */
 async function on404<T>(work: Promise<T>, failure: JobLogFailure): Promise<T> {
   try {
     return await work;
