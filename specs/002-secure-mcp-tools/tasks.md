@@ -80,7 +80,7 @@ created: 2026-12-18
     failed try too. `explainLog` keeps its behavior, and spec 001's tests don't change.
   - Tests: the report has the right counts, and the type check refuses a plain text.
   - Refs: FR-007, FR-013, GR-001.
-- [ ] **T07a · Load a job's log** — `feat(002): load a job's log and redact it`
+- [x] **T07a · Load a job's log** — `feat(002): load a job's log and redact it`
   - `src/github/answers.ts`: the fields of a job that we need, and no others.
   - `src/job-log/`: ask for the job, check its repository and that it has finished, download,
     decode and redact. Nothing is written to disk, and the original is not kept.
