@@ -49,6 +49,23 @@ describe('createSession', () => {
     ).resolves.toBeDefined();
   });
 
+  it('counts on the clock that it is given', async () => {
+    const github = createFakeGithub();
+    const clock = { ms: 0 };
+    const session = createSession({
+      token,
+      fetch: github.fetch,
+      monotonicNow: () => clock.ms,
+    });
+    for (let i = 0; i < 60; i += 1) session.requests.take();
+
+    clock.ms = 60_000;
+
+    await expect(
+      session.github.get(['repos', 'acme', 'widgets']),
+    ).resolves.toBeDefined();
+  });
+
   it('uses a clock that the computer clock cannot move when none is given', async () => {
     vi.useFakeTimers();
     try {
