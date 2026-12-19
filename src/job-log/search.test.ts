@@ -74,7 +74,9 @@ describe('searchLog', () => {
   });
 
   it('FR-014: cuts a context line that matches around its match, though it is not listed', () => {
-    const lines = Array.from({ length: 25 }, (_, i) => (i < 20 ? 'hit' : 'q'));
+    const lines = Array.from<string>({ length: 25 })
+      .fill('hit', 0, 20)
+      .fill('q', 20);
     lines[20] = `${'a'.repeat(4_000)}HIT end`;
     const result = searchLog(logOf(lines), 'hit');
     expect(result.matchingLines).not.toContain(21);
