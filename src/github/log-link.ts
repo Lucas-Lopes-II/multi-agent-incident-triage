@@ -1,11 +1,14 @@
-// The link that GitHub gives for a log works as a credential for about a minute. These rules
-// decide whether we may ask it, and nothing here can leak it: it only answers yes or no.
+// The link that GitHub gives for a log works as a credential for about a minute. This file
+// returns it, or nothing. The caller must keep it out of every error and every log.
 
-// Printable ASCII with no space. A URL parser silently drops or fixes tabs, line breaks and
-// other characters, and what it fixes is not what GitHub sent.
-const PLAIN_ASCII = /^[\x21-\x7e]+$/;
-// A parser reads `https:///log` and `https:\\host` as a host too. We want exactly `https://host`.
-const HTTPS_THEN_HOST = /^https:\/\/[^/\\]/i;
+// Printable ASCII with no space and no backslash. A URL parser silently drops or fixes tabs,
+// line breaks and other characters, and reads a backslash as a slash: what it fixes is not what
+// GitHub sent.
+const PLAIN_ASCII = /^[\x21-\x5b\x5d-\x7e]+$/;
+// Exactly `https://host`. A parser also reads `https:///log` as a host, and `https://@host` or
+// `https://:@host` as a link with an empty user name, so the first character after the slashes
+// cannot be `/`, `@` or `:`.
+const HTTPS_THEN_HOST = /^https:\/\/[^/@:]/i;
 
 /**
  * The link as a string that is safe to ask, or nothing. It must be absolute, parsed without a
@@ -23,6 +26,8 @@ export function usableLogLink(value: string | null): string | undefined {
   try {
     url = new URL(value);
   } catch {
+    // Not optional: the `TypeError` of `new URL()` holds the whole link in its `input`, so it
+    // must be caught here and never reach an error that we show.
     return undefined;
   }
   if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') {

@@ -9,6 +9,16 @@ describe('the link to a log', () => {
     expect(usableLogLink(link)).toBe(link);
   });
 
+  it('returns a realistic signed link unchanged', () => {
+    const link =
+      'https://storage.example.test/pipelines/job-42/logs/part-1.txt' +
+      '?sv=2026-01-01&se=2026-12-19T12%3A00%3A00Z&sp=r&spr=https' +
+      '&sig=fake%2Bsignature%2FValue%3D%3D&rscd=attachment%3B%20filename%3Dlog.txt' +
+      '&x-id=0123456789abcdef0123456789abcdef';
+
+    expect(usableLogLink(link)).toBe(link);
+  });
+
   it('returns the address as the URL parser reads it', () => {
     expect(usableLogLink('HTTPS://Storage.Example.test')).toBe(
       'https://storage.example.test/',
@@ -27,6 +37,21 @@ describe('the link to a log', () => {
     ['a link with a user name', 'https://user@storage.example.test/log'],
     ['a link with a password', 'https://:pass@storage.example.test/log'],
     ['a link with both', 'https://user:pass@storage.example.test/log'],
+    ['a link with an empty user name', 'https://@storage.example.test/log'],
+    ['a link with only a colon', 'https://:@storage.example.test/log'],
+    [
+      'a link with a backslash after the host',
+      'https://storage.example.test\\log',
+    ],
+    [
+      'a link with a backslash in the path',
+      'https://storage.example.test/a\\b',
+    ],
+    ['a link with a backslash first', 'https://\\storage.example.test/log'],
+    [
+      'a link with a port that is too big',
+      'https://storage.example.test:99999/log',
+    ],
     ['a link with no host', 'https:///log'],
     ['a link with backslashes', 'https:\\\\storage.example.test\\log'],
     ['a link with a space', 'https://storage.example.test/a b'],

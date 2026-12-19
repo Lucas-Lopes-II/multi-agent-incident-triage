@@ -339,7 +339,7 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
 
   // `get` and `checkToken` both go through here, so every protection covers both.
   const transport = {
-    send(
+    async send(
       segments: readonly string[],
       query: Record<string, string>,
     ): Promise<{ body: unknown; headers: Headers }> {
@@ -347,7 +347,9 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       takeFromLimit();
       const doFetch = options.fetch ?? globalThis.fetch;
       const now = options.now ?? Date.now;
-      return withinTimeout((signal) => read(doFetch, url, token, signal, now));
+      return await withinTimeout((signal) =>
+        read(doFetch, url, token, signal, now),
+      );
     },
   };
 

@@ -63,9 +63,10 @@ created: 2026-12-18
 - [ ] **T05b · Follow the link to a log** —
       `feat(002): follow a log's link without sending the token`
   - Ask GitHub for a job's log, and follow the link it gives in a second request, with no token
-    and no more redirects. Until T05c, it has the same 10-second limit as any request.
-  - Tests: the second host never receives the token, the link is in no error, and an expired log
-    has its own message.
+    and no more redirects. Only a link that passes T05a's rules is followed. Until T05c, it has
+    the same 10-second limit as any request.
+  - Tests: the second host never receives the token, an unsafe link gets no request, the link is
+    in no error, and an expired log has its own message.
   - Refs: FR-010, GR-005.
 - [ ] **T05c · Stop a long download** — `feat(002): stop a log download at 60 seconds or 50 MB`
   - At most 60 seconds and 50 MB, counted while the log arrives.
