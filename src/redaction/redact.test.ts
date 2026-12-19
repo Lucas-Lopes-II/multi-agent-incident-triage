@@ -321,6 +321,97 @@ describe('redact: secrets found by their context', () => {
     });
   });
 
+  it.each([
+    ['a zero-width space', 0x200b],
+    ['a soft hyphen', 0xad],
+    ['a byte order mark', 0xfeff],
+    ['a right-to-left mark', 0x200f],
+    ['a variation selector', 0xfe0f],
+    ['a tag character', 0xe0041],
+    ['a bell', 0x07],
+    ['a backspace', 0x08],
+    ['a delete', 0x7f],
+    ['a C1 control', 0x9f],
+  ])(
+    'GR-001: %s between all characters does not hide a secret',
+    (_name, code) => {
+      const secret = fakeSecrets.password();
+      const log = [
+        ...fakeSecrets.privateKeyLines(),
+        fakeSecrets.githubToken(),
+        fakeSecrets.githubFineGrainedToken(),
+        fakeSecrets.awsAccessKey(),
+        fakeSecrets.googleApiKey(),
+        fakeSecrets.jwt(),
+        fakeSecrets.email(),
+        `Authorization: Bearer ${secret}`,
+        `postgres://app:${secret}@db`,
+        `DB_PASSWORD\\u001b[0m=${secret}`,
+        `--password ${secret}`,
+      ].join('\r\n');
+
+      const result = redact(log.split('').join(String.fromCodePoint(code)));
+
+      expect(result).toEqual(redact(log));
+      expect(Object.values(result.counts)).toEqual([1, 2, 1, 1, 1, 1, 1, 2, 1]);
+    },
+  );
+
+  it('keeps tabs, spaces and line breaks when it removes invisible characters', () => {
+    const log = 'a\tb  c\r\n\n\u00a0d\ve\f\u2028f\u0085g';
+
+    expect(redact(`\u200b${log}\u200b`).text).toBe(log);
+  });
+
+  it('GR-001: redacts every value between two field separators', () => {
+    const secret = fakeSecrets.password();
+    const fields = [
+      'ca98bd2',
+      fakeSecrets.email(),
+      '2026-12-19',
+      fakeSecrets.githubToken(),
+      `postgres://app:${secret}@db`,
+      `pass=${secret}`,
+    ];
+
+    for (const separator of ['\x1c', '\x1d', '\x1e', '\x1f']) {
+      expect(redact(fields.join(separator)).text.split(separator)).toEqual([
+        'ca98bd2',
+        '[REDACTED:email]',
+        '2026-12-19',
+        '[REDACTED:github-token]',
+        'postgres://app:[REDACTED:url-password]@db',
+        'pass=[REDACTED:secret-variable]',
+      ]);
+    }
+  });
+
+  it.each([
+    ['a color code', `${ESC}[0m`],
+    ['an invisible character', '\u200b'],
+  ])(
+    'GR-001: a digit and %s do not hide the password in a URL',
+    (_name, end) => {
+      const secret = fakeSecrets.password();
+
+      expect(redact(`1${end}postgres://app:${secret}@db`).text).toBe(
+        '1postgres://app:[REDACTED:url-password]@db',
+      );
+    },
+  );
+
+  it.each([
+    ['a color code', `${ESC}[0m`],
+    ['an invisible character', '\u200b'],
+  ])('GR-001: text after a key and %s does not hide the key', (_name, end) => {
+    const log = `${fakeSecrets.awsAccessKey()}${end}A1 ${fakeSecrets.googleApiKey()}${end}a1`;
+
+    expect(redact(log)).toEqual({
+      text: '[REDACTED:aws-access-key]A1 [REDACTED:google-api-key]a1',
+      counts: { 'aws-access-key': 1, 'google-api-key': 1 },
+    });
+  });
+
   // In JSON and in Python's output, a line break is two characters, and its "n" touches what
   // comes next.
   it.each([
@@ -615,6 +706,10 @@ describe('redact: secrets found by their context', () => {
     [
       'a registry URL with a port and a scope',
       'GET http://localhost:4873/@types/node 200',
+    ],
+    [
+      'a registry URL with a digit right before it',
+      '200http://localhost:4873/@types/node',
     ],
     [
       'a URL with a port, before a package scope in compact JSON',

@@ -139,7 +139,7 @@ const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ON
 
 // The web's URLs often have a port and then an "@": http://localhost:4873/@types/node. In other
 // URLs, such as postgres://app:12/rest@db, the same shape is more likely a password.
-const NOT_A_WEB_PORT = String.raw`(?!(?<=\bhttps?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
+const NOT_A_WEB_PORT = String.raw`(?!(?<=https?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
 
 // In compact JSON, the next field comes right after the port: "redis://localhost:6379","email":…
 const NOT_A_PORT_IN_JSON = String.raw`(?!\d{1,5}(?:\/[^\s"'@:]*)?\\*["'][\])}]{0,8},[{[(]{0,8}\\*["'])`;
@@ -173,12 +173,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'aws-access-key',
-    regex: /(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g,
+    regex: /(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}/g,
   },
   {
     kind: 'google-api-key',
-    // The key can end with "-", where \b does not work, so a lookahead closes it instead.
-    regex: /AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])/g,
+    regex: /AIza[A-Za-z0-9_-]{35}/g,
   },
   {
     kind: 'jwt',
@@ -239,7 +238,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // The password ends at the last "@" before a space or the next "://", since people forget to
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
-      String.raw`:\/\/(?<=\b[a-z][a-z0-9+._-]*:\/\/)[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
+      String.raw`:\/\/(?<=[a-z][a-z0-9+._-]*:\/\/)[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
         String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!\/\/)[^\s:]*)*)@`,
       'gi',
     ),
