@@ -321,5 +321,7 @@ describe('the secret cases of the eval set', () => {
         expect(everything).not.toContain(secret);
       }
     }
-  });
+    // It starts the command once per case, so on a busy computer it needs more than the default 5
+    // seconds. No requirement depends on this time.
+  }, 60_000);
 });
