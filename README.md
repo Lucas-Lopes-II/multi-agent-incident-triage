@@ -234,8 +234,8 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   any `gh api` write that the workflow doesn't need, before they run.
 - **Knowledge in skills.** Each agent starts with a clean context, and loads only what its task
   needs from [.claude/skills/](.claude/skills/): how GitHub's API really behaves, how the MCP server
-  is built, how to write a spec, how to read an eval's scores. A fact that was checked once is
-  written there, so the next agent doesn't have to find it again.
+  is built, how to handle untrusted text, how to write a spec, how to read an eval's scores. A fact
+  that was checked once is written there, so the next agent doesn't have to find it again.
 - **CI.** Format, lint, type check and tests run on every pull request. A pull request may
   change at most 500 lines, not counting eval data or the lockfile. Only a feature's pull request
   into `main` is exempt, because it adds up smaller ones.
