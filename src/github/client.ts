@@ -1,10 +1,12 @@
 // The only file that holds the GitHub token and the only one that calls `fetch` itself
 // (`eslint.config.js` keeps `fetch` and Node's network modules out of the rest of `src/`).
-// Every limit here is a security rule of spec 002, not a convenience. A request ends in at
-// most 10 seconds. The timer starts before the connection opens and stops after the body.
+// Every limit here is a security rule of spec 002, not a convenience. A request to the API ends
+// in at most 10 seconds, and the download of a log in 60 seconds and 50 MB. A timer starts
+// before the connection opens and stops after the body.
 // The token goes to `https://api.github.com` only. The second request of a log goes to another
 // host, with no token and none of our headers.
 
+import { MAX_LOG_BYTES } from '../input/read-log.ts';
 import { scopesAreReadOnly } from './token-scopes.ts';
 import { usableLogLink } from './log-link.ts';
 import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
@@ -12,6 +14,8 @@ import { createRequestLimit, REQUESTS_PER_MINUTE } from './request-limit.ts';
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
 const TIMEOUT_MS = 10_000;
+// The download of a log, headers and body together. It is not a limit between two pieces.
+const LOG_TIMEOUT_MS = 60_000;
 
 // Plain ASCII only. The pattern allows dots, so `.` and `..` are refused apart: a URL parser
 // reads them as "stay" and "go up one folder".
@@ -41,7 +45,9 @@ export type GithubFailure =
   | 'token-not-read-only'
   | 'log-expired'
   | 'bad-log-link'
-  | 'log-download';
+  | 'log-download'
+  | 'log-timeout'
+  | 'log-too-large';
 
 const MESSAGES: Record<
   Exclude<GithubFailure, 'rate-limit' | 'request-limit'>,
@@ -75,7 +81,11 @@ const MESSAGES: Record<
   // The storage host is not the GitHub API: what it answers says nothing about the token, the
   // repository or GitHub's limits, so the message says none of that.
   'log-download':
-    'The log could not be downloaded. Each try gets a new link, so ask again in a moment.',
+    "The log could not be downloaded. Each try gets a new link, so ask again in a moment. If it happens again, open the job on GitHub. The network can also be blocking the storage of GitHub's logs.",
+  'log-timeout':
+    'The log did not arrive within 60 seconds. Try again in a moment. If it happens again, open the job on GitHub.',
+  'log-too-large':
+    'The log is over 50 MB, which is the limit. This server cannot read it: open the job on GitHub instead.',
 };
 
 function rateLimitMessage(retryAfterSeconds: number | undefined): string {
@@ -222,6 +232,24 @@ export interface GithubClient {
   ): Promise<Uint8Array>;
 }
 
+interface RequestLimits {
+  ms: number;
+  timeout: 'timeout' | 'log-timeout';
+  broken: 'network' | 'log-download';
+}
+
+const API_LIMITS: RequestLimits = {
+  ms: TIMEOUT_MS,
+  timeout: 'timeout',
+  broken: 'network',
+};
+// A connection to the storage host that fails says nothing about the GitHub API.
+const LOG_LIMITS: RequestLimits = {
+  ms: LOG_TIMEOUT_MS,
+  timeout: 'log-timeout',
+  broken: 'log-download',
+};
+
 function buildUrl(
   segments: readonly string[],
   query: Record<string, string>,
@@ -339,7 +367,8 @@ async function askForLogLink(
 /**
  * The second request. It is not a GitHub API request: no header from GitHub, and no token. Its
  * answers say nothing about the token or the repository, so every status that is not a 200 is
- * one `log-download` failure, and its headers are never read.
+ * one `log-download` failure, and its headers are never read. The size is counted on the bytes
+ * that the body gives, after `fetch` has decompressed them.
  */
 async function fetchLog(
   doFetch: typeof fetch,
@@ -356,7 +385,59 @@ async function fetchLog(
     await discard(response);
     throw new GithubRequestError('log-download', { status });
   }
-  return new Uint8Array(await response.arrayBuffer());
+  if (response.body === null) return new Uint8Array(0);
+
+  const reader: ReadableStreamDefaultReader<Uint8Array> =
+    response.body.getReader();
+  const log = createLogBuffer();
+  for (;;) {
+    const result = await reader.read();
+    if (result.done) break;
+    // Checked before the copy, so a piece that goes over the limit is never written.
+    if (log.size + result.value.length > MAX_LOG_BYTES) {
+      // Not awaited: closing a connection that went quiet can wait forever. The caller aborts
+      // the request, and the rest of the log never arrives.
+      reader.cancel().catch(() => undefined);
+      throw new GithubRequestError('log-too-large');
+    }
+    log.add(result.value);
+  }
+  return log.bytes();
+}
+
+/**
+ * Keeps the pieces of a log in one buffer that starts at 1 MB and doubles when it is full, never
+ * past `MAX_LOG_BYTES`. A list of pieces would cost about 450 bytes for each one, however small,
+ * and a slow server can send one byte at a time. The caller checks the size before `add`.
+ */
+function createLogBuffer(): {
+  readonly size: number;
+  add(piece: Uint8Array): void;
+  bytes(): Uint8Array;
+} {
+  let buffer = new Uint8Array(1024 * 1024);
+  let size = 0;
+  return {
+    get size() {
+      return size;
+    },
+    add(piece) {
+      if (size + piece.length > buffer.length) {
+        const grown = new Uint8Array(
+          Math.min(
+            Math.max(buffer.length * 2, size + piece.length),
+            MAX_LOG_BYTES,
+          ),
+        );
+        grown.set(buffer.subarray(0, size));
+        buffer = grown;
+      }
+      buffer.set(piece, size);
+      size += piece.length;
+    },
+    // A copy, so that the result holds no spare bytes of the buffer.
+    bytes: () => buffer.slice(0, size),
+  };
 }
 
 export function createGithubClient(options: GithubClientOptions): GithubClient {
@@ -385,9 +466,13 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     }
   }
 
-  /** One request with its own 10 seconds, for the headers and the body together. */
+  /**
+   * One request with its own time, for the headers and the body together. `timeout` is the
+   * failure for the time, and `broken` the one for a connection that fails.
+   */
   async function withinTimeout<T>(
     work: (signal: AbortSignal) => Promise<T>,
+    { ms, timeout, broken }: RequestLimits = API_LIMITS,
   ): Promise<T> {
     const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
@@ -397,16 +482,19 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     const expired = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         controller.abort();
-        reject(new GithubRequestError('timeout'));
-      }, TIMEOUT_MS);
+        reject(new GithubRequestError(timeout));
+      }, ms);
     });
 
     try {
       return await Promise.race([work(controller.signal), expired]);
     } catch (error) {
+      // Whatever went wrong, the connection must not stay open.
+      controller.abort();
       if (error instanceof GithubRequestError) throw error;
-      // The original error can quote the token and the URL: say nothing about it.
-      throw new GithubRequestError('network');
+      // The original error can quote the token and the URL, or the link of a log: say nothing
+      // about it.
+      throw new GithubRequestError(broken);
     } finally {
       clearTimeout(timer);
     }
@@ -457,7 +545,10 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       const link = await withinTimeout((signal) =>
         askForLogLink(doFetch, url, token, signal, now),
       );
-      return await withinTimeout((signal) => fetchLog(doFetch, link, signal));
+      return await withinTimeout(
+        (signal) => fetchLog(doFetch, link, signal),
+        LOG_LIMITS,
+      );
     },
   };
 }
