@@ -159,6 +159,44 @@ describe('guard-bash hook', () => {
       'gh api -X PATCH repos/o/r/pulls/3 -Fbase=main',
     ],
     [
+      'a pull request closed with --field',
+      'gh api -X PATCH repos/o/r/pulls/3 --field state=closed',
+    ],
+    [
+      'a pull request closed with --raw-field',
+      'gh api -X PATCH repos/o/r/pulls/3 --raw-field state=closed',
+    ],
+    [
+      'a pull request closed with -if',
+      'gh api -X PATCH repos/o/r/pulls/3 -if state=closed',
+    ],
+    [
+      'a pull request closed with a quoted field',
+      'gh api -X PATCH repos/o/r/pulls/3 -f "state=closed"',
+    ],
+    ['a push to a quoted main', 'git push origin "main"'],
+    ['a push to a quoted ref of main', "git push origin 'refs/heads/main'"],
+    [
+      'a push to main after a # inside a word',
+      'curl https://x.y/#a && git push origin main',
+    ],
+    [
+      'a push to main after a string with an escaped quote',
+      'echo "a \\" b" && git push origin main && echo "c"',
+    ],
+    [
+      'a push to main after a string that continues on the next line',
+      'echo "a \\\n b" && git push origin main && echo "c"',
+    ],
+    [
+      'a write after a read that ends with a backslash and a blank line',
+      'gh api -X GET repos/o/r \\\n\ngh api repos/o/r/merges -f base=main',
+    ],
+    [
+      'a write after a string with a semicolon',
+      "gh api repos/o/r/merges --jq '.a;.b' -f base=main",
+    ],
+    [
       'a pull request closed with a number read from the API',
       "gh pr close $(gh api repos/o/r/pulls --jq '.[0].number')",
     ],
@@ -214,6 +252,11 @@ describe('guard-bash hook', () => {
     [
       'a GraphQL query',
       "gh api graphql -f query='{ viewer { login } }'",
+      'gh pr view --json',
+    ],
+    [
+      'a quoted GraphQL query',
+      'gh api "graphql" -f query=@q.graphql',
       'gh pr view --json',
     ],
     [

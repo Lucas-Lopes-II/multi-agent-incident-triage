@@ -74,7 +74,7 @@ function reasonForApiCall(command) {
     }
     if (!CLOSES_OR_MOVES.test(command)) return undefined;
   }
-  if (/\sgraphql\b/.test(command)) {
+  if (/\s["']?graphql\b/.test(command)) {
     return 'Read with the REST API or gh pr view --json: this hook cannot tell a GraphQL query from a change.';
   }
   return (
@@ -111,7 +111,7 @@ function reasonForSegment(command, onMain) {
     (isPush.test(command) || isCommit.test(command)) &&
     (onMain ||
       (isPush.test(command) &&
-        /(?:^|[\s:])(?:refs\/heads\/)?(?:main|master)(?=\s|$|["'])/.test(
+        /(?:^|[\s:"'])(?:refs\/heads\/)?(?:main|master)(?=\s|$|["'])/.test(
           command,
         )))
   ) {
