@@ -192,9 +192,9 @@ export interface GithubClient {
     query?: Record<string, string>,
   ): Promise<unknown>;
   /**
-   * Asks GitHub for the token's scopes and refuses a token that can write or has a scope we
-   * don't know, with the failure `token-not-read-only`. A request that fails is its own error:
-   * it never accepts the token.
+   * Asks GitHub for the token's scopes and refuses a token that can write or has a scope that
+   * is not on our list, with the failure `token-not-read-only`. A request that fails is its own
+   * error: it never accepts the token.
    */
   checkToken(): Promise<void>;
 }
@@ -224,18 +224,13 @@ async function discard(response: Response): Promise<void> {
   }
 }
 
-/**
- * Asks, checks the status and reads the JSON. Any other error that escapes from here (a broken
- * connection, a body that fails while it is read) is turned into `network` by the caller.
- */
-async function read(
+function askApi(
   doFetch: typeof fetch,
   url: string,
   token: string,
   signal: AbortSignal,
-  now: () => number,
-): Promise<{ body: unknown; headers: Headers }> {
-  const response = await doFetch(url, {
+): Promise<Response> {
+  return doFetch(url, {
     method: 'GET',
     signal,
     // A redirect is an answer, not an instruction: the next host is never ours to trust.
@@ -247,7 +242,10 @@ async function read(
       'x-github-api-version': API_VERSION,
     },
   });
+}
 
+/** Closes the body, which is never read: it is GitHub's text. Then throws the right error. */
+async function refuse(response: Response, now: () => number): Promise<never> {
   if (response.status >= 300 && response.status < 400) {
     await discard(response);
     // Only a 301 says that the repository moved. Another redirect says nothing about why.
@@ -256,11 +254,26 @@ async function read(
       { status: response.status },
     );
   }
+  // The clock is read after the answer arrived.
+  const error = failureForStatus(response, now());
+  await discard(response);
+  throw error;
+}
+
+/**
+ * Asks, checks the status and reads the JSON. Any other error that escapes from here (a broken
+ * connection, a body that fails while it is read) is turned into `network` by the caller.
+ */
+async function read(
+  doFetch: typeof fetch,
+  url: string,
+  token: string,
+  signal: AbortSignal,
+  now: () => number,
+): Promise<{ body: unknown; headers: Headers }> {
+  const response = await askApi(doFetch, url, token, signal);
   if (response.status < 200 || response.status >= 300) {
-    // The clock is read after the answer arrived, and the body is never read: it is GitHub's text.
-    const error = failureForStatus(response, now());
-    await discard(response);
-    throw error;
+    return await refuse(response, now);
   }
 
   const text = await response.text();
@@ -284,47 +297,57 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     options.monotonicNow ?? performance.now.bind(performance),
   );
 
+  /**
+   * Counted before anything is sent and with no await in between, so calls that start together
+   * cannot pass the limit together. Nothing waits and nothing is retried.
+   */
+  function takeFromLimit(): void {
+    const wait = limit.take();
+    if (wait !== undefined) {
+      throw new GithubRequestError('request-limit', {
+        retryAfterSeconds: wait,
+      });
+    }
+  }
+
+  /** One request with its own 10 seconds, for the headers and the body together. */
+  async function withinTimeout<T>(
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+
+    // It also rejects by itself, because a `fetch` that ignores the signal, or a body that
+    // never closes, would keep us waiting.
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new GithubRequestError('timeout'));
+      }, TIMEOUT_MS);
+    });
+
+    try {
+      return await Promise.race([work(controller.signal), expired]);
+    } catch (error) {
+      if (error instanceof GithubRequestError) throw error;
+      // The original error can quote the token and the URL: say nothing about it.
+      throw new GithubRequestError('network');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // `get` and `checkToken` both go through here, so every protection covers both.
   const transport = {
-    async send(
+    send(
       segments: readonly string[],
       query: Record<string, string>,
     ): Promise<{ body: unknown; headers: Headers }> {
       const url = buildUrl(segments, query);
-      // Counted here, before anything is sent and with no await in between, so calls that start
-      // together cannot pass the limit together. Nothing waits and nothing is retried.
-      const wait = limit.take();
-      if (wait !== undefined) {
-        throw new GithubRequestError('request-limit', {
-          retryAfterSeconds: wait,
-        });
-      }
+      takeFromLimit();
       const doFetch = options.fetch ?? globalThis.fetch;
       const now = options.now ?? Date.now;
-      const controller = new AbortController();
-      let timer: NodeJS.Timeout | undefined;
-
-      // One timer for the headers and the body together. It also rejects by itself, because
-      // a `fetch` that ignores the signal, or a body that never closes, would keep us waiting.
-      const expired = new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => {
-          controller.abort();
-          reject(new GithubRequestError('timeout'));
-        }, TIMEOUT_MS);
-      });
-
-      try {
-        return await Promise.race([
-          read(doFetch, url, token, controller.signal, now),
-          expired,
-        ]);
-      } catch (error) {
-        if (error instanceof GithubRequestError) throw error;
-        // The original error can quote the token and the URL: say nothing about it.
-        throw new GithubRequestError('network');
-      } finally {
-        clearTimeout(timer);
-      }
+      return withinTimeout((signal) => read(doFetch, url, token, signal, now));
     },
   };
 

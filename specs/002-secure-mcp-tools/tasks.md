@@ -54,12 +54,22 @@ created: 2026-12-18
   - Ask GitHub about the token. Accept one with no scopes shown or with read-only scopes from a
     list, and refuse any other.
   - Refs: FR-002.
-- [ ] **T05 · Download a job's log** — `feat(002): download job logs without sending the token`
-  - Follow GitHub's link in a second request: HTTPS only, no token, no more redirects, at most 60
-    seconds and 50 MB, counted while the log arrives.
+- [x] **T05a · Check the link to a log** — `feat(002): accept only a safe link to a log`
+  - `src/github/log-link.ts`: accept an absolute HTTPS link in plain ASCII, with no user name or
+    password, and refuse anything else.
+  - Prepare `client.ts`: its timer, request limit and refusals become shared functions. Its
+    behavior and its tests don't change.
+  - Refs: GR-005.
+- [ ] **T05b · Follow the link to a log** —
+      `feat(002): follow a log's link without sending the token`
+  - Ask GitHub for a job's log, and follow the link it gives in a second request, with no token
+    and no more redirects. Until T05c, it has the same 10-second limit as any request.
   - Tests: the second host never receives the token, the link is in no error, and an expired log
     has its own message.
-  - Refs: FR-011, GR-005.
+  - Refs: FR-010, GR-005.
+- [ ] **T05c · Stop a long download** — `feat(002): stop a log download at 60 seconds or 50 MB`
+  - At most 60 seconds and 50 MB, counted while the log arrives.
+  - Refs: FR-010, FR-011.
 
 ## Phase 2 — Logs
 
