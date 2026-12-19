@@ -68,7 +68,7 @@ created: 2026-12-18
   - Tests: the second host never receives the token, an unsafe link gets no request, the link is
     in no error, and an expired log has its own message.
   - Refs: FR-010, GR-005.
-- [ ] **T05c · Stop a long download** — `feat(002): stop a log download at 60 seconds or 50 MB`
+- [x] **T05c · Stop a long download** — `feat(002): stop a log download at 60 seconds or 50 MB`
   - At most 60 seconds and 50 MB, counted while the log arrives.
   - Refs: FR-010, FR-011.
 

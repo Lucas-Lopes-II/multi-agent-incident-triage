@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createFakeGithub,
+  piecesBody,
   type FakeAnswer,
+  type PiecesLog,
   type RecordedRequest,
 } from '../../tests/support/fake-github.ts';
+import { MAX_LOG_BYTES } from '../input/read-log.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import {
   createGithubClient,
@@ -20,6 +23,15 @@ const LOGS_URL =
 const LINK = 'https://storage.example.test/logs/42?sig=secret-download-link';
 // Not valid UTF-8, and it holds every byte value.
 const RAW_LOG = Uint8Array.from({ length: 256 }, (_v, i) => 255 - i);
+
+// One piece of 1 MB, reused for every big log: the tests stay light and fast.
+const MB = 1024 * 1024;
+const PIECE = new Uint8Array(MB).fill(7);
+const newLog = (): PiecesLog => ({
+  pulls: 0,
+  cancelled: false,
+  aborted: false,
+});
 
 const redirectTo = (location: string): FakeAnswer => ({
   status: 302,
@@ -229,23 +241,121 @@ describe('downloading a log', () => {
   );
 
   it.each([
-    ['first', 1],
-    ['second', 2],
+    ['first', 1, 'network'],
+    ['second', 2, 'log-download'],
   ] as const)(
     'hides the link and the token when fetch fails in the %s request',
-    async (which, requests) => {
+    async (which, requests, failure) => {
       const quoting = new TypeError('fetch failed', {
         cause: new Error(`${LINK} ${token}`),
       });
 
-      await expectFailure({ [which]: { fail: quoting } }, 'network', requests);
+      const error = await expectFailure(
+        { [which]: { fail: quoting } },
+        failure,
+        requests,
+      );
+
+      expect(error.status).toBeUndefined();
     },
   );
 
-  it('hides the link when the body of the second host breaks', async () => {
+  it('tells the user to check the network when the log storage cannot be reached', async () => {
+    const error = await expectFailure(
+      { second: { fail: new TypeError('fetch failed') } },
+      'log-download',
+      2,
+    );
+
+    expect(error.message).toContain('network');
+    expect(error.message).not.toContain('seconds');
+  });
+
+  it('hides the link when the body breaks in the middle', async () => {
     await expectFailure(
-      { second: { body: 'secret-download-link', stopHalfway: 'error' } },
-      'network',
+      {
+        second: {
+          stream: piecesBody((i) => (i < 2 ? PIECE : undefined), {
+            after: 'error',
+          }),
+        },
+      },
+      'log-download',
+      2,
+    );
+  });
+
+  it('joins the pieces in order, and an empty log is an empty result', async () => {
+    const parts = [
+      Uint8Array.of(1, 2),
+      Uint8Array.of(3),
+      Uint8Array.of(4, 5, 6),
+    ];
+    const { client } = setup({
+      second: { stream: piecesBody((i) => parts[i]) },
+    });
+    expect(Array.from(await download(client))).toEqual([1, 2, 3, 4, 5, 6]);
+
+    const empty = setup({ second: { bytes: new Uint8Array(0) } });
+    expect(await download(empty.client)).toHaveLength(0);
+  });
+
+  it('accepts a log of exactly 50 MB', async () => {
+    expect(MAX_LOG_BYTES).toBe(50 * MB);
+    const { client } = setup({
+      second: { stream: piecesBody((i) => (i < 50 ? PIECE : undefined)) },
+    });
+
+    const log = await download(client);
+
+    expect(log).toHaveLength(MAX_LOG_BYTES);
+    expect([log[0], log[MAX_LOG_BYTES - 1]]).toEqual([7, 7]);
+  });
+
+  it('refuses a log of one byte more, and closes the connection', async () => {
+    const log = newLog();
+    const last = Uint8Array.of(7);
+    await expectFailure(
+      {
+        second: {
+          stream: piecesBody(
+            (i) => (i < 50 ? PIECE : i === 50 ? last : undefined),
+            { log },
+          ),
+        },
+      },
+      'log-too-large',
+      2,
+    );
+
+    expect(log).toMatchObject({ cancelled: true, aborted: true });
+  });
+
+  it('stops reading an endless body soon after 50 MB', async () => {
+    const log = newLog();
+
+    const error = await expectFailure(
+      { second: { stream: piecesBody(() => PIECE, { log }) } },
+      'log-too-large',
+      2,
+    );
+
+    expect(error.message).toContain('50 MB');
+    expect(log.pulls).toBeLessThanOrEqual(52);
+    expect(log).toMatchObject({ cancelled: true, aborted: true });
+  });
+
+  it('refuses a big log at once, even when its connection never closes', async () => {
+    // Real timers: waiting for the close would end in the time limit after 60 seconds.
+    await expectFailure(
+      {
+        second: {
+          stream: piecesBody((i) => (i < 51 ? PIECE : undefined), {
+            after: 'quiet',
+          }),
+        },
+      },
+      'log-too-large',
       2,
     );
   });
@@ -326,7 +436,11 @@ describe('the time limit of each request', () => {
     vi.useRealTimers();
   });
 
-  async function expectTimeoutAtTenSeconds(scenario: Scenario) {
+  async function expectTimeout(
+    scenario: Scenario,
+    seconds: number,
+    failure: GithubFailure,
+  ) {
     const { client } = setup(scenario);
     let outcome: unknown;
     let settled = false;
@@ -340,46 +454,68 @@ describe('the time limit of each request', () => {
         settled = true;
       },
     );
-    await vi.advanceTimersByTimeAsync(10_000 - 1);
+    await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(outcome).toBeInstanceOf(GithubRequestError);
-    expect((outcome as GithubRequestError).failure).toBe('timeout');
+    expect((outcome as GithubRequestError).failure).toBe(failure);
     expectNothingLeaks(outcome as GithubRequestError);
   }
 
+  const late = { delayMs: 600_000 };
+
   it('stops a late first answer at 10 seconds', async () => {
-    await expectTimeoutAtTenSeconds({
-      first: { ...redirectTo(LINK), delayMs: 60_000 },
-    });
+    await expectTimeout(
+      { first: { ...redirectTo(LINK), ...late } },
+      10,
+      'timeout',
+    );
   });
 
-  it('stops a first body that never closes', async () => {
-    await expectTimeoutAtTenSeconds({
-      first: { ...redirectTo(LINK), body: 'text', stopHalfway: 'quiet' },
-    });
+  it('stops a first body that never closes at 10 seconds', async () => {
+    await expectTimeout(
+      { first: { ...redirectTo(LINK), body: 'text', stopHalfway: 'quiet' } },
+      10,
+      'timeout',
+    );
   });
 
-  it('stops a late second answer at 10 seconds', async () => {
-    await expectTimeoutAtTenSeconds({
-      second: { bytes: RAW_LOG, delayMs: 60_000 },
-    });
+  it('stops a late second answer at 60 seconds, and says so', async () => {
+    await expectTimeout(
+      { second: { bytes: RAW_LOG, ...late } },
+      60,
+      'log-timeout',
+    );
   });
 
-  it('stops a second body that stops halfway', async () => {
-    await expectTimeoutAtTenSeconds({
-      second: { body: 'half of a log', stopHalfway: 'quiet' },
-    });
+  it('stops a second body that stops halfway at 60 seconds', async () => {
+    await expectTimeout(
+      { second: { body: 'half of a log', stopHalfway: 'quiet' } },
+      60,
+      'log-timeout',
+    );
   });
 
-  it('gives the second request its own 10 seconds', async () => {
+  it('stops a body that arrives slowly at 60 seconds, not between two pieces', async () => {
+    await expectTimeout(
+      {
+        second: {
+          stream: piecesBody(() => Uint8Array.of(1), { delayMs: 5_000 }),
+        },
+      },
+      60,
+      'log-timeout',
+    );
+  });
+
+  it('gives the second request its own 60 seconds', async () => {
     const { client } = setup({
       first: { ...redirectTo(LINK), delayMs: 6_000 },
-      second: { bytes: RAW_LOG, delayMs: 6_000 },
+      second: { bytes: RAW_LOG, delayMs: 50_000 },
     });
     const call = download(client);
 
-    await vi.advanceTimersByTimeAsync(12_000);
+    await vi.advanceTimersByTimeAsync(56_000);
 
     expect(Array.from(await call)).toEqual(Array.from(RAW_LOG));
   });

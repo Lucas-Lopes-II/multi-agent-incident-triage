@@ -15,6 +15,10 @@ export interface FakeAnswer {
   body?: string;
   /** Raw bytes instead of `body`, for a log that is not valid text. Not with `stopHalfway`. */
   bytes?: Uint8Array;
+  /** The body, made by the test: pieces over time, an endless one, or one that breaks. */
+  stream?: (
+    signal: AbortSignal | null | undefined,
+  ) => ReadableStream<Uint8Array>;
   /** Wait this long before the headers arrive. */
   delayMs?: number;
   /**
@@ -99,6 +103,60 @@ function halfBody(
   });
 }
 
+export interface PiecesLog {
+  pulls: number;
+  cancelled: boolean;
+  aborted: boolean;
+}
+
+/**
+ * A body in pieces, read one at a time. `next(i)` gives piece `i`, or nothing at the end. After
+ * the last piece the body closes (`end`), goes quiet and never closes (`quiet`), or breaks with
+ * an error that quotes the URL and the token (`error`). `log` tells what the client did to it.
+ */
+export function piecesBody(
+  next: (index: number) => Uint8Array | undefined,
+  options: {
+    delayMs?: number;
+    after?: 'end' | 'quiet' | 'error';
+    log?: PiecesLog;
+  } = {},
+): FakeAnswer['stream'] & object {
+  const log = options.log ?? { pulls: 0, cancelled: false, aborted: false };
+  return (signal) => {
+    signal?.addEventListener('abort', () => {
+      log.aborted = true;
+    });
+    let index = 0;
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          if (options.delayMs) await wait(options.delayMs, signal);
+          log.pulls++;
+          const piece = next(index++);
+          if (piece) controller.enqueue(piece);
+          else if (options.after === 'quiet')
+            await new Promise(() => undefined);
+          else if (options.after === 'error') {
+            controller.error(
+              new TypeError('terminated', {
+                cause: new Error('secret-download-link ghp_secret'),
+              }),
+            );
+          } else controller.close();
+        },
+        cancel() {
+          log.cancelled = true;
+          return options.after === 'quiet'
+            ? new Promise<void>(() => undefined)
+            : undefined;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+  };
+}
+
 function urlOf(input: string | URL | Request): string {
   if (typeof input === 'string') return input;
   return input instanceof URL ? input.href : input.url;
@@ -152,7 +210,7 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
     const body = answer.body ?? '';
     const content = answer.stopHalfway
       ? halfBody(body, answer.stopHalfway, request, init?.signal)
-      : (answer.bytes ?? body);
+      : (answer.stream?.(init?.signal) ?? answer.bytes ?? body);
     return new Response(noBody ? null : content, {
       status,
       headers: answer.headers,
