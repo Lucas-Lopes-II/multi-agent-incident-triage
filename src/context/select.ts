@@ -69,9 +69,16 @@ export function selectContext(log: string): SelectedContext {
   };
 }
 
+/**
+ * A line without GitHub's timestamp, cut at the limit with a note (spec 002, FR-014). The
+ * context of spec 001 and the pages of spec 002 both use it, so they shorten a line the same way.
+ */
+export function cleanLine(line: string): string {
+  return capLine(line.replace(ACTIONS_TIMESTAMP, ''));
+}
+
 function formatLine(number: number, line: string): string {
-  const text = capLine(line.replace(ACTIONS_TIMESTAMP, ''));
-  return `${String(number)}\t${escapeLogTags(text)}`;
+  return `${String(number)}\t${escapeLogTags(cleanLine(line))}`;
 }
 
 function capLine(line: string): string {
