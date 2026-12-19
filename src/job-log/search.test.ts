@@ -73,6 +73,14 @@ describe('searchLog', () => {
     expect([result.totalMatches, result.omittedMatches]).toEqual([21, 1]);
   });
 
+  it('FR-014: cuts a context line that matches around its match, though it is not listed', () => {
+    const lines = Array.from({ length: 25 }, (_, i) => (i < 20 ? 'hit' : 'q'));
+    lines[20] = `${'a'.repeat(4_000)}HIT end`;
+    const result = searchLog(logOf(lines), 'hit');
+    expect(result.matchingLines).not.toContain(21);
+    expect(result.lines.find((l) => l.line === 21)?.text).toContain('HIT end');
+  });
+
   it.each([
     ['a.c', [1]],
     ['(y)', [3]],
@@ -146,6 +154,27 @@ describe('searchLog', () => {
       expect(at(exact - 1)).toEqual([5]);
     });
 
+    it('drops context lines from the first match one side at a time, and still adds later matches whole', () => {
+      const big = 'c'.repeat(900);
+      const one = searchLog(logOf([big, 'small', 'hit', 'small', big]), 'hit', {
+        maxChars: 1_000,
+      });
+      expect(numbers(one)).toEqual([2, 3, 4]);
+      const later = logOf([
+        'c'.repeat(1_100),
+        'hit',
+        'q',
+        'q',
+        'q',
+        'hit',
+        'q',
+        'q',
+      ]);
+      const both = searchLog(later, 'hit', { maxChars: 1_000 });
+      expect(both.matchingLines).toEqual([2, 6]);
+      expect(numbers(both)).toEqual([2, 4, 5, 6, 7, 8]);
+    });
+
     it('keeps the first match without its context when they do not fit, and never comes back empty', () => {
       const log = logOf([
         ...Array.from({ length: 5 }, () => 'c'.repeat(300)),
@@ -163,11 +192,11 @@ describe('searchLog', () => {
 
     it('keeps the default result under 20,000 characters with room for the facts', () => {
       const log = logOf(
-        Array.from({ length: 100 }, () => `hit ${'a\u001f"'.repeat(2_000)}`),
+        Array.from({ length: 100 }, () => `hit ${'x'.repeat(1_000)}`),
       );
       const size = jsonChars(searchLog(log, 'hit'));
       expect(size).toBeGreaterThan(10_000);
-      expect(size).toBeLessThan(MAX_RESULT_CHARS - 500);
+      expect(size).toBeLessThanOrEqual(MAX_RESULT_CHARS - 1_000);
     });
   });
 

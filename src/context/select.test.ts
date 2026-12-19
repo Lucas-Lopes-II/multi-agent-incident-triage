@@ -172,12 +172,14 @@ describe('cutAround', () => {
     const before = Number(/(\d+) characters before/.exec(out)?.[1]);
     const after = Number(/(\d+) more characters/.exec(out)?.[1]);
     expect(out).toContain('MATCH');
+    expect([before, after]).toEqual([4_003, 4_002]);
     expect(before + MAX_LINE_CHARS + after).toBe(line.length);
   });
 
   it('FR-014: keeps a match at the end of the line, with a note only before it', () => {
     const out = cutAround(at(5_000, 'MATCH', 0), 5_000, 5);
     expect(out.endsWith('MATCH')).toBe(true);
+    expect(out).toContain('[line cut: 3005 characters before]');
     expect(out).not.toContain('more characters');
   });
 
