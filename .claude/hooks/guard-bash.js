@@ -13,9 +13,6 @@ const isCommit = new RegExp(`${git}commit\\b`);
 const isPush = new RegExp(`${git}push\\b`);
 const AI_ATTRIBUTION =
   /co-authored-by|generated with|claude code|noreply@anthropic\.com|🤖/i;
-// The method flag of `gh api`, in the forms -X DELETE, -XDELETE, --method DELETE, --method=DELETE.
-const method = (names) =>
-  new RegExp(String.raw`(?:-X\s*|--method[\s=]\s*)["']?(?:${names})\b`, 'i');
 
 /**
  * The command without its message text, so the structural rules do not fire on words inside a
@@ -29,6 +26,40 @@ function withoutText(command) {
     )
     .replace(/"(?:\\.|[^"\\])*"/g, (q) => (/\s/.test(q) ? '""' : q))
     .replace(/'[^']*'/g, (q) => (/\s/.test(q) ? "''" : q));
+}
+
+// `gh api` with a method, in the forms -X PUT, -XPUT, -X=PUT, -iX PUT, --method PUT, --method=PUT.
+const METHOD = /\s(?:-i?X|--method(?=[\s=]))[\s=]*["']?([^\s"']*)/g;
+// Without a method, gh sends a POST as soon as the call has a field or a body.
+const BODY = /\s(?:-i?[fF]|--(?:raw-)?field\b|--input\b)/;
+const REPO_PATH = String.raw`\s["']?/?repos/[^\s/]+/[^\s/]+`;
+const isCommentPath = new RegExp(
+  String.raw`${REPO_PATH}/(?:pulls|issues)/\d+/comments(?=["'\s]|$)`,
+);
+const isPullRequestPath = new RegExp(
+  String.raw`${REPO_PATH}/pulls/\d+(?=["'\s]|$)`,
+);
+
+/**
+ * Returns why one `gh api` call must not run, or undefined. It lists the writes that the workflow
+ * needs and refuses the rest, because GitHub has too many ways to change something to list them.
+ * GraphQL is refused too: every call is a POST, also one that only reads.
+ */
+function reasonForApiCall(command) {
+  const named = [...command.matchAll(METHOD)].map((m) => m[1].toUpperCase());
+  if (named.length > 1) {
+    return 'Give the method once: gh uses the last one.';
+  }
+  const method = named[0] ?? (BODY.test(command) ? 'POST' : 'GET');
+  if (method === 'GET') return undefined;
+  if (method === 'POST' && isCommentPath.test(command)) return undefined;
+  if (method === 'PATCH' && isPullRequestPath.test(command)) {
+    if (/\s--input\b/.test(command)) {
+      return 'Edit a pull request with fields, such as -F body=@file: this hook cannot read what --input sends.';
+    }
+    if (!/\b(?:state|base)[=:]/.test(command)) return undefined;
+  }
+  return 'Agents only read through gh api, comment on a pull request or edit its text. Leave other changes on GitHub to the maintainer.';
 }
 
 /** Returns why one simple command (no &&, ;, | or newline) must not run, or undefined. */
@@ -63,15 +94,7 @@ function reasonForSegment(command, onMain) {
     return 'Work reaches main only through a pull request. Commit and push on your own branch.';
   }
   if (/\bgh\s+api\b/.test(command)) {
-    const closesOrMoves =
-      method('DELETE').test(command) ||
-      (method('PATCH|PUT').test(command) && /\/git\/refs\b/.test(command)) ||
-      (method('PATCH').test(command) &&
-        /\/(?:pulls|issues)\/\d+(?![\w/])/.test(command) &&
-        /\bstate[=:]\s*["']?closed\b/.test(command));
-    if (closesOrMoves) {
-      return 'Leave closing, moving and deleting things on GitHub to the maintainer.';
-    }
+    return reasonForApiCall(command);
   }
   if (/\bgh\s+(?:pr\s+close|issue\s+close|repo\s+delete)\b/.test(command)) {
     return 'Leave closing and deleting things on GitHub to the maintainer.';
@@ -82,7 +105,8 @@ function reasonForSegment(command, onMain) {
 /** Returns why the command must not run on this branch, or undefined if it may. */
 function reasonToBlock(command, branch) {
   const onMain = branch === 'main' || branch === 'master';
-  const structure = withoutText(command);
+  // A backslash at the end of a line continues the command, so the line break is not a separator.
+  const structure = withoutText(command).replace(/\\\n\s*/g, ' ');
   for (const segment of structure.split(/&&|\|\||[;|\n]/)) {
     const reason = reasonForSegment(segment, onMain);
     if (reason !== undefined) return reason;
