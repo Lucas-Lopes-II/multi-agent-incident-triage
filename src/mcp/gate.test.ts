@@ -47,10 +47,17 @@ function setup(
     }),
     ...(now ? { now } : {}),
   });
+  const records = () =>
+    lines.map((l) => JSON.parse(l) as Record<string, unknown>);
   return {
     gate,
     ran: () => ran,
-    records: () => lines.map((l) => JSON.parse(l) as Record<string, unknown>),
+    records,
+    /** Every way a call ends leaves exactly one record. */
+    record: () => {
+      expect(records()).toHaveLength(1);
+      return records()[0];
+    },
   };
 }
 
@@ -100,7 +107,9 @@ describe('createGate', () => {
     const second = await gate.call('made_up_tool', call);
 
     expect(second.isError).toBeUndefined();
-    expect(new Set(records().map((r) => r['callId'])).size).toBe(2);
+    const ids = records().map((r) => r['callId']);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
   });
 
   it('gives the tool the checked input and the repository as the settings spell it', async () => {
@@ -118,33 +127,18 @@ describe('createGate', () => {
   const bad = { repository: 'acme/widgets', jobId: secret, extra: secret };
   const evil = { ...call, repository: `evil/${secret}` };
   it.each([
-    [
-      'a repository that is not allowed',
-      evil,
-      'repository-not-allowed',
-      'not allowed',
-    ],
-    ['a missing repository', { jobId: 7 }, 'repository-not-allowed', 'none'],
-    [
-      'a repository that is not text',
-      { ...call, repository: 42 },
-      'invalid-input',
-      'none',
-    ],
-    [
-      'arguments that are not an object',
-      'acme/widgets',
-      'invalid-input',
-      'none',
-    ],
-    ['null arguments', null, 'invalid-input', 'none'],
+    ['not allowed', evil, 'repository-not-allowed', 'not allowed'],
+    ['missing', { jobId: 7 }, 'repository-not-allowed', 'none'],
+    ['not text', { ...call, repository: 42 }, 'invalid-input', 'none'],
+    ['not an object', 'acme/widgets', 'invalid-input', 'none'],
+    ['null', null, 'invalid-input', 'none'],
     ['bad input', bad, 'invalid-input', 'Acme/Widgets'],
-    ['an unknown tool', call, 'unknown-tool', 'Acme/Widgets'],
+    ['unknown tool', call, 'unknown-tool', 'Acme/Widgets'],
   ])(
-    'refuses %s without running the tool, and never repeats what was typed',
+    'refuses the call (%s) without running the tool, and never repeats what was typed',
     async (_name, args, code, recordedRepository) => {
       const unknown = code === 'unknown-tool';
-      const { gate, ran, records } = setup(() => ok());
+      const { gate, ran, record, records } = setup(() => ok());
 
       const result = await gate.call(
         unknown ? `${secret}_tool` : 'made_up_tool',
@@ -157,7 +151,7 @@ describe('createGate', () => {
       expect(errorOf(result)['message']).toMatch(
         code === 'invalid-input' ? /input schema\./ : /./,
       );
-      expect(records()[0]).toMatchObject({
+      expect(record()).toMatchObject({
         tool: unknown ? 'unknown' : 'made_up_tool',
         repository: recordedRepository,
         outcome: 'error',
@@ -175,16 +169,12 @@ describe('createGate', () => {
       () => new GithubRequestError('rate-limit', { retryAfterSeconds: 30 }),
       { retryAfterSeconds: 30 },
     ],
-    [
-      'not-found',
-      () => new GithubRequestError('not-found', { status: 404 }),
-      {},
-    ],
+    ['not-found', () => new GithubRequestError('not-found'), {}],
     ['job-running', () => new JobLogError('job-running'), {}],
   ])(
     'keeps the code, the message and the time to retry of a %s error',
     async (code, make, extra) => {
-      const { gate, records } = setup(() => {
+      const { gate, record } = setup(() => {
         throw make();
       });
 
@@ -195,7 +185,7 @@ describe('createGate', () => {
         message: make().message,
         ...extra,
       });
-      expect(records()[0]).toMatchObject({
+      expect(record()).toMatchObject({
         level: 'warn',
         outcome: 'error',
         errorCode: code,
@@ -204,21 +194,28 @@ describe('createGate', () => {
     },
   );
 
-  it('turns any other error into a fixed message, with nothing of the error', async () => {
-    const { gate, records } = setup(() => {
+  it('turns any other error into a fixed message', async () => {
+    const { gate, record, records } = setup(() => {
       throw new Error(`failed at https://x.test/log?sig=${secret}`);
     });
 
     const result = await gate.call('made_up_tool', call);
 
-    expect(errorOf(result)['code']).toBe('internal-error');
+    expect(errorOf(result)).toMatchObject({
+      code: 'internal-error',
+      message: expect.stringContaining('Try again later') as unknown,
+    });
+    expect(record()).toMatchObject({
+      outcome: 'error',
+      errorCode: 'internal-error',
+    });
     expect(JSON.stringify(records()) + JSON.stringify(result)).not.toContain(
       secret,
     );
   });
 
   it('refuses a result that does not match its schema, and shows none of it', async () => {
-    const { gate, records } = setup(() => ({
+    const { gate, record } = setup(() => ({
       formatVersion: 1,
       untrusted: { text: 5 },
       leaked: secret,
@@ -226,8 +223,11 @@ describe('createGate', () => {
 
     const result = await gate.call('made_up_tool', call);
 
-    expect(errorOf(result)['code']).toBe('invalid-result');
-    expect(records()[0]).toMatchObject({ errorCode: 'invalid-result' });
+    expect(errorOf(result)).toMatchObject({
+      code: 'invalid-result',
+      message: expect.stringContaining('does not match its format') as unknown,
+    });
+    expect(record()).toMatchObject({ errorCode: 'invalid-result' });
     expect(JSON.stringify(result)).not.toContain(secret);
   });
 
@@ -243,7 +243,10 @@ describe('createGate', () => {
 
     expect(passed.isError).toBeUndefined();
     expect(passed.content[0].text).toHaveLength(MAX_RESULT_CHARS);
-    expect(errorOf(refused)['code']).toBe('result-too-large');
-    expect(over.records()[0]).toMatchObject({ errorCode: 'result-too-large' });
+    expect(errorOf(refused)).toMatchObject({
+      code: 'result-too-large',
+      message: expect.stringContaining('Ask for less') as unknown,
+    });
+    expect(over.record()).toMatchObject({ errorCode: 'result-too-large' });
   });
 });

@@ -24,15 +24,8 @@ export function successResult(data: Record<string, unknown>): ToolResult {
 
 /** FR-010: an error is a result too, so the server keeps running and the model can read what to do. */
 export function errorResult(failure: ToolFailure): ToolResult {
-  const error = {
-    code: failure.code,
-    message: failure.message,
-    ...(failure.retryAfterSeconds === undefined
-      ? {}
-      : { retryAfterSeconds: failure.retryAfterSeconds }),
-  };
   return {
-    ...successResult({ formatVersion: FORMAT_VERSION, error }),
+    ...successResult({ formatVersion: FORMAT_VERSION, error: failure }),
     isError: true,
   };
 }
