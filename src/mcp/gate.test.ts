@@ -22,7 +22,7 @@ const resultSchema = z.object({
 
 function setup(
   run: (
-    input: z.output<typeof inputSchema>,
+    input: unknown,
     context: ToolContext,
   ) => Promise<Record<string, unknown>> | Record<string, unknown>,
   now?: () => number,
@@ -35,7 +35,7 @@ function setup(
     resultSchema,
     run: (input, context) => {
       ran += 1;
-      return Promise.resolve(run(inputSchema.parse(input), context));
+      return Promise.resolve(run(input, context));
     },
   };
   const gate = createGate({
