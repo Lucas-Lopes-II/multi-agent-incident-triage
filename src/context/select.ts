@@ -74,7 +74,46 @@ export function selectContext(log: string): SelectedContext {
  * context of spec 001 and the pages of spec 002 both use it, so they shorten a line the same way.
  */
 export function cleanLine(line: string): string {
-  return capLine(line.replace(ACTIONS_TIMESTAMP, ''));
+  return capLine(stripTimestamp(line));
+}
+
+export function stripTimestamp(line: string): string {
+  return line.replace(ACTIONS_TIMESTAMP, '');
+}
+
+/**
+ * Like `cleanLine`, for a line without its timestamp, but the part kept contains the match
+ * (FR-014). A match inside the first 2,000 characters keeps the start of the line. Any other
+ * gets a window around it, with a note for each side that is cut.
+ */
+export function cutAround(
+  line: string,
+  matchStart: number,
+  matchLength: number,
+): string {
+  if (matchStart + matchLength <= MAX_LINE_CHARS) {
+    return capLine(line);
+  }
+  const room = Math.max(0, MAX_LINE_CHARS - matchLength);
+  let start = Math.min(
+    Math.max(0, matchStart - Math.floor(room / 2)),
+    Math.max(0, line.length - MAX_LINE_CHARS),
+  );
+  // The match starts on a whole character, so only the edges of the window can split an emoji.
+  if (/[\uDC00-\uDFFF]/.test(line.charAt(start))) {
+    start += 1;
+  }
+  let end = Math.min(line.length, start + MAX_LINE_CHARS);
+  if (end < line.length && /[\uD800-\uDBFF]/.test(line.charAt(end - 1))) {
+    end -= 1;
+  }
+  const before =
+    start > 0 ? `[line cut: ${String(start)} characters before] …` : '';
+  const after =
+    end < line.length
+      ? `… [line cut: ${String(line.length - end)} more characters]`
+      : '';
+  return `${before}${line.slice(start, end)}${after}`;
 }
 
 function formatLine(number: number, line: string): string {

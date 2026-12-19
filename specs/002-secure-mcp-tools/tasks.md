@@ -95,7 +95,7 @@ created: 2026-12-18
     limit, counted on the final JSON. It says where the previous and next pages start.
   - Tests: walking through all pages, in both directions, shows every line.
   - Refs: FR-005, FR-014, NFR-003.
-- [ ] **T09 · Search** — `feat(002): search a log for a plain text`
+- [x] **T09 · Search** — `feat(002): search a log for a plain text`
   - The first 20 matching lines, ignoring case, with up to two lines around each, as one list
     without repeats. The total number of matches, and fewer results at the size limit.
   - A cut line keeps its match. Special characters in the text have no special meaning.

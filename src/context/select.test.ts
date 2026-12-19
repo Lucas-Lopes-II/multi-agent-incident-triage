@@ -3,6 +3,7 @@ import {
   CONTEXT_BUDGET_BYTES,
   CONTEXT_BUDGET_CHARS,
   MAX_LINE_CHARS,
+  cutAround,
   selectContext,
   splitLines,
 } from './select.ts';
@@ -148,5 +149,53 @@ describe('selectContext', () => {
       `1\tfirst line\n2\t${'x'.repeat(MAX_LINE_CHARS)}… [line cut: ${String(cut)} more characters]`,
     );
     expect(context.linesSeen).toEqual([{ from: 1, to: 2 }]);
+  });
+});
+
+describe('cutAround', () => {
+  const at = (before: number, match: string, after: number) =>
+    `${'a'.repeat(before)}${match}${'b'.repeat(after)}`;
+
+  it('FR-014: keeps the start of the line while the match ends inside the first 2,000 characters', () => {
+    expect(cutAround('short line', 6, 4)).toBe('short line');
+    const line = at(MAX_LINE_CHARS - 5, 'MATCH', 500);
+    expect(cutAround(line, MAX_LINE_CHARS - 5, 5)).toBe(
+      `${line.slice(0, MAX_LINE_CHARS)}… [line cut: 500 more characters]`,
+    );
+    const past = at(MAX_LINE_CHARS - 4, 'MATCH', 500);
+    expect(cutAround(past, MAX_LINE_CHARS - 4, 5)).toContain('MATCH');
+  });
+
+  it('FR-014: notes what is missing on each side, and the counts add up', () => {
+    const line = at(5_000, 'MATCH', 5_000);
+    const out = cutAround(line, 5_000, 5);
+    const before = Number(/(\d+) characters before/.exec(out)?.[1]);
+    const after = Number(/(\d+) more characters/.exec(out)?.[1]);
+    expect(out).toContain('MATCH');
+    expect([before, after]).toEqual([4_003, 4_002]);
+    expect(before + MAX_LINE_CHARS + after).toBe(line.length);
+  });
+
+  it('FR-014: keeps a match at the end of the line, with a note only before it', () => {
+    const out = cutAround(at(5_000, 'MATCH', 0), 5_000, 5);
+    expect(out.endsWith('MATCH')).toBe(true);
+    expect(out).toContain('[line cut: 3005 characters before]');
+    expect(out).not.toContain('more characters');
+  });
+
+  it('FR-014: keeps a match as long as a search text can be', () => {
+    const needle = 'N'.repeat(200);
+    expect(cutAround(at(1_950, needle, 500), 1_950, 200)).toContain(needle);
+  });
+
+  it('FR-014: does not cut an emoji in half at either edge of the window', () => {
+    // For a match at 5,000 with 6 characters, the window is 4,003 up to 6,003.
+    const start = `${'a'.repeat(4_002)}😀${'a'.repeat(996)}NEEDLE${'b'.repeat(3_000)}`;
+    const end = `${'a'.repeat(5_000)}NEEDLE${'a'.repeat(996)}😀${'b'.repeat(500)}`;
+    for (const line of [start, end]) {
+      const out = cutAround(line, line.indexOf('NEEDLE'), 6);
+      expect(out).toContain('NEEDLE');
+      expect(out.isWellFormed()).toBe(true);
+    }
   });
 });
