@@ -1,3 +1,4 @@
+import { splitLines } from '../context/select.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -9,6 +10,21 @@ export type RedactionResult = {
   /** How many secrets of each kind were replaced. Kinds that were not found are left out. */
   counts: Partial<Record<SecretKind, number>>;
 };
+
+declare const redactedBrand: unique symbol;
+
+/**
+ * A log that `redactLog` has already cleaned. The brand is not exported, so the type checker
+ * refuses a plain string where a `RedactedLog` is needed: code that pages, searches or explains
+ * a log can't be handed the original by mistake (GR-001, FR-013).
+ */
+export type RedactedLog = Readonly<{
+  text: string;
+  counts: RedactionResult['counts'];
+  /** `text` split at its line breaks, so line numbers match the original log (FR-004). */
+  lines: readonly string[];
+  [redactedBrand]: true;
+}>;
 
 export class RedactionError extends Error {
   constructor(cause: unknown) {
@@ -67,6 +83,17 @@ export function redact(text: string): RedactionResult {
   } catch (error) {
     throw new RedactionError(error);
   }
+}
+
+/** Like `redact`, but the answer is a `RedactedLog`, the only way to make one. */
+export function redactLog(text: string): RedactedLog {
+  const { text: redacted, counts } = redact(text);
+  // The brand exists only in the type, so the one cast to it stays in this function.
+  return {
+    text: redacted,
+    counts,
+    lines: splitLines(redacted),
+  } as unknown as RedactedLog;
 }
 
 function replaceSecrets(

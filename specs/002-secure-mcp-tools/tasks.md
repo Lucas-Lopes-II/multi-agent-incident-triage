@@ -74,7 +74,7 @@ created: 2026-12-18
 
 ## Phase 2 — Logs
 
-- [ ] **T06 · Redacted logs as a type** — `feat(002): explain a log that is already redacted`
+- [x] **T06 · Redacted logs as a type** — `feat(002): explain a log that is already redacted`
   - `RedactedLog`, which only `redact()` can create: the text, the counts and the lines.
   - A second entrance to spec 001's pipeline that takes one, and that also gives the cost, for a
     failed try too. `explainLog` keeps its behavior, and spec 001's tests don't change.
