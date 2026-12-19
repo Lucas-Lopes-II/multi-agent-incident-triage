@@ -23,7 +23,7 @@ export type Tool = {
   name: string;
   /** The schema that the client sees and the one that is checked are this same object. */
   inputSchema: z.ZodType<{ repository: string }>;
-  resultSchema: z.ZodType;
+  resultSchema: z.ZodType<Record<string, unknown>>;
   /** Its result is checked against `resultSchema`, and against the size limit. */
   run(input: unknown, context: ToolContext): Promise<Record<string, unknown>>;
 };
@@ -32,7 +32,7 @@ export type Tool = {
 export function defineTool<S extends z.ZodType<{ repository: string }>>(tool: {
   name: string;
   inputSchema: S;
-  resultSchema: z.ZodType;
+  resultSchema: z.ZodType<Record<string, unknown>>;
   run(
     input: z.output<S>,
     context: ToolContext,
@@ -105,13 +105,20 @@ function knownFailure(error: unknown): ToolFailure | undefined {
   return undefined;
 }
 
-function repositoryOf(args: unknown, allowed: readonly string[]): string {
+/** The allowed repository (the only one a tool may get), and the word that the record uses. */
+function lookupRepository(
+  args: unknown,
+  allowed: readonly string[],
+): { allowed: string | undefined; recorded: string } {
   const raw =
     typeof args === 'object' && args !== null && 'repository' in args
       ? args.repository
       : undefined;
-  if (typeof raw !== 'string') return NO_REPOSITORY;
-  return findAllowedRepository(allowed, raw) ?? NOT_ALLOWED;
+  if (typeof raw !== 'string') {
+    return { allowed: undefined, recorded: NO_REPOSITORY };
+  }
+  const found = findAllowedRepository(allowed, raw);
+  return { allowed: found, recorded: found ?? NOT_ALLOWED };
 }
 
 /**
@@ -128,18 +135,19 @@ export function createGate(options: GateOptions): Gate {
   async function run(
     tool: Tool,
     args: unknown,
-    repository: string,
+    repository: string | undefined,
     log: CallLogger,
   ): Promise<ToolResult> {
     const input = tool.inputSchema.safeParse(args);
     if (!input.success) return errorResult(FAILURES.invalidInput);
-    if (repository === NOT_ALLOWED) return errorResult(FAILURES.notAllowed);
+    if (repository === undefined) return errorResult(FAILURES.notAllowed);
 
     const data = await tool.run(input.data, { session, repository, log });
-    if (!tool.resultSchema.safeParse(data).success) {
-      return errorResult(FAILURES.invalidResult);
-    }
-    const result = successResult(data);
+    // The schema's own copy goes out, not the tool's object: a schema drops the fields it
+    // doesn't know, so nothing outside the format reaches the caller (FR-009).
+    const checked = tool.resultSchema.safeParse(data);
+    if (!checked.success) return errorResult(FAILURES.invalidResult);
+    const result = successResult(checked.data);
     return result.content[0].text.length > MAX_RESULT_CHARS
       ? errorResult(FAILURES.tooLarge)
       : result;
@@ -150,12 +158,12 @@ export function createGate(options: GateOptions): Gate {
       const log = logger.forCall();
       const started = now();
       const tool = tools.get(name);
-      const repository = repositoryOf(args, allowedRepositories);
+      const repository = lookupRepository(args, allowedRepositories);
 
       let result: ToolResult;
       try {
         result = tool
-          ? await run(tool, args, repository, log)
+          ? await run(tool, args, repository.allowed, log)
           : errorResult(FAILURES.unknownTool);
       } catch (error) {
         result = errorResult(knownFailure(error) ?? FAILURES.internal);
@@ -167,7 +175,7 @@ export function createGate(options: GateOptions): Gate {
       // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
       log[failure ? 'warn' : 'info']('tool.call.finished', {
         tool: tool?.name ?? 'unknown',
-        repository,
+        repository: repository.recorded,
         durationMs: Math.round(now() - started),
         // For an error, the size of the error that the caller gets.
         resultChars: result.content[0].text.length,

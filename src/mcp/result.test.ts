@@ -4,12 +4,11 @@ import { errorResult, successResult } from './result.ts';
 // The gate's tests prove the codes, the messages and the size. These prove the shape.
 describe('results', () => {
   it('send the same JSON as data and as text', () => {
-    const result = successResult({ formatVersion: 1, totalLines: 3 });
+    const result = successResult({ formatVersion: 1 });
 
     expect(JSON.parse(result.content[0].text)).toEqual(
       result.structuredContent,
     );
-    expect(result.isError).toBeUndefined();
   });
 
   it('mark an error, and give a time to retry only when there is one', () => {

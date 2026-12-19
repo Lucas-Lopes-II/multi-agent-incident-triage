@@ -6,12 +6,13 @@ import { GithubRequestError } from '../github/client.ts';
 import { JobLogError } from '../job-log/load.ts';
 import { MAX_RESULT_CHARS } from '../job-log/page.ts';
 import { createLogger } from '../logging/logger.ts';
-import { createGate, defineTool } from './gate.ts';
+import { createGate, defineTool, type ToolContext } from './gate.ts';
 import { createSession } from './session.ts';
 
 const secret = fakeSecrets.githubToken();
 const inputSchema = z.object({
-  repository: z.string(),
+  // A default, as a real schema may fill a field in: a missing repository must still not run.
+  repository: z.string().default('evil/other'),
   jobId: z.number().int().positive(),
 });
 const resultSchema = z.object({
@@ -22,6 +23,7 @@ const resultSchema = z.object({
 function setup(
   run: (
     input: z.output<typeof inputSchema>,
+    context: ToolContext,
   ) => Promise<Record<string, unknown>> | Record<string, unknown>,
   now?: () => number,
 ) {
@@ -31,9 +33,9 @@ function setup(
     name: 'made_up_tool',
     inputSchema,
     resultSchema,
-    run: (input) => {
+    run: (input, context) => {
       ran += 1;
-      return Promise.resolve(run(input));
+      return Promise.resolve(run(input, context));
     },
   });
   const gate = createGate({
@@ -88,54 +90,67 @@ describe('createGate', () => {
     ]);
   });
 
-  const T = 'made_up_tool';
-  const typed = { repository: 'acme/widgets', jobId: secret, extra: secret };
+  it('gives the tool the checked input and the repository as the settings spell it', async () => {
+    const seen: unknown[] = [];
+    const { gate } = setup((input, context) => {
+      seen.push(input, context.repository);
+      return ok();
+    });
+
+    await gate.call('made_up_tool', { ...call, extra: 'dropped' });
+
+    expect(seen).toEqual([call, 'Acme/Widgets']);
+  });
+
+  it('sends only the fields that the result schema knows', async () => {
+    const { gate } = setup(() => ({ ...ok(), leaked: secret }));
+
+    const result = await gate.call('made_up_tool', call);
+
+    expect(result.structuredContent).toEqual(ok());
+    expect(result.content[0].text).not.toContain(secret);
+  });
+
+  const bad = { repository: 'acme/widgets', jobId: secret, extra: secret };
+  const evil = { ...call, repository: `evil/${secret}` };
   it.each([
     [
       'a repository that is not allowed',
-      T,
-      { ...call, repository: `evil/${secret}` },
+      evil,
       'repository-not-allowed',
-      T,
       'not allowed',
     ],
-    ['a missing repository', T, { jobId: 7 }, 'invalid-input', T, 'none'],
+    ['a missing repository', { jobId: 7 }, 'repository-not-allowed', 'none'],
     [
       'a repository that is not text',
-      T,
       { ...call, repository: 42 },
       'invalid-input',
-      T,
       'none',
     ],
     [
       'arguments that are not an object',
-      T,
       'acme/widgets',
       'invalid-input',
-      T,
       'none',
     ],
-    ['bad input', T, typed, 'invalid-input', T, 'Acme/Widgets'],
-    [
-      'an unknown tool',
-      `${secret}_tool`,
-      call,
-      'unknown-tool',
-      'unknown',
-      'Acme/Widgets',
-    ],
+    ['null arguments', null, 'invalid-input', 'none'],
+    ['bad input', bad, 'invalid-input', 'Acme/Widgets'],
+    ['an unknown tool', call, 'unknown-tool', 'Acme/Widgets'],
   ])(
     'refuses %s without running the tool, and never repeats what was typed',
-    async (_name, tool, args, code, recordedTool, recordedRepository) => {
+    async (_name, args, code, recordedRepository) => {
+      const unknown = code === 'unknown-tool';
       const { gate, ran, records } = setup(() => ok());
 
-      const result = await gate.call(tool, args);
+      const result = await gate.call(
+        unknown ? `${secret}_tool` : 'made_up_tool',
+        args,
+      );
 
       expect(errorOf(result)['code']).toBe(code);
       expect(ran()).toBe(0);
       expect(records()[0]).toMatchObject({
-        tool: recordedTool,
+        tool: unknown ? 'unknown' : 'made_up_tool',
         repository: recordedRepository,
         outcome: 'error',
         errorCode: code,
