@@ -33,12 +33,31 @@ changed lines. If you expect it to pass 500, stop and suggest to the maintainer 
 
 ## 3. Build
 
+Before any code exists, start a new **examiner** agent with the spec folder and the task id. It prepares
+hidden scenarios from the spec. If it reports a gap in the spec, stop and ask the maintainer. Skip the
+examiner, here and in step 4, when the task changes no code in `src/`.
+
 Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
 the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
-spec folder, the task id, the branch and the feature branch as its base. It reports the pull
-request number.
+spec folder, the task id, the branch and the feature branch as its base. Never tell it about the exam.
+It reports the pull request number.
 
-## 4. Review, at most three rounds
+## 4. Prove it before the review, at most three times
+
+These gates cost less than a reviewer, and they don't trust anyone's report:
+
+1. `node .claude/skills/autopilot/check-diff.js $(git merge-base origin/<feature branch> HEAD)` finds a
+   weaker test, a check that was switched off and a change to the rules. If the task asks for the change,
+   such as a new lint rule, it is fine: tell the maintainer in step 6.
+2. The same examiner runs its **exam**.
+3. The same examiner chooses the protections of the new code, and `break-code.js` **breaks them one by
+   one**. A break that no test notices is a missing test.
+
+Send what failed to the developer with SendMessage: the behavior that is wrong or the protection without
+a test, and never the scenario itself. Each fix brings a test of its own. Then start again at 1. After the
+third time, go on, and tell the reviewer nothing: it must judge with fresh eyes.
+
+## 5. Review, at most three rounds
 
 1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
    Never pass it the developer's report. What it needs to know is in the project's skills.
@@ -46,19 +65,25 @@ request number.
    its push, then ask the same reviewer to check again.
 3. "Ready to merge" with Minor findings that are cheap to fix: do the same as in 2. _Why:_ later
    tasks build on this code, and a new window doesn't know about a finding that was left behind.
-4. "Ready to merge" with nothing cheap left to fix: go to step 5.
+4. "Ready to merge" with nothing cheap left to fix: run the first gate of step 4 again, because the fixes
+   came after it. Then go to step 6.
 
-A round is one review. After the third, go to step 5 with the findings that are still open, and
+A round is one review. After the third, go to step 6 with the findings that are still open, and
 ask for no more commits, because nobody would review them. If the developer pushes nothing,
-because it disagrees or the fix isn't cheap, go to step 5 with its reasons.
+because it disagrees or the fix isn't cheap, go to step 6 with its reasons.
 
-## 5. Tell the maintainer
+## 6. Tell the maintainer
 
 Say "Ready to merge" to the maintainer only in this step, never between rounds, because they
 merge when they read it. Send a push notification if that tool is available. End with a short
 message in the maintainer's language: the pull request link, its task, the review rounds, the CI
 result, and what is left for the maintainer, which is the merge or the open findings. Never
 merge.
+
+Then add one line per problem to `.handoff/caught-<spec id>.md`, in the repository's main folder: the task,
+who found it (diff, exam, breaks, CI, reviewer or maintainer) and the problem. When the maintainer finds
+something in the pull request, add it too, and propose the test, the lint rule or the fact in a skill that
+would have found it. _Why:_ this shows which gate is worth its price, and what all of them miss.
 
 Before the last task, which raises the version, suggest the next version with the reason and wait
 for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.

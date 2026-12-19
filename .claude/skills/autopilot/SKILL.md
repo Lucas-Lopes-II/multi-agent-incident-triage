@@ -38,7 +38,7 @@ Note the current commit as `<start>`.
    1. `node .claude/skills/autopilot/check-diff.js <start>`
    2. `npm run format:check`, `npm run lint`, `npm run typecheck` and `npm test`. Run them yourself: a
       report is not a result.
-   3. The same examiner runs its scenarios.
+   3. The same examiner runs its scenarios, and then breaks the code.
    4. A new **reviewer** reviews `git diff <start>..HEAD`. Tell it that there is no pull request and no CI,
       and to write nothing on GitHub. It answers with its usual verdict.
 4. **Heal.** Send what failed to the same developer with SendMessage: the behavior that is wrong, and never

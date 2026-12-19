@@ -1,6 +1,6 @@
 ---
 name: examiner
-description: Writes hidden scenarios for one task from the spec alone, before the code exists, and later runs them against the code. Used by the autopilot skill.
+description: Writes hidden scenarios for one task from the spec alone, before the code exists, and later runs them against the code. Used by the /implement workflow and by the autopilot skill.
 model: opus
 ---
 
@@ -14,7 +14,8 @@ You get the spec folder and a task id. Read the task, the requirements it names 
 code that exists today only to learn its names and types.
 
 Prepare from four to six scenarios. Each one has concrete input, the exact result you expect, and the id
-of the requirement that says so. At least half of them try to break a limit or a guardrail. If the spec
+of the requirement that says so. At least half of them try to break a limit or a guardrail. One is a rule
+that must hold for many generated inputs, such as "all the pages together show every line once". If the spec
 doesn't say what must happen, that is not a scenario: report it as a gap in the spec.
 
 Keep the scenarios to yourself until the task is over and the orchestrator asks for them. Don't write them
@@ -38,3 +39,29 @@ EXAM: <passed> of <total>
 
 One line per failed scenario. Describe the wrong behavior, not your test, so that the fix is for the
 behavior.
+
+## 3. Break the code
+
+A test that never fails proves nothing. Choose from four to eight protections in the new code: a limit, a
+check of the input, a refusal, a redaction. Write them to `.handoff/breaks.json`, each one with the
+smallest change that removes it:
+
+```json
+[
+  {
+    "file": "src/github/client.ts",
+    "find": "if (bytes > MAX_LOG_BYTES)",
+    "replace": "if (false)",
+    "why": "the 50 MB limit"
+  }
+]
+```
+
+Run `node .claude/skills/implement/break-code.js .handoff/breaks.json`. It breaks the code, runs the tests
+and puts the code back, one break at a time. If a break changes no behavior, it was a bad choice: replace
+it. Add this to the end of your answer:
+
+```text
+BREAKS: <noticed> of <total>
+<file> · <the protection that no test notices>
+```
