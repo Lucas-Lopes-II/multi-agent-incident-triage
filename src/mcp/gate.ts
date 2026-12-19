@@ -147,27 +147,40 @@ export function createGate(options: GateOptions): Gate {
       const repository = lookupRepository(args, allowedRepositories);
 
       let result: ToolResult;
+      let unexpected: string | undefined;
       try {
         result = tool
           ? await run(tool, args, repository.allowed, log)
           : errorResult(FAILURES.unknownTool);
       } catch (error) {
-        result = errorResult(knownFailure(error) ?? FAILURES.internal);
+        const known = knownFailure(error);
+        // Only the name of an unexpected error, as the explainer records: its message can
+        // hold a link or the caller's text.
+        if (!known)
+          unexpected = error instanceof Error ? error.name : 'unknown';
+        result = errorResult(known ?? FAILURES.internal);
       }
 
       const failure = result.isError
         ? (result.structuredContent as { error: ToolFailure }).error
         : undefined;
-      // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
-      log[failure ? 'warn' : 'info']('tool.call.finished', {
-        tool: tool?.name ?? 'unknown',
-        repository: repository.recorded,
-        durationMs: Math.round(now() - started),
-        // For an error, the size of the error that the caller gets.
-        resultChars: result.content[0].text.length,
-        outcome: failure ? 'error' : 'ok',
-        ...(failure ? { errorCode: failure.code } : {}),
-      });
+      try {
+        // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
+        log[failure ? 'warn' : 'info']('tool.call.finished', {
+          tool: tool?.name ?? 'unknown',
+          repository: repository.recorded,
+          durationMs: Math.round(now() - started),
+          // For an error, the size of the error that the caller gets.
+          resultChars: result.content[0].text.length,
+          outcome: failure ? 'error' : 'ok',
+          ...(failure ? { errorCode: failure.code } : {}),
+          ...(unexpected ? { error: unexpected } : {}),
+        });
+      } catch {
+        // A call without its record must not look like a good one (GR-007), and the server
+        // keeps running (FR-010): the caller gets the fixed error, not the system's message.
+        return errorResult(FAILURES.internal);
+      }
       return result;
     },
   };

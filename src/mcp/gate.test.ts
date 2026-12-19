@@ -29,6 +29,7 @@ function setup(
 ) {
   const lines: string[] = [];
   let ran = 0;
+  let broken = false;
   const tool: Tool = {
     name: 'made_up_tool',
     inputSchema,
@@ -43,7 +44,12 @@ function setup(
     tools: [tool],
     allowedRepositories: ['Acme/Widgets'],
     logger: createLogger({
-      destination: { write: (l: string) => lines.push(l) },
+      destination: {
+        write: (l: string) => {
+          if (broken) throw new Error(`disk full ${secret}`);
+          lines.push(l);
+        },
+      },
     }),
     ...(now ? { now } : {}),
   });
@@ -52,6 +58,9 @@ function setup(
   return {
     gate,
     ran: () => ran,
+    breakLog: () => {
+      broken = true;
+    },
     records,
     /** Every way a call ends leaves exactly one record. */
     record: () => {
@@ -194,9 +203,9 @@ describe('createGate', () => {
     },
   );
 
-  it('turns any other error into a fixed message', async () => {
+  it('turns any other error into a fixed message, and records only its name', async () => {
     const { gate, record, records } = setup(() => {
-      throw new Error(`failed at https://x.test/log?sig=${secret}`);
+      throw new TypeError(`failed at https://x.test/log?sig=${secret}`);
     });
 
     const result = await gate.call('made_up_tool', call);
@@ -208,10 +217,21 @@ describe('createGate', () => {
     expect(record()).toMatchObject({
       outcome: 'error',
       errorCode: 'internal-error',
+      error: 'TypeError',
     });
     expect(JSON.stringify(records()) + JSON.stringify(result)).not.toContain(
       secret,
     );
+  });
+
+  it('answers with the fixed error when the record cannot be written', async () => {
+    const { gate, breakLog } = setup(() => ok());
+    breakLog();
+
+    const result = await gate.call('made_up_tool', call);
+
+    expect(errorOf(result)['code']).toBe('internal-error');
+    expect(JSON.stringify(result)).not.toContain(secret);
   });
 
   it('refuses a result that does not match its schema, and shows none of it', async () => {
