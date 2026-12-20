@@ -201,6 +201,8 @@ describe('readFailedRuns', () => {
           { conclusion: 'failure' },
           { name: 'Report', conclusion: 'failure' },
         ]),
+        // No name and no `steps` field at all.
+        { id: 8, conclusion: 'failure' },
       ],
     });
     const none = await readRuns({
@@ -212,6 +214,7 @@ describe('readFailedRuns', () => {
       { id: 1, name: 'job 1', failedStep: null },
       { id: 2, name: null, failedStep: null },
       { id: 7, name: 'job 7', failedStep: null },
+      { id: 8, name: null, failedStep: null },
     ]);
     expect(none.runs[0]).toMatchObject({ jobs: [], jobsLeftOut: false });
   });
