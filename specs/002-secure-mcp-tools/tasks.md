@@ -137,7 +137,7 @@ created: 2026-12-18
     GitHub: stdout holds only the protocol, no port opens, and each missing or wrong setting stops
     the server with its name.
   - Refs: FR-001, FR-002.
-- [ ] **T14 · Search tool** — `feat(002): offer search_job_log`
+- [x] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
   - The schema and the search count the 200 characters of the text in the same way. Today 101 emoji
     pass a schema with that limit, and then the search fails.

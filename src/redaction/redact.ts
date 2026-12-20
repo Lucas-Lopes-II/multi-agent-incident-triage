@@ -55,6 +55,17 @@ const INVISIBLE =
   // eslint-disable-next-line no-control-regex
   /\p{Default_Ignorable_Code_Point}|[\p{Cc}--[\p{White_Space}\x1c-\x1f]]/gv;
 
+/**
+ * Removes color codes and invisible characters, and nothing else. A search text goes through it
+ * too, so that it matches a line of the redacted log (FR-006).
+ */
+export function removeHiddenCharacters(text: string): string {
+  return text
+    .replace(ANSI_CODES, '')
+    .replace(INVISIBLE, '')
+    .replace(WRITTEN_COLOR_CODES, '');
+}
+
 export function marker(kind: SecretKind): string {
   return `[REDACTED:${kind}]`;
 }
@@ -68,10 +79,7 @@ export function marker(kind: SecretKind): string {
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    let redacted = text
-      .replace(ANSI_CODES, '')
-      .replace(INVISIBLE, '')
-      .replace(WRITTEN_COLOR_CODES, '');
+    let redacted = removeHiddenCharacters(text);
 
     for (const pattern of SECRET_PATTERNS) {
       const result = replaceSecrets(redacted, pattern);

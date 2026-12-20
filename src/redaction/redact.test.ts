@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
-import { marker, redact } from './redact.ts';
+import { marker, redact, removeHiddenCharacters } from './redact.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
 const ESC = String.fromCharCode(27);
@@ -892,4 +892,22 @@ describe('redact: hostile logs', () => {
       );
     },
   );
+});
+
+describe('removeHiddenCharacters', () => {
+  it('removes color codes and invisible characters, and keeps spaces and line breaks', () => {
+    expect(
+      removeHiddenCharacters(
+        '\x1b[31mer\u200Bror\x1b[0m \\u001b[0m\ttwo\nlines',
+      ),
+    ).toBe('error \ttwo\nlines');
+    expect(removeHiddenCharacters('\u26A0\uFE0F warning')).toBe(
+      '\u26A0 warning',
+    );
+  });
+
+  it('is what redact does first, so a search text and a log are cleaned alike', () => {
+    const dirty = 'a\u200B\x1b[1mb\x1b[0m\u00AD';
+    expect(redact(dirty).text).toBe(removeHiddenCharacters(dirty));
+  });
 });

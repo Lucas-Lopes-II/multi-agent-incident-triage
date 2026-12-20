@@ -127,6 +127,16 @@ describe('searchLog', () => {
     expect(searchLog(redactLog(''), 'a')).toMatchObject(none);
   });
 
+  it('counts the 200 characters as Unicode code points, like the tool schema', () => {
+    const log = logWith(3, {});
+    expect(() =>
+      searchLog(log, '\u{1F600}'.repeat(MAX_SEARCH_TEXT_CHARS)),
+    ).not.toThrow();
+    expect(() =>
+      searchLog(log, '\u{1F600}'.repeat(MAX_SEARCH_TEXT_CHARS + 1)),
+    ).toThrow(RangeError);
+  });
+
   it('refuses an empty text and one over 200 characters, without repeating it', () => {
     const log = logWith(3, {});
     expect(() => searchLog(log, '')).toThrow(RangeError);
