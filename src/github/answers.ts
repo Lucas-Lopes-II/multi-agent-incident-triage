@@ -14,9 +14,7 @@ export type JobAnswer = z.infer<typeof JobAnswer>;
 
 const Id = z.number().int().positive();
 
-// A run carries `name`, `display_title`, `actor` and `head_commit`, and none of them is read:
-// when a workflow sets `run-name`, GitHub puts a login, a pull request title or a commit message
-// in `name`. The workflow's name comes from the workflow itself (GR-006).
+// `name` can hold a login or a commit message (`run-name`): the name comes from the workflow.
 export const RunAnswer = z.object({
   id: Id,
   workflow_id: Id,
@@ -35,7 +33,6 @@ const StepAnswer = z.object({
   conclusion: z.string().nullish(),
 });
 
-// The job's `workflow_name` copies the run's `name`, so it is not read either.
 export const RunJobAnswer = z.object({
   id: Id,
   name: z.string().nullish(),

@@ -32,7 +32,6 @@ export type FailedRun = {
   event: string | null;
   time: string;
   jobs: FailedJob[];
-  /** True when the run has more jobs than the pages we read. */
   jobsLeftOut: boolean;
 };
 
@@ -105,11 +104,7 @@ function newest(runs: RunAnswer[]): RunAnswer[] {
     .slice(0, RUNS_KEPT);
 }
 
-async function readJobs(
-  client: GithubClient,
-  base: string[],
-  runId: number,
-): Promise<{ jobs: RunJobAnswer[]; leftOut: boolean }> {
+async function readJobs(client: GithubClient, base: string[], runId: number) {
   const page = async (number: number) =>
     parse(
       RunJobsAnswer,
@@ -120,16 +115,14 @@ async function readJobs(
     );
 
   const first = await page(1);
-  const pages = Math.min(
+  const last = Math.min(
     MAX_JOB_PAGES,
     Math.ceil(first.total_count / JOBS_PER_PAGE),
   );
-  const more = await Promise.all(
-    Array.from({ length: Math.max(0, pages - 1) }, (_, index) =>
-      page(index + 2),
-    ),
+  const more = Array.from({ length: Math.max(0, last - 1) }, (_, i) =>
+    page(i + 2),
   );
-  const jobs = [first, ...more].flatMap((answer) => answer.jobs);
+  const jobs = [first, ...(await Promise.all(more))].flatMap((a) => a.jobs);
   return { jobs, leftOut: first.total_count > jobs.length };
 }
 

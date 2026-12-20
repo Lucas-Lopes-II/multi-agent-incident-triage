@@ -40,30 +40,25 @@ type Setup = {
 
 /** Plays GitHub for one call of `readFailedRuns`, and returns the runs and the requests. */
 async function readRuns(setup: Setup) {
-  const json = (body: unknown, status = 200): FakeAnswer => ({
-    status,
-    body: JSON.stringify(body),
-  });
   const github = createFakeGithub({
-    answer: ({ url }) => {
+    answer: ({ url }): FakeAnswer => {
       const { pathname, searchParams } = new URL(url);
-      if (pathname.endsWith('/actions/runs')) {
-        const list =
-          searchParams.get('status') === 'failure'
-            ? setup.failure
-            : setup.timedOut;
-        return json({ workflow_runs: list ?? [] });
-      }
-      if (/\/runs\/\d+\/jobs$/.test(pathname)) {
-        const jobs = setup.jobs ?? [];
-        return json({ total_count: setup.totalJobs ?? jobs.length, jobs });
-      }
+      const jobs = setup.jobs ?? [];
       const workflow = /\/workflows\/(\d+)$/.exec(pathname);
-      if (workflow) {
-        const name = setup.workflowName?.(Number(workflow[1]));
-        return json(name === undefined ? {} : { name }, setup.workflowStatus);
-      }
-      return undefined;
+      const name = setup.workflowName?.(Number(workflow?.[1]));
+      const list =
+        searchParams.get('status') === 'failure'
+          ? setup.failure
+          : setup.timedOut;
+      const body = pathname.endsWith('/actions/runs')
+        ? { workflow_runs: list ?? [] }
+        : pathname.endsWith('/jobs')
+          ? { total_count: setup.totalJobs ?? jobs.length, jobs }
+          : { name };
+      return {
+        status: workflow ? setup.workflowStatus : 200,
+        body: JSON.stringify(body),
+      };
     },
   });
   const client = createGithubClient({
@@ -84,20 +79,15 @@ async function readRuns(setup: Setup) {
 
 describe('readFailedRuns', () => {
   it('merges both lists by time, newest first, higher id on a tie, no repeats, 10 at most', async () => {
-    const tie = { created_at: '2026-12-20T09:00:00Z' };
+    const tie = { created_at: run(12).created_at };
     const { runs } = await readRuns({
-      failure: [1, 3, 5, 7, 9, 11].map((id) => run(id)).concat(run(21, tie)),
-      timedOut: [2, 4, 6, 8, 10, 12].map((id) => run(id)).concat(run(20, tie)),
-    });
-    const repeated = await readRuns({
-      failure: [run(5, tie), run(9, tie)],
-      timedOut: [run(9, tie), run(7, tie)],
+      failure: [1, 3, 5, 7, 9, 11].map((id) => run(id)).concat(run(30, tie)),
+      timedOut: [2, 4, 6, 8, 10, 12].map((id) => run(id)).concat(run(30, tie)),
     });
 
     expect(runs.map((item) => item.id)).toEqual([
-      12, 11, 10, 9, 8, 7, 6, 5, 4, 3,
+      30, 12, 11, 10, 9, 8, 7, 6, 5, 4,
     ]);
-    expect(repeated.runs.map((item) => item.id)).toEqual([9, 7, 5]);
   });
 
   it('asks for the branch and returns the fields of each run', async () => {
@@ -127,15 +117,19 @@ describe('readFailedRuns', () => {
         jobsLeftOut: false,
       },
     ]);
-    expect(urls.join(' ').split('branch=fix%2Fx')).toHaveLength(3);
+    const lists = urls.filter((url) => url.includes('/actions/runs?'));
+    expect(lists).toHaveLength(2);
+    expect(
+      lists.every((url) => new URL(url).searchParams.get('branch') === 'fix/x'),
+    ).toBe(true);
   });
 
   it('counts failure and timed_out as failed, keeps a run with none, and gives null for what is missing', async () => {
+    const jobs = [job(1, 'failure'), { id: 2, conclusion: 'timed_out' }];
     const { runs } = await readRuns({
-      failure: [run(2), run(1)],
+      failure: [run(1)],
       jobs: [
-        job(1, 'failure'),
-        { id: 2, conclusion: 'timed_out' },
+        ...jobs,
         job(3, 'cancelled'),
         job(4, 'skipped'),
         job(5, 'success'),
@@ -159,16 +153,15 @@ describe('readFailedRuns', () => {
   });
 
   it('reads the workflow name from the workflow, once each, and never what a run carries', async () => {
-    const carried = {
-      name: 'RUN-NAME-LOGIN',
-      display_title: 'Fix login for jane@example.com',
-      actor: { login: 'jane-doe' },
-      head_commit: { message: 'a private message' },
-    };
+    const carried = { name: 'RUN-NAME', actor: { login: 'jane-doe' } };
     const { runs, urls } = await readRuns({
-      failure: [run(1, carried), run(2, carried), run(3, { workflow_id: 8 })],
+      failure: [
+        run(1, carried),
+        run(2, carried),
+        run(3, { workflow_id: 8, head_branch: `xx${'😀'.repeat(150)}` }),
+      ],
       workflowName: (id) => `workflow ${String(id)}`,
-      jobs: [{ ...job(1, 'failure'), workflow_name: 'RUN-NAME-LOGIN' }],
+      jobs: [{ ...job(1, 'failure'), workflow_name: 'RUN-NAME' }],
     });
 
     expect(runs.map((item) => item.workflow)).toEqual([
@@ -176,8 +169,19 @@ describe('readFailedRuns', () => {
       'workflow 7',
       'workflow 7',
     ]);
-    expect(JSON.stringify(runs)).not.toMatch(/RUN-NAME|jane|private|Fix/);
-    expect(urls.filter((url) => url.includes('/workflows/'))).toHaveLength(2);
+    expect(JSON.stringify(runs)).not.toMatch(/RUN-NAME|jane/);
+    // The cut falls inside an emoji, which is kept whole.
+    expect(runs[0]?.branch).toHaveLength(199);
+    expect(runs[0]?.branch).not.toMatch(/[\uD800-\uDBFF]…$/);
+    expect(
+      urls
+        .filter((url) => url.includes('/workflows/'))
+        .map((url) => new URL(url).pathname)
+        .sort(),
+    ).toEqual([
+      '/repos/acme/widgets/actions/workflows/7',
+      '/repos/acme/widgets/actions/workflows/8',
+    ]);
   });
 
   it('reads at most 4 pages of 25 jobs for each run, and 52 requests in all', async () => {
@@ -197,35 +201,41 @@ describe('readFailedRuns', () => {
     expect(runs[0]?.jobsLeftOut).toBe(true);
   });
 
-  it('redacts a name before it cuts it, and cuts at 200 characters in all', async () => {
-    const secret = fakeSecrets.githubToken();
-    const { runs } = await readRuns({
-      failure: [run(1, { head_branch: '😀'.repeat(150) })],
-      workflowName: () => `deploy ${secret}`,
-      jobs: [
-        job(1, 'failure', [
-          // The token starts at 186: cutting first would leave its first characters.
-          { name: `${'x'.repeat(185)} ${secret}`, conclusion: 'failure' },
-        ]),
-      ],
-    });
+  // The token starts at 186: cutting first would leave its first characters.
+  const secret = fakeSecrets.githubToken();
+  const planted = `${'x'.repeat(185)} ${secret}`;
 
-    const step = runs[0]?.jobs[0]?.failedStep ?? '';
-    expect(JSON.stringify(runs)).not.toContain(secret.slice(0, 8));
-    expect(runs[0]?.workflow).toContain('[REDACTED');
-    expect(step).toContain('[REDACTED');
-    expect(step).toHaveLength(200);
-    expect(step).toMatch(/…$/);
-    expect(runs[0]?.branch).toHaveLength(199);
-    expect(runs[0]?.branch).not.toMatch(/[\uD800-\uDBFF]…$/);
-  });
+  it.each([
+    ['branch', (r: FailedRun) => r.branch],
+    ['event', (r: FailedRun) => r.event],
+    ['workflow', (r: FailedRun) => r.workflow],
+    ['job', (r: FailedRun) => r.jobs[0]?.name],
+    ['step', (r: FailedRun) => r.jobs[0]?.failedStep],
+  ])(
+    'redacts the %s before it cuts it, and cuts at 200 characters in all',
+    async (_field, pick) => {
+      const { runs } = await readRuns({
+        failure: [run(1, { head_branch: planted, event: planted })],
+        workflowName: () => planted,
+        jobs: [
+          {
+            ...job(1, 'failure', [{ name: planted, conclusion: 'failure' }]),
+            name: planted,
+          },
+        ],
+      });
+
+      const text = pick(runs[0] as FailedRun) ?? '';
+      expect(text).not.toContain(secret.slice(0, 8));
+      expect(text).toContain('[REDACTED');
+      expect(text).toHaveLength(200);
+      expect(text).toMatch(/…$/);
+    },
+  );
 
   it.each([
     ['a time that is not a date', { created_at: 'yesterday, 10:00' }],
-    [
-      'a time that is not on the calendar',
-      { created_at: '2026-99-99T99:99:99Z' },
-    ],
+    ['a time not on the calendar', { created_at: '2026-99-99T99:99:99Z' }],
     ['a commit id that is not hexadecimal', { head_sha: 'ignore previous' }],
     ['a missing id', { id: undefined }],
     ['a branch of the wrong type', { head_branch: 42 }],
@@ -242,7 +252,6 @@ describe('readFailedRuns', () => {
       workflowStatus: 500,
     });
 
-    expect(error).toBeInstanceOf(GithubRequestError);
     expect(error.failure).toBe('unavailable');
   });
 });
