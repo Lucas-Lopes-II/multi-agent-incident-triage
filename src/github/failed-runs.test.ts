@@ -24,9 +24,17 @@ function run(id: number, extra: Json = {}): Json {
   };
 }
 
+function job(id: number, conclusion: string, steps: Json[] = []): Json {
+  return { id, name: `job ${String(id)}`, conclusion, steps };
+}
+
 type Setup = {
   failure?: Json[];
   timedOut?: Json[];
+  /** The jobs of a run, by its id. */
+  jobs?: Json[] | ((runId: number) => Json[]);
+  /** What the first page promises, when it is not the number of jobs. */
+  totalCount?: number;
   workflowName?: (id: number) => unknown;
   /** Every request whose URL has this text fails, with `failStatus`. */
   failOn?: string;
@@ -49,13 +57,25 @@ function readRuns(setup: Setup) {
         timed_out: setup.timedOut,
       };
       const size = Number(searchParams.get('per_page'));
+      const jobsOf = /\/runs\/(\d+)\/jobs$/.exec(pathname);
+      const all =
+        (typeof setup.jobs === 'function'
+          ? setup.jobs(Number(jobsOf?.[1]))
+          : setup.jobs) ?? [];
+      // The page and the size that were asked: a missing one gives an empty page.
+      const from = (Number(searchParams.get('page')) - 1) * size;
       const body = pathname.endsWith('/actions/runs')
         ? {
             workflow_runs: (
               lists[searchParams.get('status') ?? ''] ?? []
             ).slice(0, size),
           }
-        : { name };
+        : jobsOf
+          ? {
+              total_count: setup.totalCount ?? all.length,
+              jobs: all.slice(from, from + size),
+            }
+          : { name };
       return {
         status:
           setup.failOn && url.includes(setup.failOn)
@@ -112,6 +132,14 @@ describe('readFailedRuns', () => {
       branch: 'fix/x',
       failure: [run(1, { head_branch: 'fix/x', event: 'pull_request' })],
       workflowName: () => 'CI',
+      jobs: [
+        job(10, 'success'),
+        job(11, 'failure', [
+          { name: 'Checkout', conclusion: 'success' },
+          { name: 'Run tests', conclusion: 'failure' },
+          { name: 'Report', conclusion: 'failure' },
+        ]),
+      ],
     });
 
     expect(runs).toEqual([
@@ -122,6 +150,8 @@ describe('readFailedRuns', () => {
         commit: 'abcdef0',
         event: 'pull_request',
         time: '2026-12-20T10:00:01Z',
+        jobs: [{ id: 11, name: 'job 11', failedStep: 'Run tests' }],
+        jobsLeftOut: false,
       },
     ]);
     const lists = urls.filter((url) => url.includes('/actions/runs?'));
@@ -145,6 +175,64 @@ describe('readFailedRuns', () => {
       event: null,
     });
     expect(JSON.stringify(runs)).not.toContain('RUN-NAME');
+  });
+
+  it('counts failure and timed_out as failed, keeps a run with none, and gives null for a missing name', async () => {
+    const { runs } = await readRuns({
+      failure: [run(1)],
+      jobs: [
+        job(1, 'failure'),
+        {
+          id: 2,
+          conclusion: 'timed_out',
+          steps: [{ conclusion: 'timed_out' }],
+        },
+        job(3, 'cancelled'),
+        job(4, 'skipped'),
+        job(5, 'success'),
+      ],
+    });
+    const none = await readRuns({
+      failure: [run(1)],
+      jobs: [job(3, 'cancelled')],
+    });
+
+    expect(runs[0]?.jobs).toEqual([
+      { id: 1, name: 'job 1', failedStep: null },
+      { id: 2, name: null, failedStep: null },
+    ]);
+    expect(none.runs[0]).toMatchObject({ jobs: [], jobsLeftOut: false });
+  });
+
+  it('never returns what a job carries, in any of its fields', async () => {
+    const person = { login: 'jane-doe', email: 'jane@example.test' };
+    const { runs } = await readRuns({
+      failure: [run(1)],
+      jobs: [
+        {
+          ...job(1, 'failure', [
+            { name: 'Test', conclusion: 'failure', started_at: 'JANE-STEP' },
+          ]),
+          workflow_name: 'RUN-NAME jane-doe',
+          display_title: 'COMMIT-MESSAGE jane-doe',
+          head_branch: 'jane-doe/branch',
+          head_sha: 'JANE-SHA',
+          runner_name: 'jane-doe-runner',
+          labels: ['jane-doe'],
+          run_url: 'https://api.github.com/jane-doe',
+          actor: person,
+          triggering_actor: person,
+          head_commit: { message: 'COMMIT-MESSAGE', author: person },
+        },
+      ],
+    });
+
+    expect(JSON.stringify(runs)).not.toMatch(
+      /RUN-NAME|COMMIT-MESSAGE|jane|JANE|@example/,
+    );
+    expect(runs[0]?.jobs).toEqual([
+      { id: 1, name: 'job 1', failedStep: 'Test' },
+    ]);
   });
 
   it('reads the workflow name from the workflow, once each, and never what a run carries', async () => {
@@ -192,6 +280,106 @@ describe('readFailedRuns', () => {
     ]);
   });
 
+  const jobsOfRun = (runId: number) =>
+    Array.from({ length: 129 }, (_, i) => job(runId * 1000 + i + 1, 'failure'));
+
+  it('reads at most 4 pages of 25 jobs for each run, and 52 requests in all', async () => {
+    const { runs, urls } = await readRuns({
+      failure: Array.from({ length: 10 }, (_, i) =>
+        run(i + 1, { workflow_id: i + 1 }),
+      ),
+      jobs: jobsOfRun,
+    });
+
+    expect(urls).toHaveLength(52);
+    // Each run gets its own jobs, pages 1 to 4 in order, and none of page 5.
+    for (const item of runs) {
+      expect(item.jobs.map((j) => j.id)).toEqual(
+        Array.from({ length: 100 }, (_, i) => item.id * 1000 + i + 1),
+      );
+      expect(item.jobsLeftOut).toBe(true);
+    }
+  });
+
+  it.each([
+    [30, 30, false],
+    [100, 100, false],
+    [101, 100, true],
+  ])('with %i jobs reads %i, and leaves out: %s', async (total, read, left) => {
+    const { runs, urls } = await readRuns({
+      failure: [run(1)],
+      jobs: Array.from({ length: total }, (_, i) => job(i + 1, 'failure')),
+    });
+
+    expect(runs[0]?.jobs).toHaveLength(read);
+    expect(runs[0]?.jobsLeftOut).toBe(left);
+    // Every page once: 2 lists, 1 workflow, and the pages of the run.
+    expect(urls.filter((url) => url.includes('/jobs?'))).toHaveLength(
+      Math.min(4, Math.ceil(total / 25)),
+    );
+  });
+
+  it('leaves jobs out when the pages hold fewer different jobs than were promised', async () => {
+    const jobs = Array.from({ length: 45 }, (_, i) => job(i + 1, 'failure'));
+    // 60 entries on the pages, but 15 of them are repeats of jobs already listed.
+    const repeats = [...jobs, ...jobs.slice(0, 15)];
+    const fewer = await readRuns({
+      failure: [run(1)],
+      jobs,
+      totalCount: 60,
+    });
+    const hidden = await readRuns({
+      failure: [run(1)],
+      jobs: repeats,
+      totalCount: 60,
+    });
+
+    expect(fewer.error).not.toBeInstanceOf(Error);
+    expect(fewer.runs[0]?.jobs).toHaveLength(45);
+    expect(fewer.runs[0]?.jobsLeftOut).toBe(true);
+    expect(hidden.runs[0]?.jobs.map((j) => j.id)).toEqual(
+      jobs.map((j) => j['id']),
+    );
+    expect(hidden.runs[0]?.jobsLeftOut).toBe(true);
+  });
+
+  it('lists a repeated job once, and leaves nothing out when the count is met', async () => {
+    const { runs } = await readRuns({
+      failure: [run(1)],
+      jobs: [job(1, 'failure'), job(2, 'failure'), job(1, 'failure')],
+      totalCount: 2,
+    });
+
+    expect(runs[0]?.jobs.map((j) => j.id)).toEqual([1, 2]);
+    expect(runs[0]?.jobsLeftOut).toBe(false);
+  });
+
+  it('fails the whole call when a later page of jobs fails, with no partial list', async () => {
+    const { error, runs } = await readRuns({
+      failure: [run(1)],
+      jobs: jobsOfRun,
+      failOn: 'page=3',
+    });
+
+    expect(error).toBeInstanceOf(GithubRequestError);
+    expect(error.failure).toBe('unavailable');
+    expect(Array.isArray(runs)).toBe(false);
+  });
+
+  it.each([
+    ['a string', '7'],
+    ['zero', 0],
+    ['a decimal', 1.5],
+  ])('refuses a job whose id is %s', async (_name, id) => {
+    const { error } = await readRuns({
+      failure: [run(1)],
+      jobs: [{ ...job(1, 'failure'), id }],
+    });
+
+    expect(error).toBeInstanceOf(GithubRequestError);
+    expect(error.failure).toBe('unexpected-runs');
+  });
+
   // The token starts at 186: cutting first would leave its first characters.
   const secret = fakeSecrets.githubToken();
   const planted = `${'x'.repeat(185)} ${secret}`;
@@ -206,6 +394,30 @@ describe('readFailedRuns', () => {
       const { runs } = await readRuns({
         failure: [run(1, { head_branch: planted, event: planted })],
         workflowName: () => planted,
+      });
+
+      const text = pick(runs[0] as FailedRun) ?? '';
+      expect(text).not.toContain(secret.slice(0, 8));
+      expect(text).toContain('[REDACTED');
+      expect(text).toHaveLength(200);
+      expect(text).toMatch(/…$/);
+    },
+  );
+
+  it.each([
+    ['job', (r: FailedRun) => r.jobs[0]?.name, { name: planted }, []],
+    [
+      'step',
+      (r: FailedRun) => r.jobs[0]?.failedStep,
+      {},
+      [{ name: planted, conclusion: 'failure' }],
+    ],
+  ] as const)(
+    'redacts the name of a %s before it cuts it, and cuts at 200 characters',
+    async (_field, pick, extra, steps) => {
+      const { runs } = await readRuns({
+        failure: [run(1)],
+        jobs: [{ ...job(1, 'failure', [...steps]), ...extra }],
       });
 
       const text = pick(runs[0] as FailedRun) ?? '';
@@ -277,7 +489,26 @@ describe('readFailedRuns', () => {
     ]);
   });
 
-  it('asks the two lists at the same time, and then the workflows at the same time', async () => {
+  it('asks the later pages of a run at the same time', async () => {
+    vi.useFakeTimers();
+    try {
+      let finished = false;
+      void readRuns({
+        failure: [run(1)],
+        jobs: jobsOfRun,
+        delayMs: 1000,
+      }).then(() => (finished = true));
+
+      // Lists, then the first page and the workflow, then pages 2 to 4: three rounds.
+      await vi.advanceTimersByTimeAsync(3000);
+
+      expect(finished).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('asks the two lists at the same time, and then the workflows and the first pages at the same time', async () => {
     vi.useFakeTimers();
     try {
       let finished = false;

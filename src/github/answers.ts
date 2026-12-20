@@ -28,4 +28,23 @@ export type RunAnswer = z.infer<typeof RunAnswer>;
 
 export const RunsAnswer = z.object({ workflow_runs: z.array(RunAnswer) });
 
+const StepAnswer = z.object({
+  name: z.string().nullish(),
+  conclusion: z.string().nullish(),
+});
+
+export const RunJobAnswer = z.object({
+  id: Id,
+  name: z.string().nullish(),
+  conclusion: z.string().nullish(),
+  steps: z.array(StepAnswer).nullish(),
+});
+
+export type RunJobAnswer = z.infer<typeof RunJobAnswer>;
+
+export const RunJobsAnswer = z.object({
+  total_count: z.number().int().nonnegative(),
+  jobs: z.array(RunJobAnswer),
+});
+
 export const WorkflowAnswer = z.object({ name: z.string().nullish() });
