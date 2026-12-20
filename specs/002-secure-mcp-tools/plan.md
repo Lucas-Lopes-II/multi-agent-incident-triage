@@ -105,11 +105,20 @@ need.
   to create a fine-grained token. We accept a list of read-only scopes, not refuse a list of
   dangerous ones: a new scope is refused until we know it.
 - **Two lists for the failed runs.** GitHub filters by one status per request, so the tool asks for
-  `failure` and `timed_out`, merges them by time and keeps 10. Then it reads their jobs at the same
-  time, in pages of 25: the first page of each run, and then up to 3 more at once for the runs that
-  need them. That is usually 12 requests, and never more than 42. Small pages are faster: for runs
-  with over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are
-  left out, because a run has over 100 or because of the size limit, the result says so.
+  `failure` and `timed_out`, merges them by creation time (the higher id first on a tie) and keeps 10. Then it reads their jobs at the same time, in pages of 25: the first page of each run, and
+  then up to 3 more at once for the runs that need them. Small pages are faster: for runs with
+  over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are left
+  out, because a run has over 100 or because of the size limit, the result says so.
+- **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
+  `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
+  reads `workflow_id` and asks `GET /actions/workflows/{id}` once for each different workflow, at
+  the same time as the jobs. The list of workflows was refused: most of a large repository's
+  latest failed runs used a workflow that was not on its first page. A call takes usually 13 to 21
+  requests and at most 52 (2 lists, 10 runs of 4 pages, 10 workflows), under NFR-004's 60.
+- **Names are redacted first and cut after,** at 200 characters with the mark included. A login
+  that is part of a name stays, because FR-004 asks for the name. A missing branch, workflow or
+  step is `null`. A missing or malformed id, time or commit is an error with a fixed message. One
+  request that fails fails the whole call: no partial list, no retry.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
   try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
 

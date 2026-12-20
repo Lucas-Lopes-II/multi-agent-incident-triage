@@ -140,7 +140,7 @@ created: 2026-12-18
 - [ ] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
   - Refs: FR-006.
-- [ ] **T15 · Read the failed runs** — `feat(002): read the failed runs and their jobs`
+- [x] **T15 · Read the failed runs** — `feat(002): read the failed runs and their jobs`
   - `src/github/`: two lists, for `failure` and `timed_out`, merged by time. Then the jobs of the 10
     newest runs, in pages of 25 and at most 4 per run.
   - Only the fields we need. Names of workflows, branches, jobs and steps are redacted and cut at

@@ -22,6 +22,18 @@ say so.
 - A page has at most 100 items, and a run can have more jobs than that (we saw 129 and 153).
 - A run carries free text and personal data: `display_title` can be a commit message, and there are
   `actor`, `triggering_actor` and `head_commit`. Read only the fields you need.
+- **Never read a run's `name` or a job's `workflow_name` as the name of the workflow.** When a
+  workflow sets `run-name`, GitHub puts that text in the run's `name` (equal to `display_title`),
+  and the job's `workflow_name` copies it. Checked on 2026-12-20, with read-only `gh api`, on six
+  public repositories: in three the `run-name` held `github.actor` (a login), and in one the pull
+  request title or the commit message. `GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}`
+  has the clean `name`: read `workflow_id` from the run.
+- The workflow request took about 0.5 s (0.49 to 0.83 s on eight repositories, 2026-12-20). The
+  list `/actions/workflows?per_page=100` is not a source: one large repository has 238 workflows,
+  and 9 of its 10 latest failed runs used one that was not on the first page.
+- The workflow request answered 200 with a name for all 91 workflows asked on 12 public
+  repositories (2026-12-20), including two with the state `deleted` and the built-in ones, whose
+  path starts with `dynamic/` (Dependabot, for example).
 
 ## Logs
 

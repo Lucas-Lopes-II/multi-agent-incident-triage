@@ -42,6 +42,7 @@ export type GithubFailure =
   | 'status'
   | 'network'
   | 'invalid-answer'
+  | 'unexpected-runs'
   | 'token-not-read-only'
   | 'log-expired'
   | 'bad-log-link'
@@ -72,6 +73,8 @@ const MESSAGES: Record<
   network: 'The request to GitHub failed. Check the network and try again.',
   'invalid-answer':
     'GitHub sent an answer that is not valid JSON. Try again later.',
+  'unexpected-runs':
+    'GitHub sent runs or jobs in a shape that this server cannot read. Try again later.',
   'token-not-read-only':
     'The token in TRIAGE_GITHUB_TOKEN has a permission that this server does not accept: it can write, or it is not on the read-only list. Create a fine-grained token with read access to Actions and Metadata only, and set it in TRIAGE_GITHUB_TOKEN.',
   'log-expired':
