@@ -125,8 +125,8 @@ function lookupRepository(
 /**
  * The one path of every call (plan: "The gate"): check the input, look the repository up, run
  * the tool, check the result, and write the record. Every error of the tool becomes an error
- * result with its record, and the record never holds what the caller typed. When the record
- * cannot be written, the caller gets an error, even if the tool worked.
+ * result with its record, and the record never holds what the caller typed. When the logger
+ * throws, as on a full disk, the caller gets an error, even if the tool worked.
  */
 export function createGate(options: GateOptions): Gate {
   const { session, logger, allowedRepositories } = options;
