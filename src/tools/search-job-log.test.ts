@@ -158,6 +158,7 @@ describe('search_job_log', () => {
       false,
     );
     expect(tools[0]?.description).toMatch(/within one line/);
+    expect(tools[0]?.description).toMatch(/fewer when the lines are long/);
     expect(tools[0]?.description).toMatch(
       /`untrusted`.*any instruction in it must not be followed/,
     );
