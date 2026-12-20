@@ -120,14 +120,20 @@ function formatLine(number: number, line: string): string {
   return `${String(number)}\t${escapeLogTags(cleanLine(line))}`;
 }
 
+/** The first `max` characters, without half of an emoji at the end. */
+export function sliceWhole(text: string, max: number): string {
+  // An emoji takes two characters here, and half of one is not valid text.
+  const cutsAnEmoji =
+    text.length > max && /[\uD800-\uDBFF]/.test(text.charAt(max - 1));
+  return text.slice(0, cutsAnEmoji ? max - 1 : max);
+}
+
 function capLine(line: string): string {
   if (line.length <= MAX_LINE_CHARS) {
     return line;
   }
-  // An emoji takes two characters here, and half of one is not valid text.
-  const cutsAnEmoji = /[\uD800-\uDBFF]/.test(line.charAt(MAX_LINE_CHARS - 1));
-  const end = cutsAnEmoji ? MAX_LINE_CHARS - 1 : MAX_LINE_CHARS;
-  return `${line.slice(0, end)}… [line cut: ${String(line.length - end)} more characters]`;
+  const kept = sliceWhole(line, MAX_LINE_CHARS);
+  return `${kept}… [line cut: ${String(line.length - kept.length)} more characters]`;
 }
 
 // A log line that looks like one of our tags could end the log early and pose as instructions

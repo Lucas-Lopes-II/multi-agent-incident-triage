@@ -140,13 +140,27 @@ created: 2026-12-18
 - [ ] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
   - Refs: FR-006.
-- [ ] **T15 · Read the failed runs** — `feat(002): read the failed runs and their jobs`
-  - `src/github/`: two lists, for `failure` and `timed_out`, merged by time. Then the jobs of the 10
-    newest runs, in pages of 25 and at most 4 per run.
-  - Only the fields we need. Names of workflows, branches, jobs and steps are redacted and cut at
-    200 characters.
-  - Tests: names, logins, emails and commit messages in GitHub's answers never come out.
-  - Refs: FR-004, GR-001, GR-006, NFR-001, NFR-004.
+- [x] **T15a · Read the failed runs** — `feat(002): read the failed runs`
+  - `src/github/`: two lists, for `failure` and `timed_out`, merged by time. The workflow name
+    comes from the workflow, once for each different workflow, never from the run.
+  - Only the fields we need. Names of workflows, branches and events are redacted and cut at 200
+    characters.
+  - Tests: names, logins, emails and commit messages in GitHub's answers never come out. The two
+    lists are asked at the same time, and so are the workflows.
+  - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
+- [ ] **T15b · Read the jobs of each run** — `feat(002): read the jobs of each failed run`
+  - `src/github/`: the jobs of the 10 newest runs, in pages of 25 and at most 4 per run. Each run
+    says if jobs were left out.
+  - Only the fields we need. A failed job is `failure` or `timed_out`, and its failed step is the
+    first one that failed. A run with no failed job stays, with an empty list. A missing name is
+    `null`. Names of jobs and steps are redacted and cut at 200 characters.
+  - Tests: names, logins, emails and commit messages never come out, and the names of jobs and
+    steps are each redacted before they are cut. With 30, 100 and 101 jobs, every page is read
+    once, and only 101 leaves jobs out. At most 52 requests for the whole call. A later page of
+    jobs that fails is an error, never a partial list. A job whose id is not a number is refused.
+    The first pages of jobs and the workflows are asked at the same time, and so are the later
+    pages of a run.
+  - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
 - [ ] **T16 · Failed runs tool** — `feat(002): offer list_failed_runs`
   - `src/tools/list-failed-runs.ts`, with the optional branch. The result says when jobs were left
     out, because of the number of pages or of the size limit.
