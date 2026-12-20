@@ -21,8 +21,8 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-async function setup() {
-  const github = createFakeGithub({ answer: jobLogAnswer(LOG) });
+async function setup(log = LOG) {
+  const github = createFakeGithub({ answer: jobLogAnswer(log) });
   const gate = createGate({
     session: createSession({
       token: fakeSecrets.githubToken(),
@@ -126,6 +126,37 @@ describe('read_job_log', () => {
       error: { code: 'unknown-tool' },
     });
     expect(requests).toHaveLength(0);
+  });
+
+  it('ends a page of long lines early, so that the whole result fits', async () => {
+    const long = Array.from(
+      { length: 300 },
+      (_, i) => `${String(i + 1).padStart(3, '0')} ${'x'.repeat(96)}`,
+    ).join('\n');
+    const { client } = await setup(long);
+    type Page = {
+      totalLines: number;
+      previousPageStart: number | null;
+      nextPageStart: number | null;
+      untrusted: { lines: unknown[] };
+    };
+
+    const first = await client.callTool(read({ startLine: 1 }));
+    expect(first.isError).not.toBe(true);
+    const start = first.structuredContent as Page;
+    expect(start.untrusted.lines.length).toBeLessThan(200);
+    expect(start.previousPageStart).toBeNull();
+    expect(start.nextPageStart).toBe(start.untrusted.lines.length + 1);
+
+    const last = await client.callTool(read({}));
+    expect(last.isError).not.toBe(true);
+    const end = last.structuredContent as Page;
+    expect(end.untrusted.lines.length).toBeLessThan(200);
+    expect(end.nextPageStart).toBeNull();
+    const lastStart = 300 - end.untrusted.lines.length + 1;
+    expect(end.previousPageStart).toBeGreaterThanOrEqual(1);
+    expect(end.previousPageStart).toBeLessThan(lastStart);
+    expect(end.totalLines).toBe(300);
   });
 
   it("uses the spelling of the settings for the request and the result, not the caller's", async () => {
