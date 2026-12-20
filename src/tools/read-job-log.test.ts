@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  createFakeGithub,
+  jobLogAnswer,
+} from '../../tests/support/fake-github.ts';
+import { connectClient } from '../../tests/support/mcp-client.ts';
+import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { createGate } from '../mcp/gate.ts';
+import { createSession } from '../mcp/session.ts';
+import { createLogger } from '../logging/logger.ts';
+import { readJobLog } from './read-job-log.ts';
+
+// 450 lines: two full pages and a short one.
+const LOG = Array.from(
+  { length: 450 },
+  (_, i) => `step output ${String(i + 1)}`,
+).join('\n');
+
+const closers: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+async function setup() {
+  const github = createFakeGithub({ answer: jobLogAnswer(LOG) });
+  const gate = createGate({
+    session: createSession({
+      token: fakeSecrets.githubToken(),
+      fetch: github.fetch,
+    }),
+    tools: [readJobLog],
+    allowedRepositories: ['acme/widgets'],
+    logger: createLogger({ destination: { write: () => undefined } }),
+  });
+  const { client, close } = await connectClient(gate, [readJobLog]);
+  closers.push(close);
+  return { client, requests: github.requests };
+}
+
+const read = (args: Record<string, unknown>) => ({
+  name: 'read_job_log',
+  arguments: { repository: 'acme/widgets', jobId: 42, ...args },
+});
+
+describe('read_job_log', () => {
+  it('gives the last page without startLine, with the facts at the top', async () => {
+    const { client } = await setup();
+    const result = await client.callTool(read({}));
+    expect(result.isError).not.toBe(true);
+    const data = result.structuredContent as {
+      untrusted: { lines: { line: number; text: string }[] };
+    };
+    expect(data).toMatchObject({
+      formatVersion: 1,
+      repository: 'acme/widgets',
+      jobId: 42,
+      totalLines: 450,
+      previousPageStart: 51,
+      nextPageStart: null,
+    });
+    expect(data.untrusted.lines[0]).toEqual({
+      line: 251,
+      text: 'step output 251',
+    });
+    expect(data.untrusted.lines).toHaveLength(200);
+  });
+
+  it('gives the page that starts at startLine', async () => {
+    const { client } = await setup();
+    const result = await client.callTool(read({ startLine: 201 }));
+    expect(result.structuredContent).toMatchObject({
+      previousPageStart: 1,
+      nextPageStart: 401,
+    });
+  });
+
+  it('keeps an empty page past the end, with the total and the last page start', async () => {
+    const { client } = await setup();
+    const result = await client.callTool(read({ startLine: 9999 }));
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      totalLines: 450,
+      previousPageStart: 251,
+      nextPageStart: null,
+      untrusted: { lines: [] },
+    });
+  });
+
+  it.each([
+    ['a name the schema does not have', { start_line: 5 }],
+    ['a start line of 0', { startLine: 0 }],
+    ['a start line that is not whole', { startLine: 1.5 }],
+    ['a job id that is not a number', { jobId: '42' }],
+  ])('refuses %s before any request to GitHub', async (_, args) => {
+    const { client, requests } = await setup();
+    const result = await client.callTool(read(args));
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: 'invalid-input' },
+    });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('tells the client, in its schema, that other names are refused', async () => {
+    const { client } = await setup();
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(1);
+    expect(tools[0]).toMatchObject({
+      name: 'read_job_log',
+      inputSchema: {
+        additionalProperties: false,
+        required: ['repository', 'jobId'],
+      },
+    });
+    expect(tools[0]?.description).toContain('untrusted');
+  });
+});

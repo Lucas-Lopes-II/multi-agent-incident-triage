@@ -231,3 +231,33 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
 
   return { fetch: fakeFetch, requests };
 }
+
+const LOG_LINK = 'https://storage.example.test/logs/42?sig=fake-download-link';
+
+/** The answers of GitHub for job 42 of `acme/widgets`, a finished job whose log is `logText`. */
+export function jobLogAnswer(
+  logText: string,
+): (request: RecordedRequest) => FakeAnswer | undefined {
+  const jobUrl = `${API_HOST}/repos/acme/widgets/actions/jobs/42`;
+  return (request) => {
+    if (request.url === jobUrl) {
+      return {
+        body: JSON.stringify({
+          id: 42,
+          status: 'completed',
+          conclusion: 'failure',
+          url: jobUrl,
+          name: 'build',
+          run_id: 7,
+          head_branch: 'main',
+          steps: [],
+        }),
+      };
+    }
+    if (request.url === `${jobUrl}/logs`) {
+      return { status: 302, headers: { location: LOG_LINK } };
+    }
+    if (request.url === LOG_LINK) return { body: logText };
+    return undefined;
+  };
+}
