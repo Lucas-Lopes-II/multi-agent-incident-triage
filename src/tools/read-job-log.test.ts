@@ -42,7 +42,10 @@ async function publishedSchema(
   client: Awaited<ReturnType<typeof setup>>['client'],
 ) {
   const { tools } = await client.listTools();
-  return z.fromJSONSchema(tools[0]?.inputSchema ?? {});
+  // The client types the schema as loose JSON; it is plain JSON Schema all the same.
+  return z.fromJSONSchema(
+    (tools[0]?.inputSchema ?? {}) as Parameters<typeof z.fromJSONSchema>[0],
+  );
 }
 
 const read = (args: Record<string, unknown>) => ({
