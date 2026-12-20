@@ -105,11 +105,11 @@ need.
   to create a fine-grained token. We accept a list of read-only scopes, not refuse a list of
   dangerous ones: a new scope is refused until we know it.
 - **Two lists for the failed runs.** GitHub filters by one status per request, so the tool asks for
-  `failure` and `timed_out`, merges them by creation time (the higher id first on a tie) and keeps
-  10. Then it reads their jobs at the same time, in pages of 25: the first page of each run, and
-  then up to 3 more at once for the runs that need them. Small pages are faster: for runs with
-  over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are left
-  out, because a run has over 100 or because of the size limit, the result says so.
+  `failure` and `timed_out`, merges them by creation time (the higher id first on a tie) and
+  keeps 10. Then it reads their jobs at the same time, in pages of 25: the first page of each run,
+  and then up to 3 more at once for the runs that need them. Small pages are faster: for runs
+  with over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are
+  left out, because a run has over 100 or because of the size limit, the result says so.
 - **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
   `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
   asks `GET /actions/workflows/{id}` once for each different workflow, at the same time as the
