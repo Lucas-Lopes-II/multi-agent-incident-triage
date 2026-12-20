@@ -224,15 +224,53 @@ describe('createGate', () => {
     );
   });
 
-  it('answers with the fixed error when the record cannot be written', async () => {
-    const { gate, breakLog } = setup(() => ok());
-    breakLog();
+  const named = (name: unknown) =>
+    Object.defineProperty(new Error('x'), 'name', { value: name });
+  it.each([
+    ['a token', () => named(secret)],
+    ['more than one line', () => named(`Error\n${secret}\nTypeError`)],
+    ['an object', () => named({ secret, toString: () => 'TypeError' })],
+    ['very long', () => named(`${'a'.repeat(10_000)}Error`)],
+    [
+      'impossible to read',
+      () =>
+        Object.defineProperty(new Error('x'), 'name', {
+          get: () => {
+            throw new Error(secret);
+          },
+        }),
+    ],
+    ['missing, because it is a text', () => secret as unknown as Error],
+  ])(
+    'records `unknown` for an error whose name is %s',
+    async (_name, make: () => Error) => {
+      const { gate, record } = setup(() => {
+        throw make();
+      });
 
-    const result = await gate.call('made_up_tool', call);
+      const result = await gate.call('made_up_tool', call);
 
-    expect(errorOf(result)['code']).toBe('internal-error');
-    expect(JSON.stringify(result)).not.toContain(secret);
-  });
+      expect(errorOf(result)['code']).toBe('internal-error');
+      expect(record()).toMatchObject({ error: 'unknown' });
+      expect(JSON.stringify([record(), result])).not.toContain(secret);
+    },
+  );
+
+  it.each([
+    ['worked', 'made_up_tool'],
+    ['had already failed', 'other_tool'],
+  ])(
+    'answers with the fixed error when the record of a call that %s cannot be written',
+    async (_name, tool) => {
+      const { gate, breakLog } = setup(() => ok());
+      breakLog();
+
+      const result = await gate.call(tool, call);
+
+      expect(errorOf(result)['code']).toBe('internal-error');
+      expect(JSON.stringify(result)).not.toContain(secret);
+    },
+  );
 
   it('refuses a result that does not match its schema, and shows none of it', async () => {
     const { gate, record } = setup(() => ({

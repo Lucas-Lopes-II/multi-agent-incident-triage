@@ -91,6 +91,21 @@ function knownFailure(error: unknown): ToolFailure | undefined {
   return undefined;
 }
 
+// What the name of an error class looks like. Any code can set the name of its error, so
+// another text could come from outside, and the record must not hold it (GR-007).
+const ERROR_NAME = /^[A-Za-z_$]{0,60}Error$/;
+
+/** The name that the record gives to an unexpected error. Its message can hold a link or a secret. */
+function recordedName(error: unknown): string {
+  try {
+    const name: unknown = error instanceof Error ? error.name : undefined;
+    if (typeof name === 'string' && ERROR_NAME.test(name)) return name;
+  } catch {
+    // Reading a name can run code of the error, and this call still needs its record.
+  }
+  return 'unknown';
+}
+
 /** The allowed repository (the only one a tool may get), and the word that the record uses. */
 function lookupRepository(
   args: unknown,
@@ -155,10 +170,7 @@ export function createGate(options: GateOptions): Gate {
           : errorResult(FAILURES.unknownTool);
       } catch (error) {
         const known = knownFailure(error);
-        // Only the name of an unexpected error, as the explainer records: its message can
-        // hold a link or the caller's text.
-        if (!known)
-          unexpected = error instanceof Error ? error.name : 'unknown';
+        if (!known) unexpected = recordedName(error);
         result = errorResult(known ?? FAILURES.internal);
       }
 
