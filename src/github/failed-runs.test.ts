@@ -37,10 +37,11 @@ type Setup = {
   totalCount?: unknown;
   workflowName?: (id: number) => unknown;
   /** Every request whose URL has this text fails, with `failStatus`. */
-  failOn?: string;
+  failOn?: string | string[];
   failStatus?: number;
-  /** Every answer takes this long. */
+  /** Every answer takes this long, or only those whose URL has the text of `slowOn`. */
   delayMs?: number;
+  slowOn?: string;
   branch?: string;
 };
 
@@ -78,12 +79,14 @@ function readRuns(setup: Setup) {
             }
           : { name };
       return {
-        status:
-          setup.failOn && url.includes(setup.failOn)
-            ? (setup.failStatus ?? 500)
-            : 200,
+        status: [setup.failOn ?? []].flat().some((text) => url.includes(text))
+          ? (setup.failStatus ?? 500)
+          : 200,
         body: JSON.stringify(body),
-        delayMs: setup.delayMs,
+        delayMs:
+          setup.slowOn === undefined || url.includes(setup.slowOn)
+            ? setup.delayMs
+            : undefined,
       };
     },
   });
@@ -191,6 +194,13 @@ describe('readFailedRuns', () => {
         job(3, 'cancelled'),
         job(4, 'skipped'),
         job(5, 'success'),
+        // Running again: no conclusion yet, on the job and on its step.
+        { ...job(6, 'x'), conclusion: null, steps: [{ conclusion: null }] },
+        // The first failed step has no name: the next one is not a stand-in.
+        job(7, 'failure', [
+          { conclusion: 'failure' },
+          { name: 'Report', conclusion: 'failure' },
+        ]),
       ],
     });
     const none = await readRuns({
@@ -201,6 +211,7 @@ describe('readFailedRuns', () => {
     expect(runs[0]?.jobs).toEqual([
       { id: 1, name: 'job 1', failedStep: null },
       { id: 2, name: null, failedStep: null },
+      { id: 7, name: 'job 7', failedStep: null },
     ]);
     expect(none.runs[0]).toMatchObject({ jobs: [], jobsLeftOut: false });
   });
@@ -285,13 +296,17 @@ describe('readFailedRuns', () => {
     Array.from({ length: 129 }, (_, i) => job(runId * 1000 + i + 1, 'failure'));
 
   it('reads at most 4 pages of 25 jobs for each run, and 52 requests in all', async () => {
+    // Two full lists, mixed: only the 10 newest runs (11 to 20) get their jobs and workflow.
+    const ids = Array.from({ length: 10 }, (_, i) => i * 2 + 1);
     const { runs, urls } = await readRuns({
-      failure: Array.from({ length: 10 }, (_, i) =>
-        run(i + 1, { workflow_id: i + 1 }),
-      ),
+      failure: ids.map((id) => run(id, { workflow_id: id })),
+      timedOut: ids.map((id) => run(id + 1, { workflow_id: id + 1 })),
       jobs: jobsOfRun,
     });
 
+    expect(runs.map((item) => item.id)).toEqual([
+      20, 19, 18, 17, 16, 15, 14, 13, 12, 11,
+    ]);
     expect(urls).toHaveLength(52);
     // Each run gets its own jobs, pages 1 to 4 in order, and none of page 5.
     for (const item of runs) {
@@ -479,6 +494,8 @@ describe('readFailedRuns', () => {
     ['the second list', 'status=timed_out', 500, 'unavailable'],
     ['the second list says 404', 'status=timed_out', 404, 'not-found'],
     ['a workflow', '/workflows/7', 500, 'unavailable'],
+    ['the jobs of a run', '/runs/1/jobs', 500, 'unavailable'],
+    ['the jobs of a run say 404', '/runs/1/jobs', 404, 'not-found'],
   ])(
     'fails the whole call with the one error when %s fails',
     async (_name, failOn, failStatus, failure) => {
@@ -490,6 +507,33 @@ describe('readFailedRuns', () => {
 
       expect(error).toBeInstanceOf(GithubRequestError);
       expect(error.failure).toBe(failure);
+    },
+  );
+
+  it.each([
+    ['the workflow fails first', '/jobs'],
+    ['the jobs fail first', '/workflows/'],
+  ])(
+    'fails with one error and no unhandled rejection when %s, and the other fails later',
+    async (_name, slowOn) => {
+      const unhandled: unknown[] = [];
+      const listener = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', listener);
+      try {
+        const { error } = await readRuns({
+          failure: [run(1)],
+          failOn: ['/workflows/7', '/runs/1/jobs'],
+          slowOn,
+          delayMs: 20,
+        });
+        // The slow answer has arrived, and the process had its turn to report.
+        await new Promise((resolve) => setTimeout(resolve, 60));
+
+        expect(error.failure).toBe('unavailable');
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', listener);
+      }
     },
   );
 
