@@ -34,7 +34,7 @@ type Setup = {
   /** The jobs of a run, by its id. */
   jobs?: Json[] | ((runId: number) => Json[]);
   /** What the first page promises, when it is not the number of jobs. */
-  totalCount?: number;
+  totalCount?: unknown;
   workflowName?: (id: number) => unknown;
   /** Every request whose URL has this text fails, with `failStatus`. */
   failOn?: string;
@@ -72,7 +72,8 @@ function readRuns(setup: Setup) {
           }
         : jobsOf
           ? {
-              total_count: setup.totalCount ?? all.length,
+              total_count:
+                'totalCount' in setup ? setup.totalCount : all.length,
               jobs: all.slice(from, from + size),
             }
           : { name };
@@ -364,6 +365,23 @@ describe('readFailedRuns', () => {
     expect(error).toBeInstanceOf(GithubRequestError);
     expect(error.failure).toBe('unavailable');
     expect(Array.isArray(runs)).toBe(false);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['a text', '60'],
+    ['negative', -1],
+    ['not whole', 2.5],
+  ])('refuses a count of jobs that is %s', async (_name, totalCount) => {
+    const { error } = await readRuns({
+      failure: [run(1)],
+      jobs: [job(1, 'failure')],
+      totalCount,
+    });
+
+    expect(error).toBeInstanceOf(GithubRequestError);
+    expect(error.failure).toBe('unexpected-runs');
   });
 
   it.each([
