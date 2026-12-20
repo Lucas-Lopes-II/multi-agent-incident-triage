@@ -126,7 +126,7 @@ created: 2026-12-18
   - Dependencies: `@modelcontextprotocol/server`, and `@modelcontextprotocol/client` for
     development, with their versions checked again.
   - Refs: FR-001, FR-005, GR-004.
-- [ ] **T12 · Safe by default** — `test(002): prove that the first tool is safe by default`
+- [x] **T12 · Safe by default** — `test(002): prove that the first tool is safe by default`
   - Scenarios 5 to 8, through the same client: a repository that is not allowed, a token in a log,
     an instruction in a log, and the record of each call.
   - Refs: GR-001, GR-002, GR-004, GR-007.
