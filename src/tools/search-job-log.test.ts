@@ -163,7 +163,7 @@ describe('search_job_log', () => {
     );
   });
 
-  it('searches the log as it was cleaned, never redacted: a secret finds no line', async () => {
+  it('cleans the search text and never redacts it, so a secret finds no line', async () => {
     const secret = fakeSecrets.githubToken();
     const { client } = await setup(`before\ntoken=${secret}\nafter`);
     const result = await client.callTool(search({ text: secret }));
