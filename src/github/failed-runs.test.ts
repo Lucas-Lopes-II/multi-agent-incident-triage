@@ -32,7 +32,6 @@ type Setup = {
   failure?: Json[];
   timedOut?: Json[];
   jobs?: Json[];
-  totalJobs?: number;
   workflowName?: (id: number) => unknown;
   workflowStatus?: number;
   branch?: string;
@@ -43,17 +42,19 @@ async function readRuns(setup: Setup) {
   const github = createFakeGithub({
     answer: ({ url }): FakeAnswer => {
       const { pathname, searchParams } = new URL(url);
-      const jobs = setup.jobs ?? [];
+      const all = setup.jobs ?? [];
       const workflow = /\/workflows\/(\d+)$/.exec(pathname);
       const name = setup.workflowName?.(Number(workflow?.[1]));
-      const list =
-        searchParams.get('status') === 'failure'
-          ? setup.failure
-          : setup.timedOut;
+      const lists: Record<string, Json[] | undefined> = {
+        failure: setup.failure,
+        timed_out: setup.timedOut,
+      };
+      const size = Number(searchParams.get('per_page'));
+      const from = (Number(searchParams.get('page')) - 1) * size;
       const body = pathname.endsWith('/actions/runs')
-        ? { workflow_runs: list ?? [] }
+        ? { workflow_runs: lists[searchParams.get('status') ?? ''] ?? [] }
         : pathname.endsWith('/jobs')
-          ? { total_count: setup.totalJobs ?? jobs.length, jobs }
+          ? { total_count: all.length, jobs: all.slice(from, from + size) }
           : { name };
       return {
         status: workflow ? setup.workflowStatus : 200,
@@ -189,16 +190,27 @@ describe('readFailedRuns', () => {
       failure: Array.from({ length: 10 }, (_, i) =>
         run(i + 1, { workflow_id: i + 1 }),
       ),
-      totalJobs: 129,
-      jobs: Array.from({ length: 25 }, (_, i) => job(i + 1, 'failure')),
+      jobs: Array.from({ length: 129 }, (_, i) => job(i + 1, 'failure')),
     });
 
-    const pages = urls.filter((url) => url.includes('/jobs?'));
-    expect(pages).toHaveLength(40);
-    expect(pages.every((url) => url.includes('per_page=25'))).toBe(true);
     expect(urls).toHaveLength(52);
-    expect(runs[0]?.jobs).toHaveLength(100);
-    expect(runs[0]?.jobsLeftOut).toBe(true);
+    expect(runs[0]?.jobs.map((item) => item.id)).toEqual(
+      Array.from({ length: 100 }, (_, i) => i + 1),
+    );
+  });
+
+  it.each([
+    [30, 30, false],
+    [100, 100, false],
+    [101, 100, true],
+  ])('with %i jobs reads %i and leaves out: %s', async (total, read, left) => {
+    const { runs } = await readRuns({
+      failure: [run(1)],
+      jobs: Array.from({ length: total }, (_, i) => job(i + 1, 'failure')),
+    });
+
+    expect(runs[0]?.jobs).toHaveLength(read);
+    expect(runs[0]?.jobsLeftOut).toBe(left);
   });
 
   // The token starts at 186: cutting first would leave its first characters.

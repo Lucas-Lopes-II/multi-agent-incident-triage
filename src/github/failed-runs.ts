@@ -15,7 +15,6 @@ const RUNS_KEPT = 10;
 const JOBS_PER_PAGE = 25;
 const MAX_JOB_PAGES = 4;
 const MAX_NAME_CHARS = 200;
-const SHORT_COMMIT_CHARS = 7;
 const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out']);
 
 export type FailedJob = {
@@ -78,7 +77,7 @@ export async function readFailedRuns(
         id: run.id,
         workflow: workflow ?? null,
         branch: cleanName(run.head_branch),
-        commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
+        commit: run.head_sha.slice(0, 7).toLowerCase(),
         event: cleanName(run.event),
         time: run.created_at,
         jobs: jobs.filter(hasFailed).map(toFailedJob),
@@ -95,8 +94,7 @@ function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
 }
 
 function newest(runs: RunAnswer[]): RunAnswer[] {
-  const unique = [...new Map(runs.map((run) => [run.id, run])).values()];
-  return unique
+  return [...new Map(runs.map((run) => [run.id, run])).values()]
     .sort(
       (a, b) =>
         Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id,
@@ -138,10 +136,8 @@ function toFailedJob(job: RunJobAnswer): FailedJob {
   };
 }
 
-/**
- * Redacted first and cut after, so a secret cut in half is never left behind (GR-001). The mark
- * counts in the 200 characters. A login that is part of a name stays: FR-004 asks for the name.
- */
+// Redacted first and cut after, so a secret cut in half is never left behind (GR-001).
+// A login that is part of a name stays: FR-004 asks for the name.
 function cleanName(text: string | null | undefined): string | null {
   if (text === null || text === undefined) return null;
   const clean = redact(text).text.replace(/\s+/g, ' ').trim();
