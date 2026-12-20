@@ -112,7 +112,7 @@ need.
   4 s. Asking for all four pages at once was measured and refused: it took 5.6 to 6.5 s on
   `vercel/next.js`, and each call would cost 43 to 52 of the 60 requests a minute. If jobs are
   left out, because a run has over 100, because the pages hold fewer different jobs than the
-  first page counted, or because of the size limit, the result says so.
+  largest count that any of them gave, or because of the size limit, the result says so.
 - **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
   `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
   asks `GET /actions/workflows/{id}` once for each different workflow, at the same time as the
@@ -146,6 +146,11 @@ need.
   quotes and backslashes take more room.
 - **A search returns the first 20 matches,** because the first error usually explains the others.
   The total tells the caller to search for something longer.
+- **A search that has a match always returns one.** If the first match and its context pass the size
+  limit, its context drops from 2 lines on each side to 1, and then to none. Two options were
+  refused: returning no match, and cutting lines shorter than the spec's 2,000 characters. Later
+  matches are still added, each with its whole context, until one doesn't fit. Stopping after the
+  first was refused: the caller would get fewer matches, and the line numbers already show the gap.
 - **Cut lines keep the match.** The 2,000 characters that are kept are taken around it. The search
   uses a case-insensitive regular expression with every special character escaped, because
   changing the case of a text can change its length and move the match.

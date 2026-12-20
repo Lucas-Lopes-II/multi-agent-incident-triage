@@ -33,8 +33,10 @@ type Setup = {
   timedOut?: Json[];
   /** The jobs of a run, by its id. */
   jobs?: Json[] | ((runId: number) => Json[]);
-  /** What the first page promises, when it is not the number of jobs. */
+  /** The count that every page gives, when it is not the number of jobs. */
   totalCount?: unknown;
+  /** The count that each page gives, from the first one, when they are not the same. */
+  countOfPages?: number[];
   workflowName?: (id: number) => unknown;
   /** Every request whose URL has this text fails, with `failStatus`. */
   failOn?: string | string[];
@@ -64,7 +66,8 @@ function readRuns(setup: Setup) {
           ? setup.jobs(Number(jobsOf?.[1]))
           : setup.jobs) ?? [];
       // The page and the size that were asked: a missing one gives an empty page.
-      const from = (Number(searchParams.get('page')) - 1) * size;
+      const page = Number(searchParams.get('page'));
+      const from = (page - 1) * size;
       const body = pathname.endsWith('/actions/runs')
         ? {
             workflow_runs: (
@@ -73,8 +76,11 @@ function readRuns(setup: Setup) {
           }
         : jobsOf
           ? {
-              total_count:
-                'totalCount' in setup ? setup.totalCount : all.length,
+              total_count: setup.countOfPages
+                ? setup.countOfPages[page - 1]
+                : 'totalCount' in setup
+                  ? setup.totalCount
+                  : all.length,
               jobs: all.slice(from, from + size),
             }
           : { name };
@@ -360,6 +366,22 @@ describe('readFailedRuns', () => {
       jobs.map((j) => j['id']),
     );
     expect(hidden.runs[0]?.jobsLeftOut).toBe(true);
+  });
+
+  it.each([
+    ['grows on the last page', [75, 75, 76]],
+    ['grows on a page in the middle only', [75, 76, 75]],
+    ['was larger on the first page', [76, 75, 75, 75]],
+  ])('leaves jobs out when the count %s', async (_name, countOfPages) => {
+    // The pages that were asked hold 75 jobs, and one of their counts knew about another.
+    const { runs } = await readRuns({
+      failure: [run(1)],
+      jobs: Array.from({ length: 75 }, (_, i) => job(i + 1, 'failure')),
+      countOfPages,
+    });
+
+    expect(runs[0]?.jobs).toHaveLength(75);
+    expect(runs[0]?.jobsLeftOut).toBe(true);
   });
 
   it('lists a repeated job once, and leaves nothing out when the count is met', async () => {

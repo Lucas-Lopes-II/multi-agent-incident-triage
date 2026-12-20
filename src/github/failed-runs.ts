@@ -104,8 +104,9 @@ export async function readFailedRuns(
 
 /**
  * Pages of 25, at most 4. A run says that jobs were left out when the pages hold fewer different
- * jobs than the count of the first page promised: a run with over 100 jobs, or a re-run between
- * two requests. A repeated job is listed once, so it cannot hide a missing one.
+ * jobs than the largest count that any of them gave: a run with over 100 jobs, or jobs that were
+ * added or run again between two requests. A repeated job is listed once, so it cannot hide a
+ * missing one.
  */
 async function readJobs(client: GithubClient, base: string[], runId: number) {
   const page = async (number: number) =>
@@ -129,7 +130,8 @@ async function readJobs(client: GithubClient, base: string[], runId: number) {
   const jobs = [
     ...new Map(answers.flatMap((a) => a.jobs).map((j) => [j.id, j])).values(),
   ];
-  return { jobs, leftOut: first.total_count > jobs.length };
+  const counted = Math.max(...answers.map((answer) => answer.total_count));
+  return { jobs, leftOut: counted > jobs.length };
 }
 
 const hasFailed = (item: { conclusion?: string | null | undefined }) =>

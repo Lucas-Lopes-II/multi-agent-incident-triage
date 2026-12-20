@@ -152,8 +152,9 @@ created: 2026-12-18
   - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
 - [x] **T15b · Read the jobs of each run** — `feat(002): read the jobs of each failed run`
   - `src/github/`: the jobs of the 10 newest runs, in pages of 25 and at most 4 per run. Each run
-    says if jobs were left out, also when the pages hold fewer different jobs than the first page
-    counted (a re-run between two requests). A repeated job is listed once. It is not an error.
+    says if jobs were left out, also when the pages hold fewer different jobs than the largest
+    count that any of them gave (a re-run, or jobs added between two requests). A repeated job is
+    listed once. It is not an error.
   - Only the fields we need. A failed job is `failure` or `timed_out`, and its failed step is the
     first one that failed. A run with no failed job stays, with an empty list. A missing name is
     `null`. Names of jobs and steps are redacted and cut at 200 characters.
@@ -169,6 +170,8 @@ created: 2026-12-18
   - `src/tools/list-failed-runs.ts`, with the optional branch. The result says when jobs were left
     out, because of the number of pages, fewer different jobs than counted, or the size limit.
     The name of a workflow can be `null`: its schema accepts that.
+  - A run whose only failed job comes after the first 100 has an empty list of failed jobs. The
+    result must not make it look like no job failed: it says that jobs were left out of that run.
   - Its description says that jobs stopped at their time limit are missing. Scenario 1.
   - Refs: FR-004, FR-009, NFR-003.
 - [ ] **T17 · Explain tool** — `feat(002): offer explain_job with a limit per session`
