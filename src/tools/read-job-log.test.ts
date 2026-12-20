@@ -94,12 +94,36 @@ describe('read_job_log', () => {
     ['a job id of 0', { jobId: 0 }],
     ['a negative job id', { jobId: -42 }],
     ['a job id that is not whole', { jobId: 42.5 }],
+    // Over 2^53 a number is no longer exact, so it could name another job.
+    ['a job id too large to be exact', { jobId: 2 ** 53 + 2 }],
   ])('refuses %s before any request to GitHub', async (_, args) => {
     const { client, requests } = await setup();
     const result = await client.callTool(read(args));
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
       error: { code: 'invalid-input' },
+    });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('reads a second page from the log in memory, with no new request to GitHub', async () => {
+    const { client, requests } = await setup();
+    await client.callTool(read({}));
+    const afterFirst = requests.length;
+    expect(afterFirst).toBeGreaterThan(0);
+    await client.callTool(read({ startLine: 1 }));
+    expect(requests).toHaveLength(afterFirst);
+  });
+
+  it('refuses a tool that does not exist, and runs none', async () => {
+    const { client, requests } = await setup();
+    const result = await client.callTool({
+      name: 'no_such_tool',
+      arguments: { repository: 'acme/widgets', jobId: 42 },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: 'unknown-tool' },
     });
     expect(requests).toHaveLength(0);
   });
