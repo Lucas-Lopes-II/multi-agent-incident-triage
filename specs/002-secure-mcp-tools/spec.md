@@ -90,7 +90,8 @@ say, so that I can connect them to my repositories without worry.
   for one with read access to Actions and Metadata only.
 - FR-003 — Every tool SHALL have a name, a description written for a model, and a schema for
   its input. IF the input doesn't match the schema, THEN the tool SHALL refuse it with a clear
-  error before sending any request to GitHub.
+  error before sending any request to GitHub. An argument that the schema doesn't name counts as
+  not matching, so a misspelled name is refused and not silently dropped.
 
 ### Tools
 
@@ -106,7 +107,9 @@ Every tool takes the repository as `owner/name`.
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
   pages start. IF the page would pass the size limit (NFR-003), THEN it SHALL end early, and
-  the next page starts where it ended.
+  the next page starts where it ended. IF the starting line is past the end of the log, THEN
+  the page SHALL be empty, and the result still gives the total number of lines and where the
+  last page starts.
 - FR-006 — `search_job_log` SHALL return up to 20 lines of a job's log that contain a given
   text, ignoring case, each with its number and up to two lines before and after it. The text
   is plain text, not a pattern, and at most 200 characters long. The result says how many lines

@@ -120,7 +120,7 @@ created: 2026-12-18
   - When the record can't be written, the caller gets the fixed `internal-error`, even if the tool
     worked: a call without its record must not look like a good one. The server keeps running.
   - Refs: FR-010, GR-007.
-- [ ] **T11 · The MCP server and the first tool** — `feat(002): offer read_job_log over MCP`
+- [x] **T11 · The MCP server and the first tool** — `feat(002): offer read_job_log over MCP`
   - `src/mcp/server.ts` and `descriptions.ts` (version 1), and `src/tools/read-job-log.ts`.
   - Scenario 2, through a real MCP client in the same process.
   - Dependencies: `@modelcontextprotocol/server`, and `@modelcontextprotocol/client` for

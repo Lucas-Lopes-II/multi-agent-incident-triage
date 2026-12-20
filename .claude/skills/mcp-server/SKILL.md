@@ -31,7 +31,9 @@ say so.
   `tools/call`.
 - Every `tools/call` goes to the gate. The gate catches **everything**: the SDK sends the message of
   an uncaught error to the client, and that message can hold a link or a token.
-- The schema in `tools/list` comes from the same Zod object that checks the input.
+- The schema in `tools/list` comes from the same Zod object that checks the input. Write it with
+  `z.strictObject`: a plain `z.object` accepts an argument it doesn't know and silently drops it,
+  and its JSON Schema, made with `io: 'input'`, doesn't say `additionalProperties: false`.
 - A result has the same JSON twice: as `structuredContent` and as a text block. An error result has
   `isError: true`, and the SDK doesn't check it against the output schema.
 - `serveStdio(factory)`, from `@modelcontextprotocol/server/stdio`, serves the current protocol and

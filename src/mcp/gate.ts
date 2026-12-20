@@ -28,6 +28,32 @@ export type Tool = {
   run(input: unknown, context: ToolContext): Promise<Record<string, unknown>>;
 };
 
+type ToolDefinition<Schema extends z.ZodType<{ repository: string }>> = Omit<
+  Tool,
+  'inputSchema' | 'run'
+> & {
+  inputSchema: Schema;
+  run(
+    input: z.output<Schema>,
+    context: ToolContext,
+  ): Promise<Record<string, unknown>>;
+};
+
+/**
+ * Gives a tool's `run` the type of its own schema. The gate passes only what that schema
+ * accepted, so the tool never checks its input again (a second check would hide a gate that
+ * lets raw arguments through).
+ */
+export function defineTool<Schema extends z.ZodType<{ repository: string }>>(
+  tool: ToolDefinition<Schema>,
+): Tool {
+  return {
+    ...tool,
+    // Safe because `run` is only called with `inputSchema`'s own output (see `createGate`).
+    run: (input, context) => tool.run(input as z.output<Schema>, context),
+  };
+}
+
 export type Gate = {
   call(name: string, args: unknown): Promise<ToolResult>;
 };
