@@ -228,7 +228,8 @@ describe('createGate', () => {
     Object.defineProperty(new Error('x'), 'name', { value: name });
   it.each([
     ['a token', () => named(secret)],
-    ['a token that ends like an error', () => named(`${secret}Error`)],
+    // The digit is fixed, because a random token can have none.
+    ['a token that ends like an error', () => named(`${secret}1Error`)],
     ['more than one line', () => named(`Error\n${secret}\nTypeError`)],
     ['an object', () => named({ secret, toString: () => 'TypeError' })],
     ['one character too long', () => named(`${'a'.repeat(61)}Error`)],
