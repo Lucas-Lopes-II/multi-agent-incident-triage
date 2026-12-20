@@ -147,14 +147,20 @@ created: 2026-12-18
     characters.
   - Tests: names, logins, emails and commit messages in GitHub's answers never come out. The two
     lists are asked at the same time, and so are the workflows.
-  - Refs: FR-004, GR-001, GR-006, NFR-001, NFR-004.
+  - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
 - [ ] **T15b · Read the jobs of each run** — `feat(002): read the jobs of each failed run`
-  - `src/github/`: the jobs of the 10 newest runs, in pages of 25 and at most 4 per run, with the
-    failed jobs and their failed step. Names of jobs and steps are redacted and cut at 200
-    characters. Each run says if jobs were left out.
-  - Tests: a later page of jobs that fails is an error, never a partial list. A job whose id is
-    not a number is refused. The first pages of jobs and the workflows are asked at the same time.
-  - Refs: FR-004, GR-001, GR-006, NFR-001, NFR-004.
+  - `src/github/`: the jobs of the 10 newest runs, in pages of 25 and at most 4 per run. Each run
+    says if jobs were left out.
+  - Only the fields we need. A failed job is `failure` or `timed_out`, and its failed step is the
+    first one that failed. A run with no failed job stays, with an empty list. A missing name is
+    `null`. Names of jobs and steps are redacted and cut at 200 characters.
+  - Tests: names, logins, emails and commit messages never come out, and the names of jobs and
+    steps are each redacted before they are cut. With 30, 100 and 101 jobs, every page is read
+    once, and only 101 leaves jobs out. At most 52 requests for the whole call. A later page of
+    jobs that fails is an error, never a partial list. A job whose id is not a number is refused.
+    The first pages of jobs and the workflows are asked at the same time, and so are the later
+    pages of a run.
+  - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
 - [ ] **T16 · Failed runs tool** — `feat(002): offer list_failed_runs`
   - `src/tools/list-failed-runs.ts`, with the optional branch. The result says when jobs were left
     out, because of the number of pages or of the size limit.
