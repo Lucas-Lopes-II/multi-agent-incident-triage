@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
-argument-hint: <spec id, such as 001> [parallel, or a task id in the folder made for it]
+argument-hint: <spec id, such as 001> [parallel, release, or a task id in the folder made for it]
 disable-model-invocation: true
 ---
 
@@ -18,6 +18,9 @@ pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git")
 
 **With `parallel`,** follow [parallel.md](parallel.md) and not the steps below. It finds the tasks that can
 be built at the same time, and prepares one folder for each.
+
+**With `release`,** follow [release.md](release.md) and not the steps below. It looks for what the tests, the
+reviews and the evals of the whole spec could not see.
 
 **With a task id,** you are in one of those folders, already on the task's branch, while other tasks are
 built in other folders. Take that task, and don't switch or create a branch. Skip the rule about waiting
@@ -68,6 +71,9 @@ Send what failed to the developer with SendMessage: the behavior that is wrong o
 a test, and never the scenario itself. Each fix brings a test of its own. Then start again at 1. After the
 third time, go on, and tell the reviewer nothing: it must judge with fresh eyes.
 
+When the exam is over, ask the examiner which of its scenarios no test covers yet. The developer adds them as
+tests, so that CI runs them from now on.
+
 ## 5. Review, at most three rounds
 
 1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
@@ -96,8 +102,9 @@ who found it (diff, exam, breaks, CI, reviewer or maintainer) and the problem. W
 something in the pull request, add it too, and propose the test, the lint rule or the fact in a skill that
 would have found it. _Why:_ this shows which gate is worth its price, and what all of them miss.
 
-Before the last task, which raises the version, suggest the next version with the reason and wait
-for the maintainer's OK. When every task is ticked, also say that the feature is ready for `main`.
+Before the last task, which raises the version, follow [release.md](release.md). Then suggest the next
+version with the reason and wait for the maintainer's OK. When every task is ticked, also say that the
+feature is ready for `main`.
 
 ## Join what was built at the same time
 

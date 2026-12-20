@@ -133,6 +133,10 @@ This is a public portfolio project: recruiters and engineers read every file and
 writes what each task needs and which files it will touch, and a script decides: no file in common, and
 at most three at once. Each one gets its own folder and window.
 
+`/implement <spec id> release` runs once, before the task that raises the version. A script checks the
+documents, the links and the age of the eval scores. Then four **auditors** look for a wrong
+assumption, each from its own angle, and prove it with a test that fails.
+
 `/autopilot <spec id>` is a practice run of the same work with nobody in the middle. It stays on a
 local branch, where a script and hidden scenarios judge the code before the reviewer does. It
 measures what they miss, and it never replaces the pull request.
