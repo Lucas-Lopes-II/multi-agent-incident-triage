@@ -34,6 +34,11 @@ say so.
 - The workflow request answered 200 with a name for all 91 workflows asked on 12 public
   repositories (2026-12-20), including two with the state `deleted` and the built-in ones, whose
   path starts with `dynamic/` (Dependabot, for example).
+- **A run of a workflow that the organization requires has no workflow name to read.** Checked on
+  2026-12-20 with read-only `gh api`: its `workflow_url` has `/required_workflows/` in it, the
+  request to `/actions/workflows/{id}` answers 404, and the request to its `workflow_url`
+  answers 422. It was 6 of the 10 newest failed runs of elastic/elasticsearch and 7 of 10 of
+  googleapis/google-cloud-python. The 91 workflows above had none of this kind.
 
 ## Logs
 

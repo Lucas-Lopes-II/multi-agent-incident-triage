@@ -48,9 +48,20 @@ export async function readFailedRuns(
   const workflowNames = new Map(
     [...new Set(runs.map((run) => run.workflow_id))].map((id) => [
       id,
-      client
-        .get([...base, 'workflows', String(id)])
-        .then((body) => cleanName(parse(WorkflowAnswer, body).name)),
+      client.get([...base, 'workflows', String(id)]).then(
+        (body) => cleanName(parse(WorkflowAnswer, body).name),
+        (error: unknown) => {
+          // A workflow that an organization requires lives in another repository: GitHub answers
+          // 404 and has no safe source for its name. The run's own `name` is never one (GR-006).
+          if (
+            error instanceof GithubRequestError &&
+            error.failure === 'not-found'
+          ) {
+            return null;
+          }
+          throw error;
+        },
+      ),
     ]),
   );
 
@@ -85,7 +96,7 @@ function newest(runs: RunAnswer[]): RunAnswer[] {
 // A login that is part of a name stays: FR-004 asks for the name.
 function cleanName(text: string | null | undefined): string | null {
   if (text === null || text === undefined) return null;
-  const clean = redact(text).text.replace(/\s+/g, ' ').trim();
+  const clean = redact(text).text;
   if (clean.length <= MAX_NAME_CHARS) return clean;
   return `${sliceWhole(clean, MAX_NAME_CHARS - 1)}…`;
 }

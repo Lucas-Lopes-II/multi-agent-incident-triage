@@ -28,8 +28,9 @@ type Setup = {
   failure?: Json[];
   timedOut?: Json[];
   workflowName?: (id: number) => unknown;
-  /** Every request whose URL has this text fails with a 500. */
+  /** Every request whose URL has this text fails, with `failStatus`. */
   failOn?: string;
+  failStatus?: number;
   /** Every answer takes this long. */
   delayMs?: number;
   branch?: string;
@@ -56,7 +57,10 @@ function readRuns(setup: Setup) {
           }
         : { name };
       return {
-        status: setup.failOn && url.includes(setup.failOn) ? 500 : 200,
+        status:
+          setup.failOn && url.includes(setup.failOn)
+            ? (setup.failStatus ?? 500)
+            : 200,
         body: JSON.stringify(body),
         delayMs: setup.delayMs,
       };
@@ -79,15 +83,16 @@ function readRuns(setup: Setup) {
 
 describe('readFailedRuns', () => {
   it('merges both lists by time, not by id, higher id on a tie, no repeats, 10 at most', async () => {
-    // Run 30 has the time of run 6: it comes just before it, and it is in both lists.
-    const old = { created_at: run(6).created_at };
+    // Run 30 has the time of run 5, which is before it in the same list: the higher id is
+    // first, and the run that is in both lists comes once.
+    const old = { created_at: run(5).created_at };
     const { runs } = await readRuns({
       failure: [1, 3, 5, 7, 9, 11].map((id) => run(id)).concat(run(30, old)),
       timedOut: [2, 4, 6, 8, 10, 12].map((id) => run(id)).concat(run(30, old)),
     });
 
     expect(runs.map((item) => item.id)).toEqual([
-      12, 11, 10, 9, 8, 7, 30, 6, 5, 4,
+      12, 11, 10, 9, 8, 7, 6, 30, 5, 4,
     ]);
   });
 
@@ -128,18 +133,31 @@ describe('readFailedRuns', () => {
 
   it('gives null for a missing branch, event or workflow name', async () => {
     const { runs } = await readRuns({
-      failure: [run(1, { head_branch: null, event: undefined })],
+      failure: [
+        run(1, { head_branch: null, event: undefined, name: 'RUN-NAME' }),
+      ],
     });
 
+    // The workflow has no name, and the run's own `name` is not a fallback.
     expect(runs[0]).toMatchObject({
       branch: null,
       workflow: null,
       event: null,
     });
+    expect(JSON.stringify(runs)).not.toContain('RUN-NAME');
   });
 
   it('reads the workflow name from the workflow, once each, and never what a run carries', async () => {
-    const carried = { name: 'RUN-NAME', actor: { login: 'jane-doe' } };
+    const carried = {
+      name: 'RUN-NAME',
+      display_title: 'DISPLAY-TITLE jane@example.test',
+      actor: { login: 'jane-doe', email: 'jane@example.test' },
+      triggering_actor: { login: 'trigger-doe' },
+      head_commit: {
+        message: 'COMMIT-MESSAGE',
+        author: { name: 'Author Name', email: 'author@example.test' },
+      },
+    };
     const exact = 'e'.repeat(200);
     const { runs, urls } = await readRuns({
       failure: [
@@ -155,7 +173,9 @@ describe('readFailedRuns', () => {
       'workflow 7',
       'workflow 7',
     ]);
-    expect(JSON.stringify(runs)).not.toMatch(/RUN-NAME|jane/);
+    expect(JSON.stringify(runs)).not.toMatch(
+      /RUN-NAME|DISPLAY-TITLE|jane|trigger-doe|COMMIT-MESSAGE|Author|@example/,
+    );
     // A name of exactly 200 characters is not cut, and has no mark.
     expect(runs[2]?.event).toBe(exact);
     // The cut falls inside an emoji, which is kept whole.
@@ -226,17 +246,36 @@ describe('readFailedRuns', () => {
   );
 
   it.each([
-    ['the second list', 'status=timed_out'],
-    ['a workflow', '/workflows/7'],
+    ['the second list', 'status=timed_out', 500, 'unavailable'],
+    ['the second list says 404', 'status=timed_out', 404, 'not-found'],
+    ['a workflow', '/workflows/7', 500, 'unavailable'],
   ])(
     'fails the whole call with the one error when %s fails',
-    async (_name, failOn) => {
-      const { error } = await readRuns({ failure: [run(1)], failOn });
+    async (_name, failOn, failStatus, failure) => {
+      const { error } = await readRuns({
+        failure: [run(1)],
+        failOn,
+        failStatus,
+      });
 
       expect(error).toBeInstanceOf(GithubRequestError);
-      expect(error.failure).toBe('unavailable');
+      expect(error.failure).toBe(failure);
     },
   );
+
+  it('gives a null name to a run whose workflow answers 404, and keeps the others', async () => {
+    const { runs } = await readRuns({
+      failure: [run(2, { workflow_id: 8 }), run(1)],
+      workflowName: (id) => `workflow ${String(id)}`,
+      failOn: '/workflows/7',
+      failStatus: 404,
+    });
+
+    expect(runs.map((item) => [item.id, item.workflow])).toEqual([
+      [2, 'workflow 8'],
+      [1, null],
+    ]);
+  });
 
   it('asks the two lists at the same time, and then the workflows at the same time', async () => {
     vi.useFakeTimers();

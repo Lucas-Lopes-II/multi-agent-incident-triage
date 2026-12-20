@@ -118,7 +118,9 @@ need.
   10 workflows), under NFR-004's 60.
 - **Names are redacted first and cut after,** at 200 characters with the mark included. A login
   that is part of a name stays, because FR-004 asks for it. A missing branch, workflow or step is
-  `null`. A malformed id, time or commit is an error. One request that fails fails the call.
+  `null`. A malformed id, time or commit is an error. One request that fails fails the call, except
+  a workflow that answers 404: an organization can require a workflow that lives in another
+  repository, and nothing safe gives its name. That run has `workflow: null`.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
   try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
 
