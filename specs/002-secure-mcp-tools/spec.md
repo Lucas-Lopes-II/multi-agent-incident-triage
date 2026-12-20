@@ -117,8 +117,8 @@ Every tool takes the repository as `owner/name`.
   removed from the text, as they are from the log, and a text with nothing left is bad input too.
   _Why:_ the log has lost them, so a text that kept them would find nothing, and "0 matches" would
   read as "not in the log". The search goes line by line, so a text with a line break finds
-  nothing. The result says how many lines matched in total. IF the matches would pass the size limit (NFR-003), THEN the tool SHALL
-  return fewer of them and say so.
+  nothing. The result says how many lines matched in total. IF the matches would pass the size
+  limit (NFR-003), THEN the tool SHALL return fewer of them and say so.
 - FR-007 — `explain_job` SHALL return the spec 001 report for a job's log, with spec 001's
   rules, guardrails and budgets. It is the only tool that calls a model.
 - FR-008 — IF a job doesn't belong to the given repository, THEN the tool SHALL answer as if
