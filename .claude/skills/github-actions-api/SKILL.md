@@ -100,6 +100,13 @@ Listing jobs is slow. Small pages are faster, and the time varies between reposi
 | 100 jobs in one page                 | 3 to 4 s    |
 | 100 jobs in 4 pages at the same time | about 1.2 s |
 
+`readFailedRuns` on public repositories, read-only, about one run each (2026-12-20). Through the
+`gh` command, which adds a little time to each request: `nodejs/node`, 1 to 10 jobs, 18 requests,
+1.8 s; `pytorch/pytorch`, 4 to 148 jobs, 23 requests, 4.0 s; `python/cpython`, 2 to 52 jobs, 20
+requests, 6.2 s. With direct requests: `vercel/next.js`, 1 to 81 jobs, 33 requests, 7.5 s (the
+lists 1.1 s, the slowest first page of jobs 2.6 s, the slowest later page 3.8 s, one step after
+the other). So repositories with large runs can pass the 5 s that NFR-001 gives to runs of up to 25 jobs, and can come near its 10 s for larger ones.
+
 **Always measure with a token.** Without one, the same requests took 0.12 s, probably from a cache,
 and that wrong number reached a plan once.
 

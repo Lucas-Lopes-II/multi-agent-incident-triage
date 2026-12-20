@@ -221,9 +221,11 @@ No real repository, token or log is used.
 ### Budgets
 
 - NFR-001 — Time, at p95: `read_job_log` and `search_job_log` answer in under 2 seconds, not
-  counting the first download of a log, and `list_failed_runs` in under 5 seconds. `explain_job`
-  follows spec 001's NFR-001. _Why 5:_ GitHub itself takes 3 to 4 seconds to list the jobs of a
-  large run.
+  counting the first download of a log, and `list_failed_runs` in under 5 seconds when no run has
+  over 25 jobs, and in under 10 seconds with larger runs. `explain_job` follows spec 001's
+  NFR-001. _Why 5 and 10:_ the jobs come in pages of 25, and GitHub can take 3 to 4 seconds for
+  one page. A larger run needs a second step, because only its first page says how many jobs
+  there are.
 - NFR-002 — Cost: only `explain_job` costs money, with spec 001's limits per log. The server
   explains at most five jobs per session. Asking again for a job it has explained returns the
   same report, at no cost. IF a sixth job is asked, THEN the tool SHALL refuse with a clear
@@ -258,7 +260,8 @@ No real repository, token or log is used.
   replaced, and telling the two apart takes more requests for each job. So v1 leaves these jobs
   out and says so. The other tools still work on them when the job's id is known.
 - 2026-12-18 — _Can every free tool answer in 2 seconds?_ Not `list_failed_runs`. It took 3 to 4
-  seconds on this repository, almost all of it GitHub's own time, so it has its own limit.
+  seconds on this repository, almost all of it GitHub's own time, so it has its own limit. On
+  2026-12-20, runs with over 25 jobs got a limit of 10 seconds (see NFR-001).
 - 2026-12-17 — _Are 200 lines per page and 20 search matches right?_ Yes, for v1. They fit the
   size limit, and the tool-use eval will show whether a model needs more or less.
 - 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is

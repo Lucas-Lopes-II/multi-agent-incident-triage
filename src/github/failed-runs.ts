@@ -2,12 +2,27 @@ import type { z } from 'zod';
 
 import { sliceWhole } from '../context/select.ts';
 import { redact } from '../redaction/redact.ts';
-import { RunsAnswer, WorkflowAnswer, type RunAnswer } from './answers.ts';
+import {
+  RunJobsAnswer,
+  RunsAnswer,
+  WorkflowAnswer,
+  type RunAnswer,
+  type RunJobAnswer,
+} from './answers.ts';
 import { GithubRequestError, type GithubClient } from './client.ts';
 
 const RUNS_KEPT = 10;
+const JOBS_PER_PAGE = 25;
+const MAX_JOB_PAGES = 4;
 const MAX_NAME_CHARS = 200;
+const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out']);
 const SHORT_COMMIT_CHARS = 7;
+
+export type FailedJob = {
+  id: number;
+  name: string | null;
+  failedStep: string | null;
+};
 
 export type FailedRun = {
   id: number;
@@ -16,6 +31,8 @@ export type FailedRun = {
   commit: string;
   event: string | null;
   time: string;
+  jobs: FailedJob[];
+  jobsLeftOut: boolean;
 };
 
 /**
@@ -66,15 +83,64 @@ export async function readFailedRuns(
   );
 
   return await Promise.all(
-    runs.map(async (run) => ({
-      id: run.id,
-      workflow: (await workflowNames.get(run.workflow_id)) ?? null,
-      branch: cleanName(run.head_branch),
-      commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
-      event: cleanName(run.event),
-      time: run.created_at,
-    })),
+    runs.map(async (run) => {
+      const [workflow, { jobs, leftOut }] = await Promise.all([
+        workflowNames.get(run.workflow_id),
+        readJobs(client, base, run.id),
+      ]);
+      return {
+        id: run.id,
+        workflow: workflow ?? null,
+        branch: cleanName(run.head_branch),
+        commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
+        event: cleanName(run.event),
+        time: run.created_at,
+        jobs: jobs.filter(hasFailed).map(toFailedJob),
+        jobsLeftOut: leftOut,
+      };
+    }),
   );
+}
+
+/**
+ * Pages of 25, at most 4. A run says that jobs were left out when the pages hold fewer different
+ * jobs than the count of the first page promised: a run with over 100 jobs, or a re-run between
+ * two requests. A repeated job is listed once, so it cannot hide a missing one.
+ */
+async function readJobs(client: GithubClient, base: string[], runId: number) {
+  const page = async (number: number) =>
+    parse(
+      RunJobsAnswer,
+      await client.get([...base, 'runs', String(runId), 'jobs'], {
+        per_page: String(JOBS_PER_PAGE),
+        page: String(number),
+      }),
+    );
+
+  const first = await page(1);
+  const last = Math.min(
+    MAX_JOB_PAGES,
+    Math.ceil(first.total_count / JOBS_PER_PAGE),
+  );
+  const more = Array.from({ length: Math.max(0, last - 1) }, (_, i) =>
+    page(i + 2),
+  );
+  const answers = [first, ...(await Promise.all(more))];
+  const jobs = [
+    ...new Map(answers.flatMap((a) => a.jobs).map((j) => [j.id, j])).values(),
+  ];
+  return { jobs, leftOut: first.total_count > jobs.length };
+}
+
+const hasFailed = (item: { conclusion?: string | null | undefined }) =>
+  FAILED_CONCLUSIONS.has(item.conclusion ?? '');
+
+function toFailedJob(job: RunJobAnswer): FailedJob {
+  return {
+    id: job.id,
+    name: cleanName(job.name),
+    failedStep: cleanName(job.steps?.find(hasFailed)?.name),
+  };
 }
 
 function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T> {
