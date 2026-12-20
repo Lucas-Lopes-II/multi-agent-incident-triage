@@ -115,6 +115,11 @@ created: 2026-12-18
   - Tests use a small made-up tool: every way to end a call leaves one record, without the
     caller's text.
   - Refs: FR-003, FR-009, FR-010, GR-002, GR-007, NFR-003.
+- [x] **T10c · A failed record** — `feat(002): record the name of an error, and survive a failed record`
+  - The record of an unexpected error names it, and never holds its message.
+  - When the record can't be written, the caller gets the fixed `internal-error`, even if the tool
+    worked: a call without its record must not look like a good one. The server keeps running.
+  - Refs: FR-010, GR-007.
 - [ ] **T11 · The MCP server and the first tool** — `feat(002): offer read_job_log over MCP`
   - `src/mcp/server.ts` and `descriptions.ts` (version 1), and `src/tools/read-job-log.ts`.
   - Scenario 2, through a real MCP client in the same process.
