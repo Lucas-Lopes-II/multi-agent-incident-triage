@@ -139,6 +139,8 @@ created: 2026-12-18
   - Refs: FR-001, FR-002.
 - [ ] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
+  - The schema and the search count the 200 characters of the text in the same way. Today 101 emoji
+    pass a schema with that limit, and then the search fails.
   - Refs: FR-006.
 - [x] **T15a · Read the failed runs** — `feat(002): read the failed runs`
   - `src/github/`: two lists, for `failure` and `timed_out`, merged by time. The workflow name
@@ -182,7 +184,11 @@ created: 2026-12-18
     of another repository, wrong types, negative and huge numbers, and overlong searches.
   - A bad token, a rate limit, a missing job and a timeout never show the token. Every request was
     a read, for an allowed repository, and the second host never received the token.
-  - Refs: FR-003, FR-008, FR-010, GR-002, GR-003, GR-005.
+  - With the log of a job in memory, the same job id in another allowed repository gives the same
+    error as a job that doesn't exist.
+  - A connection that breaks with an error that quotes the token and the URL shows neither of them,
+    in the result or in the records.
+  - Refs: FR-003, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007.
 - [ ] **T19 · Secrets and instructions in the logs** —
       `test(002): attack the tools with secrets and injections`
   - Spec 001's secret cases, through every tool and in the records, and secrets planted in the
@@ -192,7 +198,12 @@ created: 2026-12-18
 - [ ] **T20 · Huge logs** — `test(002): attack the tools with huge logs and lines`
   - Oversized logs, the first, last and an out-of-range page, very long lines, and a search that
     matches every line.
-  - Refs: FR-005, FR-006, FR-011, FR-014, NFR-003.
+  - Follow the pages of a log through the tool, from the first to the last: every line comes once
+    and in order.
+  - Measure the memory of the log cache, because its limit of 100 MB counts only the text, and the
+    time of a search in a 50 MB log of empty lines, which took 3.6 s in one run. The maintainer
+    decides if anything changes.
+  - Refs: FR-005, FR-006, FR-011, FR-012, FR-014, NFR-001, NFR-003.
 - [ ] **(maintainer)** Use the server on a real repository, from Claude Code or Claude Desktop, with
       a fine-grained token. Make at least 20 calls to the free tools, and check their times in the
       records against NFR-001. One explanation costs about US$0.002.
