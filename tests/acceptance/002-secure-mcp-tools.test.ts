@@ -3,11 +3,7 @@ import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
-import {
-  createFakeGithub,
-  jobLogAnswer,
-  type RecordedRequest,
-} from '../support/fake-github.ts';
+import { createFakeGithub, jobLogAnswer } from '../support/fake-github.ts';
 import { fakeSecrets } from '../support/fake-secrets.ts';
 import { connectClient } from '../support/mcp-client.ts';
 
@@ -16,10 +12,9 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-type Setup = { records: string[]; requests: RecordedRequest[] };
-
 /** A real client over the gate, the fake GitHub and a log that collects every record as text. */
-async function connect(logText: string, token = fakeSecrets.githubToken()) {
+async function connect(logText: string) {
+  const token = fakeSecrets.githubToken();
   const fake = createFakeGithub({ answer: jobLogAnswer(logText) });
   const records: string[] = [];
   const gate = createGate({
@@ -27,13 +22,13 @@ async function connect(logText: string, token = fakeSecrets.githubToken()) {
     tools: [readJobLog],
     allowedRepositories: ['acme/widgets'],
     logger: createLogger({
+      level: 'debug',
       destination: { write: (line: string) => void records.push(line) },
     }),
   });
   const connected = await connectClient(gate, [readJobLog]);
   closers.push(connected.close);
-  const setup: Setup = { records, requests: fake.requests };
-  return { ...connected, ...setup, token };
+  return { ...connected, records, requests: fake.requests, token };
 }
 
 function readLog(
@@ -52,8 +47,7 @@ describe('spec 002, story 1', () => {
       { length: 450 },
       (_, i) => `output ${String(i + 1)}`,
     );
-    const { client, close } = await connect(log.join('\n'));
-    closers.push(close);
+    const { client } = await connect(log.join('\n'));
 
     const result = await client.callTool({
       name: 'read_job_log',
@@ -93,7 +87,7 @@ describe('spec 002, story 2', () => {
     for (const name of [
       'acme/widgets/../other',
       'acme/widgets-',
-      'аcme/widgets',
+      '\u0430cme/widgets',
     ]) {
       const result = await readLog(client, name);
       expect(result.isError).toBe(true);
@@ -124,6 +118,10 @@ describe('spec 002, story 2', () => {
 
     const result = await readLog(client, 'acme/widgets');
 
+    // The client gets every result twice, and the text block must hold nothing more.
+    expect(result.content).toEqual([
+      { type: 'text', text: JSON.stringify(result.structuredContent) },
+    ]);
     const { untrusted, ...trusted } = result.structuredContent as {
       untrusted: { lines: { text: string }[] };
     };
