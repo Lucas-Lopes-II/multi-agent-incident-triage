@@ -91,6 +91,21 @@ function knownFailure(error: unknown): ToolFailure | undefined {
   return undefined;
 }
 
+// What the name of an error class looks like. Any code can set the name of its error, so
+// another text could come from outside, and the record must not hold it (GR-007).
+const ERROR_NAME = /^[A-Za-z_$]{0,60}Error$/;
+
+/** The name that the record gives to an unexpected error. Its message can hold a link or a secret. */
+function recordedName(error: unknown): string {
+  try {
+    const name: unknown = error instanceof Error ? error.name : undefined;
+    if (typeof name === 'string' && ERROR_NAME.test(name)) return name;
+  } catch {
+    // Reading a name can run code of the error, and this call still needs its record.
+  }
+  return 'unknown';
+}
+
 /** The allowed repository (the only one a tool may get), and the word that the record uses. */
 function lookupRepository(
   args: unknown,
@@ -110,8 +125,8 @@ function lookupRepository(
 /**
  * The one path of every call (plan: "The gate"): check the input, look the repository up, run
  * the tool, check the result, and write the record. Every error of the tool becomes an error
- * result with its record, and the record never holds what the caller typed. Only a record that
- * cannot be written makes it throw.
+ * result with its record, and the record never holds what the caller typed. When the logger
+ * throws, as on a full disk, the caller gets an error, even if the tool worked.
  */
 export function createGate(options: GateOptions): Gate {
   const { session, logger, allowedRepositories } = options;
@@ -148,27 +163,37 @@ export function createGate(options: GateOptions): Gate {
       const repository = lookupRepository(args, allowedRepositories);
 
       let result: ToolResult;
+      let unexpected: string | undefined;
       try {
         result = tool
           ? await run(tool, args, repository.allowed, log)
           : errorResult(FAILURES.unknownTool);
       } catch (error) {
-        result = errorResult(knownFailure(error) ?? FAILURES.internal);
+        const known = knownFailure(error);
+        if (!known) unexpected = recordedName(error);
+        result = errorResult(known ?? FAILURES.internal);
       }
 
       const failure = result.isError
         ? (result.structuredContent as { error: ToolFailure }).error
         : undefined;
-      // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
-      log[failure ? 'warn' : 'info']('tool.call.finished', {
-        tool: tool?.name ?? 'unknown',
-        repository: repository.recorded,
-        durationMs: Math.round(now() - started),
-        // For an error, the size of the error that the caller gets.
-        resultChars: result.content[0].text.length,
-        outcome: failure ? 'error' : 'ok',
-        ...(failure ? { errorCode: failure.code } : {}),
-      });
+      try {
+        // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
+        log[failure ? 'warn' : 'info']('tool.call.finished', {
+          tool: tool?.name ?? 'unknown',
+          repository: repository.recorded,
+          durationMs: Math.round(now() - started),
+          // For an error, the size of the error that the caller gets.
+          resultChars: result.content[0].text.length,
+          outcome: failure ? 'error' : 'ok',
+          ...(failure ? { errorCode: failure.code } : {}),
+          ...(unexpected ? { error: unexpected } : {}),
+        });
+      } catch {
+        // A call without its record must not look like a good one (GR-007), and the server
+        // keeps running (FR-010): the caller gets the fixed error, not the system's message.
+        return errorResult(FAILURES.internal);
+      }
       return result;
     },
   };
