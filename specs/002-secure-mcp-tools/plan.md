@@ -108,8 +108,11 @@ need.
   `failure` and `timed_out`, merges them by creation time (the higher id first on a tie) and
   keeps 10. Then it reads their jobs at the same time, in pages of 25: the first page of each run,
   and then up to 3 more at once for the runs that need them. Small pages are faster: for runs
-  with over 100 jobs, pages of 100 took 6 to 7 s in total, and these take 3 to 4 s. If jobs are
-  left out, because a run has over 100 or because of the size limit, the result says so.
+  with over 100 jobs, pages of 100 took 6 to 7 s in total, and the pages of one such run take 3 to
+  4 s. Asking for all four pages at once was measured and refused: it took 5.6 to 6.5 s on
+  `vercel/next.js`, and each call would cost 43 to 52 of the 60 requests a minute. If jobs are
+  left out, because a run has over 100, because the pages hold fewer different jobs than the
+  first page counted, or because of the size limit, the result says so.
 - **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
   `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
   asks `GET /actions/workflows/{id}` once for each different workflow, at the same time as the
@@ -246,13 +249,13 @@ Every test runs without network, without a token and without an API key.
 
 ## Budgets
 
-| Budget             | How the plan meets it                                                                                                                                                                                        |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Time (NFR-001)     | `list_failed_runs` took 3 to 4 s with a token, on this repository and on two large ones whose runs have 129 and 153 jobs. Its limit is 5 s. Pages and searches work in memory. Each record has the duration. |
-| Cost (NFR-002)     | At most five explained jobs per session, with spec 001's limits for each. The record has the cost.                                                                                                           |
-| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                     |
-| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                            |
-| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                          |
+| Budget             | How the plan meets it                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Time (NFR-001)     | `list_failed_runs`, on 2026-12-20, through `gh`, which adds a little time: 1.8 s with small runs (`nodejs/node`), 3.6 to 6.2 s on `python/cpython` and 8.0 to 10.5 s on `vercel/next.js` (the 10.5 s was one run, the first), where one direct run took 7.5 s. Its limit is 5 s with runs of up to 25 jobs, and 10 s with larger ones. Pages and searches work in memory. Each record has the duration. |
+| Cost (NFR-002)     | At most five explained jobs per session, with spec 001's limits for each. The record has the cost.                                                                                                                                                                                                                                                                                                      |
+| Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                                                                                                                                                                                                                |
+| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                                                                                                                                                                                                                       |
+| Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Checks against CLAUDE.md
 
@@ -268,14 +271,14 @@ Every test runs without network, without a token and without an API key.
 
 ## Risks
 
-| Risk                                                | What we do                                                                                                                                                                   |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GitHub gets slower at listing jobs                  | Almost all the time of `list_failed_runs` is GitHub's own, and the limit leaves about 1 s of room. The records show the trend. If it isn't enough, read fewer pages per run. |
-| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                        |
-| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                          |
-| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                             |
-| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                             |
-| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                              |
+| Risk                                                | What we do                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub gets slower at listing jobs                  | Almost all the time of `list_failed_runs` is GitHub's own, and `vercel/next.js` already takes 8 to 10 s of the 10 s allowed for large runs. The records show the trend. If it isn't enough, read fewer pages per run: with one page per run, `vercel/next.js` took 3.8 s, but 9 of its 10 runs were incomplete. |
+| A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                                                                                                                                           |
+| A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                                                                                                                                             |
+| The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                                                                                                                                |
+| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                                                                                                                                                                |
+| Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                                                                                                                                 |
 
 ## Not in this plan
 
