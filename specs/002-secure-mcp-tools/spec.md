@@ -260,7 +260,8 @@ No real repository, token or log is used.
   replaced, and telling the two apart takes more requests for each job. So v1 leaves these jobs
   out and says so. The other tools still work on them when the job's id is known.
 - 2026-12-18 — _Can every free tool answer in 2 seconds?_ Not `list_failed_runs`. It took 3 to 4
-  seconds on this repository, almost all of it GitHub's own time, so it has its own limit.
+  seconds on this repository, almost all of it GitHub's own time, so it has its own limit. On
+  2026-12-20, runs with over 25 jobs got a limit of 10 seconds (see NFR-001).
 - 2026-12-17 — _Are 200 lines per page and 20 search matches right?_ Yes, for v1. They fit the
   size limit, and the tool-use eval will show whether a model needs more or less.
 - 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is
