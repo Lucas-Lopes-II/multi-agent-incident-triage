@@ -225,8 +225,9 @@ created: 2026-12-18
   - What the tools do, a short demo, how to create the token, how to connect Claude Code and Claude
     Desktop, the results, and the security model with its limits.
 - [ ] **T28 · Version 0.2.0** — `chore(002): raise the version and close spec 002`
-  - Check that every scenario has a passing test, that the security suite passes and that every
-    score meets its minimum. Then set the spec, the plan and these tasks to `implemented`.
+  - Check that every scenario has a passing test, that the security suite passes, that every score
+    meets its minimum, and that `/implement 002 release` left no Blocker or Major finding
+    open. Then set the spec, the plan and these tasks to `implemented`.
   - Raise the version in `package.json` and date the changelog entry. A new feature that breaks
     nothing is a minor version; the maintainer confirms the number.
   - After this, the maintainer reviews and merges the feature's pull request into `main`.
