@@ -20,7 +20,7 @@ export type FailedRun = {
 
 /**
  * The 10 newest runs that failed or timed out (FR-004). One request that fails fails the whole
- * call: there is no partial list and no retry.
+ * call, with no partial list and no retry; a workflow that answers 404 gives a null name.
  */
 export async function readFailedRuns(
   client: GithubClient,
