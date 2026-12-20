@@ -66,7 +66,9 @@ need.
   those calls would never be recorded (GR-007). It also sends the message of any unexpected error
   to the client, and that message can hold a link. With its low-level `Server`, every tool call
   reaches the gate, which catches every error and answers with our own text. The schema that a
-  client sees and the one we check come from the same Zod object, so they can't differ. The SDK
+  client sees and the one we check come from the same Zod object, so they can't differ. (One
+  exception: a check that JSON Schema can't say, such as the search text that has only invisible
+  characters, which the published schema accepts and the gate refuses.) The SDK
   still refuses a message that isn't a valid MCP request, such as one whose arguments are not an
   object. Nothing runs then, so nothing is recorded.
 - **The state of a session is one object:** the log cache, the explained jobs and the request
@@ -151,6 +153,15 @@ need.
   refused: returning no match, and cutting lines shorter than the spec's 2,000 characters. Later
   matches are still added, each with its whole context, until one doesn't fit. Stopping after the
   first was refused: the caller would get fewer matches, and the line numbers already show the gap.
+- **The search text is cleaned like the log,** by the same function that cleans the log
+  (`removeHiddenCharacters`, which redaction calls first), not by a copy of it. Without it, a text
+  with a warning sign and its invisible selector finds nothing on a line that has it. A text with
+  nothing left is bad input (`invalid-input`, before any request to GitHub), because "0 matches"
+  would read as "not in the log". Refused: only a warning in the tool's description.
+- **The 200 characters are code points, counted before the cleaning.** Zod's maximum length counts
+  them this way, as JSON Schema does, and the search does too. Refused: one per visible emoji, which
+  a JSON schema can't say. An empty text is bad input. The search works line by line, so the
+  description says that the text must be within one line.
 - **Cut lines keep the match.** The 2,000 characters that are kept are taken around it. The search
   uses a case-insensitive regular expression with every special character escaped, because
   changing the case of a text can change its length and move the match.

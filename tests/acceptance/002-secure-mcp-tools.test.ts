@@ -3,6 +3,7 @@ import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
+import { searchJobLog } from '../../src/tools/search-job-log.ts';
 import { createFakeGithub, jobLogAnswer } from '../support/fake-github.ts';
 import { fakeSecrets } from '../support/fake-secrets.ts';
 import { connectClient } from '../support/mcp-client.ts';
@@ -19,14 +20,14 @@ async function connect(logText: string) {
   const records: string[] = [];
   const gate = createGate({
     session: createSession({ token, fetch: fake.fetch }),
-    tools: [readJobLog],
+    tools: [readJobLog, searchJobLog],
     allowedRepositories: ['acme/widgets'],
     logger: createLogger({
       level: 'debug',
       destination: { write: (line: string) => void records.push(line) },
     }),
   });
-  const connected = await connectClient(gate, [readJobLog]);
+  const connected = await connectClient(gate, [readJobLog, searchJobLog]);
   closers.push(connected.close);
   return { ...connected, records, requests: fake.requests, token };
 }
@@ -64,6 +65,39 @@ describe('spec 002, story 1', () => {
       totalLines: 450,
       previousPageStart: 1,
       nextPageStart: 401,
+    });
+  });
+});
+
+describe('spec 002, story 1, search', () => {
+  it('scenario 3: finds the matching lines with their numbers and the lines around them', async () => {
+    const log = Array.from({ length: 12 }, (_, i) => `output ${String(i + 1)}`);
+    log[6] = 'npm ERR! missing script: build';
+    const { client } = await connect(log.join('\n'));
+
+    const result = await client.callTool({
+      name: 'search_job_log',
+      arguments: { repository: 'acme/widgets', jobId: 42, text: 'NPM err' },
+    });
+
+    expect(result.isError).not.toBe(true);
+    // The client gets every result twice, and the text block must hold nothing more.
+    expect(result.content).toEqual([
+      { type: 'text', text: JSON.stringify(result.structuredContent) },
+    ]);
+    expect(result.structuredContent).toMatchObject({
+      totalMatches: 1,
+      omittedMatches: 0,
+      matchingLines: [7],
+      untrusted: {
+        lines: [
+          { line: 5, text: 'output 5' },
+          { line: 6, text: 'output 6' },
+          { line: 7, text: 'npm ERR! missing script: build' },
+          { line: 8, text: 'output 8' },
+          { line: 9, text: 'output 9' },
+        ],
+      },
     });
   });
 });

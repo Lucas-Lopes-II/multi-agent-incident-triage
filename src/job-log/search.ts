@@ -6,7 +6,7 @@ import { DEFAULT_LINES_CHARS, jsonArrayChars, type PageLine } from './page.ts';
 export const MAX_MATCHES = 20;
 export const CONTEXT_LINES = 2;
 
-/** FR-006: the longest text. The tool's input check refuses more first. */
+/** FR-006: the longest text, in Unicode code points. The tool's input check refuses more first. */
 export const MAX_SEARCH_TEXT_CHARS = 200;
 
 export type SearchResult = {
@@ -39,7 +39,9 @@ export function searchLog(
   text: string,
   { maxChars = DEFAULT_LINES_CHARS }: SearchOptions = {},
 ): SearchResult {
-  if (text.length === 0 || text.length > MAX_SEARCH_TEXT_CHARS) {
+  // `.length` counts UTF-16 units, so 101 emoji would pass the schema and fail here.
+  const characters = Array.from(text).length;
+  if (characters === 0 || characters > MAX_SEARCH_TEXT_CHARS) {
     // The message never repeats the text: it can hold a secret or an instruction.
     throw new RangeError(
       `The text to search for must have from 1 to ${String(MAX_SEARCH_TEXT_CHARS)} characters.`,
