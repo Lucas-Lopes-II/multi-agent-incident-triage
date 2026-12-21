@@ -37,8 +37,8 @@ need.
 
 1. **Start.** Read the settings: `TRIAGE_GITHUB_TOKEN`, `TRIAGE_REPOSITORIES` (a list such as
    `owner/name,owner/other`), `ANTHROPIC_API_KEY` and `LOG_LEVEL`. Ask GitHub about the token, and
-   stop if it is refused, if it can write, or if GitHub can't be reached (FR-002). Then serve the
-   tools over standard input and output (FR-001).
+   stop if it is refused, if it can write, or if GitHub can't be reached (FR-002). Every stop
+   exits with status 1. Then serve the tools over standard input and output (FR-001).
 2. **The gate.** Each call, in this order:
    1. check the input against the tool's schema (FR-003);
    2. look the repository up in the allowed list (GR-002);
@@ -78,6 +78,26 @@ need.
   which all its events carry, because one process now serves many calls.
 - **Settings have their own names.** `TRIAGE_GITHUB_TOKEN`, and not `GITHUB_TOKEN`, so the server
   never picks up a broader token that another tool left in the environment.
+- **Settings are checked as in spec 001's command.** `LOG_LEVEL` is `debug`, `info`, `warn` or
+  `error`, and `info` when it isn't set. An empty value is invalid. The token and the key are
+  invalid when they are empty or hold a character outside visible ASCII, such as a space or a
+  line break: they go into an HTTP header, where a bad character makes `fetch` fail with an error
+  that can hold them. GitHub's answer decides the rest.
+- **A record that can't be written fails the call.** The server writes its records to stderr
+  through its own destination, which throws when the reader is gone (`EPIPE`). Pino's default
+  destination stops writing in silence then, so a good call would come back without its record.
+  The gate already turns a record that throws into `internal-error`, and the server keeps running
+  (GR-007, FR-010). Refused: stopping the server, and answering without a record.
+- **A full stderr makes the server wait.** If the client keeps stderr open but never reads it, the
+  write blocks once the pipe's buffer is full, and no call gets an answer until the client reads.
+  Nothing is answered without its record. Refused: writing without blocking, and failing the
+  record when the pipe is full. That mode belongs to the pipe or the terminal, not to the process,
+  so it would also change a terminal that the server shares with the shell, and a short burst
+  would refuse good calls. The official MCP client passes the server's stderr on to its own by
+  default (`@modelcontextprotocol/client` 2.6.0, checked on 2026-12-21).
+- **Every call is recorded at every level.** `tool.call.finished` is written whatever `LOG_LEVEL`
+  says, also at `warn` and `error`: the level filters only the other events (GR-007). Refused:
+  refusing to start with `LOG_LEVEL=warn`, and letting `warn` hide the records of good calls.
 
 ### GitHub
 
@@ -244,7 +264,8 @@ Every test runs without network, without a token and without an API key.
 - **The real process:** a few tests start `src/mcp-server.ts` and talk to it over stdio, with the
   current protocol and with an older one. A file loaded before the server replaces `fetch` with the
   fake GitHub, so the server needs no test setting that could send the token elsewhere. The same
-  file fails the test if anything opens a port.
+  file fails the test if anything opens a port. Other tests close the server's stderr, or set
+  `LOG_LEVEL` to `warn` and `error`, and check the answer and the record of each call.
 
 ## Evals
 

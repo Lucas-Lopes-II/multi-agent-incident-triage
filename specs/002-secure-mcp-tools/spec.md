@@ -83,11 +83,13 @@ say, so that I can connect them to my repositories without worry.
   the standard input and output of a process that the client starts. It SHALL NOT listen on
   any network port.
 - FR-002 — The server SHALL read its settings once, at startup: the GitHub token, the list of
-  allowed repositories and the key of the model API, which `explain_job` needs. IF a setting is
-  missing or invalid, THEN it SHALL stop before offering any tool, with a message that names the
-  setting. IF the token's scopes show that it can write, THEN the server SHALL also refuse to
-  start. _Why:_ classic tokens show their scopes. Fine-grained tokens don't, so the README asks
-  for one with read access to Actions and Metadata only.
+  allowed repositories, the key of the model API, which `explain_job` needs, and the log level,
+  which is `info` when it isn't set. IF a setting is missing or invalid, THEN it SHALL stop
+  before offering any tool, with a message that names the setting and an exit status that isn't
+  zero. IF GitHub refuses the token, the token's scopes show that it can write, or GitHub can't
+  be reached, THEN the server SHALL also refuse to start. _Why:_ classic tokens show their
+  scopes. Fine-grained tokens don't (checked on 2026-12-21), so the README asks for one with read
+  access to Actions and Metadata only.
 - FR-003 — Every tool SHALL have a name, a description written for a model, and a schema for
   its input. IF the input doesn't match the schema, THEN the tool SHALL refuse it with a clear
   error before sending any request to GitHub. An argument that the schema doesn't name counts as
@@ -169,7 +171,10 @@ Every tool takes the repository as `owner/name`.
   names.
 - GR-007 — The server SHALL record every tool call as one log event, following the logging
   conventions: the tool, the repository, the duration, the size of the result, the outcome, and
-  for `explain_job` the cost. Records SHALL NOT contain log text or the token.
+  for `explain_job` the cost. Records SHALL NOT contain log text or the token. The record SHALL
+  be written at every log level. IF it can't be written, THEN the call SHALL end with an error,
+  even if the tool worked, and the server SHALL keep running. _Why:_ a call without its record
+  must not look like a good one.
 
 ### Security suite
 
@@ -256,6 +261,8 @@ No real repository, token or log is used.
 - 2026-12-17 — _Can the server check that the token is read-only?_ Only for classic tokens,
   which show their scopes: the server refuses one that can write. The README asks for a
   fine-grained token with read access to Actions and Metadata only.
+- 2026-12-21 — _Does a fine-grained token show its scopes?_ No. GitHub answered 200 to one with
+  read access to Actions and Metadata, with no scopes header, so the server accepts it.
 - 2026-12-17 — _Which runs does `list_failed_runs` return?_ Runs that failed or timed out. A
   cancelled run is usually stopped on purpose, so it is left out.
 - 2026-12-18 — _What about a job that passes its time limit?_ GitHub marks it, and its run, as
@@ -270,6 +277,10 @@ No real repository, token or log is used.
   size limit, and the tool-use eval will show whether a model needs more or less.
 - 2026-12-17 — _Who grades "correct answers"?_ A rule checks the labeled facts, so the eval is
   free to grade and repeatable. The maintainer reads a sample of the answers.
+- 2026-12-21 — _What if nobody reads the server's records?_ If the client closes the server's
+  error output, every call ends with an error, and the server keeps running (GR-007). If the
+  client keeps it open but never reads it, the server waits until it does: it never answers a
+  call without its record.
 
 ## Open questions
 

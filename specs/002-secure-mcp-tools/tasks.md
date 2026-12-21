@@ -130,13 +130,23 @@ created: 2026-12-18
   - Scenarios 5 to 8, through the same client: a repository that is not allowed, a token in a log,
     an instruction in a log, and the record of each call.
   - Refs: GR-001, GR-002, GR-004, GR-007.
-- [ ] **T13 · The command** — `feat(002): start the MCP server over standard input and output`
-  - `src/mcp-server.ts`: read and check the settings, check the token, then serve. The new settings
-    go into `.env.example`, with how to create the token, and the command into CLAUDE.md.
+- [ ] **T13a · The command** — `feat(002): start the MCP server over standard input and output`
+  - `src/mcp-server.ts`: read and check the settings, `LOG_LEVEL` included, check the token, then
+    serve. The new settings go into `.env.example`, with how to create the token, and the command
+    into CLAUDE.md.
   - Tests start the real process with the current protocol and with an older one, against the fake
-    GitHub: stdout holds only the protocol, no port opens, and each missing or wrong setting stops
-    the server with its name.
+    GitHub: stdout holds only the protocol and no port opens. Each missing or wrong setting, a
+    token that GitHub refuses or that can write, and a GitHub that can't be reached stop the server
+    before it offers a tool, with the setting's name and status 1.
   - Refs: FR-001, FR-002.
+- [ ] **T13b · Records that don't get lost** — `feat(002): fail a call whose record can't be written`
+  - The server writes its records through a destination that throws when the reader of stderr is
+    gone, so the gate answers `internal-error`. The record of each call is written at any
+    `LOG_LEVEL`.
+  - Tests start the real process. With stderr closed, a call that works is refused with
+    `internal-error`, and the next call still gets an answer. With `LOG_LEVEL` at `warn` and at
+    `error`, a good call and a refused one each leave their record.
+  - Refs: FR-010, GR-007.
 - [x] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
   - The schema and the search count the 200 characters of the text in the same way. Today 101 emoji
