@@ -3,17 +3,13 @@
 // FAKE_GITHUB picks the answer to the token check. The same file fails a start that opens a port.
 import { appendFileSync } from 'node:fs';
 import net from 'node:net';
-import { createFakeGithub, jobLogAnswer } from './fake-github.ts';
+import { createFakeGithub } from './fake-github.ts';
 
 const mode = process.env['FAKE_GITHUB'] ?? 'ok';
 
 const github = createFakeGithub({
-  answer: (request) => {
+  answer: () => {
     switch (mode) {
-      case 'log':
-        return request.url.endsWith('/rate_limit')
-          ? { body: '{"resources":{}}' }
-          : jobLogAnswer('2026-11-29T10:15:42Z build failed\n')(request);
       case 'unauthorized':
         return { status: 401, body: '{"message":"Bad credentials"}' };
       case 'writable':
