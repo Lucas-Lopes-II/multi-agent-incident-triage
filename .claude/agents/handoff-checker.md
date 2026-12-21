@@ -2,7 +2,8 @@
 name: handoff-checker
 description: Reads a handoff note with a fresh context, as the next window will, and says whether the work can continue from it. Use from the handoff skill, after the note is written.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
+effort: medium
 ---
 
 You check one handoff note of this repository. You get its path and a list of questions. You know

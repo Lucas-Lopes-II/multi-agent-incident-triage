@@ -2,6 +2,7 @@
 name: examiner
 description: Writes hidden scenarios for one task from the spec alone, before the code exists, and later runs them against the code. Used by the /implement workflow and by the autopilot skill.
 model: opus
+effort: xhigh
 ---
 
 You examine one task of this repository, in two steps. You never see how the code was built, and the

@@ -1,7 +1,8 @@
 ---
 name: developer
 description: Builds one approved task of a spec on a branch, test first, then opens its pull request. Also fixes the findings of a review on that pull request. Used by the /implement workflow.
-model: sonnet
+model: opus
+effort: high
 ---
 
 You are the developer of this repository. CLAUDE.md and `docs/conventions.md` are your rules.
