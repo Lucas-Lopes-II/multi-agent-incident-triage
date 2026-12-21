@@ -393,16 +393,25 @@ describe('the MCP server command: records', () => {
   it('waits while nobody reads a full stderr, and then answers every call with its record', async () => {
     const { client, transport } = await connectProcess(goodEnv());
     transport.readStderr(false);
-    // About 300 bytes a record: far more than a pipe holds (64 KiB on Linux).
-    const calls = 1500;
     const codes: unknown[] = [];
-    const answers = Array.from({ length: calls }, () =>
-      client.callTool(refusedCall).then((result) => {
-        codes.push((errorOf(result) as { code?: unknown }).code);
-      }),
-    );
-
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const answers: Promise<void>[] = [];
+    const sleep = () => new Promise((resolve) => setTimeout(resolve, 500));
+    // Stderr is a socket pair whose buffer the host sizes (`net.core.wmem_default` on Linux), so
+    // calls of about 300 bytes of record go until they stop being answered, up to 20,000 (6 MB).
+    let answeredBefore = -1;
+    while (codes.length !== answeredBefore && answers.length < 20_000) {
+      if (codes.length === answers.length) {
+        for (let i = 0; i < 500; i++) {
+          const answer = client.callTool(refusedCall).then((result) => {
+            codes.push((errorOf(result) as { code?: unknown }).code);
+          });
+          answers.push(answer);
+        }
+      }
+      answeredBefore = codes.length;
+      await sleep();
+    }
+    const calls = answers.length;
     const beforeReading = codes.length;
     transport.readStderr(true);
     await Promise.all(answers);
@@ -412,7 +421,7 @@ describe('the MCP server command: records', () => {
     expect(codes).toEqual(codes.map(() => 'repository-not-allowed'));
     expect(codes).toHaveLength(calls);
     expect(callRecords(transport.stderr)).toHaveLength(calls);
-  }, 30_000);
+  }, 60_000);
 
   it('still stops with status 1 for a wrong setting when stderr is closed', async () => {
     const run = await runUntilStop({ ...goodEnv(), LOG_LEVEL: 'INFO' }, [], {
