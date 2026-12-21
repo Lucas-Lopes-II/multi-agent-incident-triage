@@ -2,6 +2,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { closeSync, openSync } from 'node:fs';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -303,8 +304,11 @@ describe('the MCP server command: settings that are wrong', () => {
 });
 
 /** A client with the current protocol, over a process whose raw output the test can read. */
-async function connectProcess(env: Record<string, string>) {
-  const transport = new ProcessTransport(nodeArgs, env);
+async function connectProcess(
+  env: Record<string, string>,
+  stderrTo?: 'ignore' | number,
+) {
+  const transport = new ProcessTransport(nodeArgs, env, stderrTo);
   const client = new Client(
     { name: 'test-client', version: '1.0.0' },
     { versionNegotiation: { mode: { pin: '2026-07-28' } } },
@@ -355,6 +359,60 @@ describe('the MCP server command: records', () => {
     // The end of stdin still ends the server well.
     expect(await transport.exitStatus()).toBe(0);
   });
+
+  it.runIf(process.platform === 'linux')(
+    'answers with the error that asks for a restart when stderr is on a full disk',
+    async () => {
+      const fullDisk = openSync('/dev/full', 'w');
+      const { client, transport } = await connectProcess(goodEnv(), fullDisk);
+      closeSync(fullDisk);
+
+      const first = await client.callTool(workingCall);
+      const next = await client.callTool(workingCall);
+      await client.close();
+
+      for (const result of [first, next]) {
+        expect(errorOf(result)).toEqual({
+          code: 'internal-error',
+          message: expect.stringMatching(/restart the server/i) as unknown,
+        });
+      }
+      expect(await transport.exitStatus()).toBe(0);
+    },
+  );
+
+  it('answers a call as usual when stderr is thrown away from the start', async () => {
+    const { client } = await connectProcess(goodEnv(), 'ignore');
+
+    const result = await client.callTool(workingCall);
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+  });
+
+  it('waits while nobody reads a full stderr, and then answers every call with its record', async () => {
+    const { client, transport } = await connectProcess(goodEnv());
+    transport.readStderr(false);
+    // About 300 bytes a record: far more than a pipe holds (64 KiB on Linux).
+    const calls = 1500;
+    const codes: unknown[] = [];
+    const answers = Array.from({ length: calls }, () =>
+      client.callTool(refusedCall).then((result) => {
+        codes.push((errorOf(result) as { code?: unknown }).code);
+      }),
+    );
+
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const beforeReading = codes.length;
+    transport.readStderr(true);
+    await Promise.all(answers);
+    await client.close();
+
+    expect(beforeReading).toBeLessThan(calls);
+    expect(codes).toEqual(codes.map(() => 'repository-not-allowed'));
+    expect(codes).toHaveLength(calls);
+    expect(callRecords(transport.stderr)).toHaveLength(calls);
+  }, 30_000);
 
   it('still stops with status 1 for a wrong setting when stderr is closed', async () => {
     const run = await runUntilStop({ ...goodEnv(), LOG_LEVEL: 'INFO' }, [], {
