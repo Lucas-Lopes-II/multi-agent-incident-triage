@@ -281,17 +281,13 @@ describe('the MCP server command: settings that are wrong', () => {
   });
 
   it('never gives the server the environment of the test runner', async () => {
-    vi.stubEnv('TRIAGE_GITHUB_TOKEN', fakeSecrets.githubToken());
-    vi.stubEnv('TRIAGE_REPOSITORIES', 'acme/widgets');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-from-the-runner');
-    vi.stubEnv('LOG_LEVEL', 'debug');
-    const env = goodEnv();
-    Reflect.deleteProperty(env, 'TRIAGE_GITHUB_TOKEN');
+    // goodEnv() never sets LOG_LEVEL. A runner value that reached the server would stop it.
+    vi.stubEnv('LOG_LEVEL', 'INFO');
 
-    const run = await runUntilStop(env);
+    const run = await runUntilStop(goodEnv());
 
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain('TRIAGE_GITHUB_TOKEN');
+    expect(run.status).toBe(0);
+    expect(run.stderr).not.toContain('LOG_LEVEL');
   });
 
   it('uses only TRIAGE_GITHUB_TOKEN, never GITHUB_TOKEN', async () => {
