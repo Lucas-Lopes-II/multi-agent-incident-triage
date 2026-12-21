@@ -1,6 +1,7 @@
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { inspect } from 'node:util';
 import { createLogger } from './logging/logger.ts';
+import { createRecordDestination } from './logging/record-destination.ts';
 import { createGate } from './mcp/gate.ts';
 import { readSettings } from './mcp/settings.ts';
 import { createServer } from './mcp/server.ts';
@@ -37,6 +38,9 @@ const gate = createGate({
   session,
   tools: TOOLS,
   allowedRepositories: settings.repositories,
-  logger: createLogger({ level: settings.logLevel }),
+  logger: createLogger({
+    level: settings.logLevel,
+    destination: createRecordDestination(),
+  }),
 });
 serveStdio(() => createServer(gate, TOOLS));

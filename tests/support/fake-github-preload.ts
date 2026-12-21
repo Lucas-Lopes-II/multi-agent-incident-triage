@@ -3,12 +3,14 @@
 // FAKE_GITHUB picks the answer to the token check. The same file fails a start that opens a port.
 import { appendFileSync } from 'node:fs';
 import net from 'node:net';
-import { createFakeGithub } from './fake-github.ts';
+import { createFakeGithub, jobLogAnswer } from './fake-github.ts';
 
 const mode = process.env['FAKE_GITHUB'] ?? 'ok';
+// Job 42 of acme/widgets, so that a call through the real process can work.
+const jobLog = jobLogAnswer('npm ERR! missing script: build');
 
 const github = createFakeGithub({
-  answer: () => {
+  answer: (request) => {
     switch (mode) {
       case 'unauthorized':
         return { status: 401, body: '{"message":"Bad credentials"}' };
@@ -22,7 +24,9 @@ const github = createFakeGithub({
       case 'unreachable':
         return { fail: new TypeError('fetch failed') };
       default:
-        return { body: '{"resources":{}}' };
+        return request.url.endsWith('/rate_limit')
+          ? { body: '{"resources":{}}' }
+          : jobLog(request);
     }
   },
 });

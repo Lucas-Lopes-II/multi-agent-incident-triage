@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeSecrets } from './support/fake-secrets.ts';
+import { ProcessTransport } from './support/process-transport.ts';
 
 // The real process, over stdio, against the fake GitHub (plan: "Tests"). Each test builds its
 // own environment, so a real token or key in the shell or in .env never reaches it.
@@ -30,13 +31,18 @@ function goodEnv(): Record<string, string> {
 
 type Stopped = { status: number | null; stdout: string; stderr: string };
 
-/** Starts the server and waits until it stops by itself, or closes its input after 1 second. It first sends `messages`, one per line. */
+/**
+ * Starts the server and waits until it stops by itself, or closes its input after 1 second. It
+ * first sends `messages`, one per line. `closeStderr` closes the reading end of stderr at once.
+ */
 function runUntilStop(
   env: Record<string, string>,
   messages: readonly object[] = [],
+  { closeStderr = false } = {},
 ): Promise<Stopped> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, nodeArgs, { env });
+    if (closeStderr) child.stderr.destroy();
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
@@ -293,5 +299,145 @@ describe('the MCP server command: settings that are wrong', () => {
 
     const [request] = await sentRequests(file);
     expect(request?.authorization).toBe(`Bearer ${own}`);
+  });
+});
+
+/** A client with the current protocol, over a process whose raw output the test can read. */
+async function connectProcess(env: Record<string, string>) {
+  const transport = new ProcessTransport(nodeArgs, env);
+  const client = new Client(
+    { name: 'test-client', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+  await client.connect(transport);
+  return { client, transport };
+}
+
+const workingCall = {
+  name: 'read_job_log',
+  arguments: { repository: 'acme/widgets', jobId: 42 },
+};
+const refusedCall = {
+  name: 'read_job_log',
+  arguments: { repository: 'other/repo', jobId: 42 },
+};
+
+function errorOf(result: { structuredContent?: unknown }) {
+  return (result.structuredContent as { error?: unknown } | undefined)?.error;
+}
+
+function callRecords(stderr: string): Record<string, unknown>[] {
+  return stderr
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+    .filter((event) => event['event'] === 'tool.call.finished');
+}
+
+describe('the MCP server command: records', () => {
+  it('answers every call with the error that asks for a restart when stderr is closed, and keeps running', async () => {
+    const { client, transport } = await connectProcess(goodEnv());
+    transport.closeStderr();
+
+    const results = [];
+    for (const call of [workingCall, refusedCall, workingCall]) {
+      results.push(await client.callTool(call));
+    }
+    await client.close();
+
+    for (const result of results) {
+      expect(result.isError).toBe(true);
+      expect(errorOf(result)).toEqual({
+        code: 'internal-error',
+        message: expect.stringMatching(/restart the server/i) as unknown,
+      });
+    }
+    // The end of stdin still ends the server well.
+    expect(await transport.exitStatus()).toBe(0);
+  });
+
+  it('still stops with status 1 for a wrong setting when stderr is closed', async () => {
+    const run = await runUntilStop({ ...goodEnv(), LOG_LEVEL: 'INFO' }, [], {
+      closeStderr: true,
+    });
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).toBe('');
+  });
+
+  it.each(['warn', 'error'])(
+    'records a good call and a refused one at LOG_LEVEL=%s, each at its own level',
+    async (level) => {
+      const { client, transport } = await connectProcess({
+        ...goodEnv(),
+        LOG_LEVEL: level,
+      });
+
+      const good = await client.callTool(workingCall);
+      await client.callTool(refusedCall);
+      await client.close();
+
+      expect(good.isError).toBeFalsy();
+      expect(callRecords(transport.stderr)).toEqual([
+        expect.objectContaining({ level: 'info', outcome: 'ok' }),
+        expect.objectContaining({
+          level: 'warn',
+          outcome: 'error',
+          errorCode: 'repository-not-allowed',
+        }),
+      ]);
+    },
+  );
+});
+
+describe('the MCP server command: a call that works', () => {
+  it('sends only GET requests, and the token only to the GitHub API', async () => {
+    const file = await requestsFile();
+    const token = fakeSecrets.githubToken();
+    const { client } = await connectProcess({
+      ...goodEnv(),
+      TRIAGE_GITHUB_TOKEN: token,
+      FAKE_GITHUB_REQUESTS: file,
+    });
+
+    const result = await client.callTool(workingCall);
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    const sent = await sentRequests(file);
+    expect(sent.map((request) => request.method)).toEqual(
+      sent.map(() => 'GET'),
+    );
+    const elsewhere = sent.filter(
+      (request) => new URL(request.url).origin !== 'https://api.github.com',
+    );
+    // The log itself comes from another host: the call must have asked it.
+    expect(elsewhere).not.toHaveLength(0);
+    expect(elsewhere.map((request) => request.authorization)).toEqual(
+      elsewhere.map(() => null),
+    );
+    expect(JSON.stringify(elsewhere)).not.toContain(token);
+  });
+
+  it('writes only protocol messages to stdout with the current protocol', async () => {
+    const { client, transport } = await connectProcess(goodEnv());
+
+    const result = await client.callTool(workingCall);
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    const lines = transport.stdout.split('\n');
+    expect(lines.pop()).toBe('');
+    const messages = lines.map((line) => JSON.parse(line) as unknown);
+    for (const message of messages) {
+      expect(message).toMatchObject({ jsonrpc: '2.0' });
+    }
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        result: expect.objectContaining({
+          structuredContent: result.structuredContent,
+        }) as unknown,
+      }),
+    );
   });
 });

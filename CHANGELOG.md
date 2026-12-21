@@ -12,6 +12,9 @@ What changed for people who use this project, newest first. The format follows
   naming the setting, when `TRIAGE_GITHUB_TOKEN`, `TRIAGE_REPOSITORIES`, `ANTHROPIC_API_KEY` or
   `LOG_LEVEL` is wrong, or when GitHub refuses the token, the scopes of a classic token can write,
   or GitHub can't be reached.
+- The MCP server records every tool call at every `LOG_LEVEL`. When a record can't be written to its
+  error output, the call ends with `internal-error` and a message that asks for a restart, and the
+  server keeps running.
 
 ### Changed
 

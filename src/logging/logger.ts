@@ -23,7 +23,14 @@ export type RunLogger = {
 };
 
 /** The logger of one tool call: its events carry the run id and the call id. */
-export type CallLogger = RunLogger & { readonly callId: string };
+export type CallLogger = RunLogger & {
+  readonly callId: string;
+  /**
+   * Writes the record of the call whatever the logger's level says, so `warn` can't hide a good
+   * call (GR-007). The record keeps its own level, so it looks the same at every level.
+   */
+  record(level: 'info' | 'warn', event: EventName, fields?: LogFields): void;
+};
 
 /** What `createLogger` returns: the logger of a run, which can also make one for each call. */
 export type ServerLogger = RunLogger & {
@@ -81,7 +88,16 @@ export function createLogger({
     ...writersOf(logger),
     forCall() {
       const callId = randomUUID();
-      return { runId, callId, ...writersOf(logger.child({ callId })) };
+      // `info` is the lowest level that a record uses.
+      const records = logger.child({ callId }, { level: 'info' });
+      return {
+        runId,
+        callId,
+        ...writersOf(logger.child({ callId })),
+        record: (recordLevel, event, fields = {}) => {
+          records[recordLevel](fields, event);
+        },
+      };
     },
   };
 }

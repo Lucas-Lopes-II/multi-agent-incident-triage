@@ -262,14 +262,19 @@ describe('createGate', () => {
     ['worked', 'made_up_tool'],
     ['had already failed', 'other_tool'],
   ])(
-    'answers with the fixed error when the record of a call that %s cannot be written',
+    'answers with the error that asks for a restart when the record of a call that %s cannot be written',
     async (_name, tool) => {
       const { gate, breakLog } = setup(() => ok());
       breakLog();
 
       const result = await gate.call(tool, call);
 
-      expect(errorOf(result)['code']).toBe('internal-error');
+      expect(errorOf(result)).toEqual({
+        code: 'internal-error',
+        message: expect.stringMatching(
+          /could not record this call.*restart the server/i,
+        ) as unknown,
+      });
       expect(JSON.stringify(result)).not.toContain(secret);
     },
   );
