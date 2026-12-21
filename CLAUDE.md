@@ -167,6 +167,9 @@ Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
   the hooks still work after an update. Free, and needs no API key.
 - `node src/cli.ts <log file> --preview`: show exactly what would be sent to the model, after
   redaction. Free, and needs no API key.
+- `node --env-file-if-exists=.env src/mcp-server.ts`: the MCP server (spec 002), over standard input
+  and output. A client starts it. It needs a read-only GitHub token and reads from GitHub.
+  Settings are in `.env.example`.
 - `node --env-file-if-exists=.env src/cli.ts <log file>`: explain a job log; the report goes
   to stdout. It calls the model, so it costs money: never run it without the maintainer's OK.
   Settings are in `.env.example`.
