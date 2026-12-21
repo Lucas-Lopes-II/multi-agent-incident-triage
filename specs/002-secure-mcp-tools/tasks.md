@@ -130,7 +130,7 @@ created: 2026-12-18
   - Scenarios 5 to 8, through the same client: a repository that is not allowed, a token in a log,
     an instruction in a log, and the record of each call.
   - Refs: GR-001, GR-002, GR-004, GR-007.
-- [ ] **T13a · The command** — `feat(002): start the MCP server over standard input and output`
+- [x] **T13a · The command** — `feat(002): start the MCP server over standard input and output`
   - `src/mcp-server.ts`: read and check the settings, `LOG_LEVEL` included, check the token, then
     serve. The new settings go into `.env.example`, with how to create the token, and the command
     into CLAUDE.md.
