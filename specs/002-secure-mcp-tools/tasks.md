@@ -146,7 +146,10 @@ created: 2026-12-18
   - Tests start the real process. With stderr closed, a call that works is refused with
     `internal-error`, and the next call still gets an answer. With `LOG_LEVEL` at `warn` and at
     `error`, a good call and a refused one each leave their record.
-  - Refs: FR-010, GR-007.
+  - Two tests left out of T13a for size, through the same process. A `read_job_log` call that works
+    sends only `GET` requests, and the token only to the GitHub API, never to the host of the log.
+    With the current protocol, stdout holds only protocol messages, also around that call.
+  - Refs: FR-001, FR-010, GR-003, GR-005, GR-007.
 - [x] **T14 · Search tool** — `feat(002): offer search_job_log`
   - `src/tools/search-job-log.ts` and its description. Scenario 3.
   - The schema and the search count the 200 characters of the text in the same way. Today 101 emoji
