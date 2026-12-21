@@ -251,7 +251,11 @@ describe('the MCP server command: settings that are wrong', () => {
   it('sends no request to GitHub when a setting is wrong', async () => {
     const file = await requestsFile();
 
-    const env = { ...goodEnv(), FAKE_GITHUB_REQUESTS: file, LOG_LEVEL: 'INFO' };
+    const env: Record<string, string> = {
+      ...goodEnv(),
+      FAKE_GITHUB_REQUESTS: file,
+      LOG_LEVEL: 'INFO',
+    };
     const run = await runUntilStop(env);
 
     expect(run.status).toBe(1);
