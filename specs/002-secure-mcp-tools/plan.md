@@ -87,7 +87,13 @@ need.
   through its own destination, which throws when the reader is gone (`EPIPE`). Pino's default
   destination stops writing in silence then, so a good call would come back without its record.
   The gate already turns a record that throws into `internal-error`, and the server keeps running
-  (GR-007, FR-010). Refused: stopping the server, and answering without a record.
+  (GR-007, FR-010). A call that was already refused gets `internal-error` too: every later call
+  fails the same way until the server restarts, so its own code wouldn't help. The message is
+  only for this case: the call could not be recorded, so restart the server and check that its
+  client reads the server's error output. The usual "try again later" can't work here. With
+  stderr closed, a wrong setting still stops the server with status 1, and the end of stdin still
+  exits with 0. Refused: stopping the server, answering without a record, keeping a refused
+  call's own code, and a new error code, which would change the list of codes that tools return.
 - **A full stderr makes the server wait.** If the client keeps stderr open but never reads it, the
   write blocks once the pipe's buffer is full, and no call gets an answer until the client reads.
   Nothing is answered without its record. Refused: writing without blocking, and failing the
@@ -96,8 +102,11 @@ need.
   would refuse good calls. The official MCP client passes the server's stderr on to its own by
   default (`@modelcontextprotocol/client` 2.6.0, checked on 2026-12-21).
 - **Every call is recorded at every level.** `tool.call.finished` is written whatever `LOG_LEVEL`
-  says, also at `warn` and `error`: the level filters only the other events (GR-007). Refused:
-  refusing to start with `LOG_LEVEL=warn`, and letting `warn` hide the records of good calls.
+  says, also at `warn` and `error`: the level filters only the other events (GR-007). The record
+  keeps its own level, `info` for a good call and `warn` for an error, so it looks the same at
+  every `LOG_LEVEL`. Refused: refusing to start with `LOG_LEVEL=warn`, letting `warn` hide the
+  records of good calls, and raising a record's level to pass the filter, which would make a
+  good call look like an error.
 
 ### GitHub
 

@@ -173,8 +173,10 @@ Every tool takes the repository as `owner/name`.
   conventions: the tool, the repository, the duration, the size of the result, the outcome, and
   for `explain_job` the cost. Records SHALL NOT contain log text or the token. The record SHALL
   be written at every log level. IF it can't be written, THEN the call SHALL end with an error,
-  even if the tool worked, and the server SHALL keep running. _Why:_ a call without its record
-  must not look like a good one.
+  even if the tool worked or the call was already refused, and the server SHALL keep running.
+  That error SHALL say that the call could not be recorded and that the server needs a restart,
+  because trying again can't work. _Why:_ a call without its record must not look like a good
+  one.
 
 ### Security suite
 
@@ -280,7 +282,9 @@ No real repository, token or log is used.
 - 2026-12-21 — _What if nobody reads the server's records?_ If the client closes the server's
   error output, every call ends with an error, and the server keeps running (GR-007). If the
   client keeps it open but never reads it, the server waits until it does: it never answers a
-  call without its record.
+  call without its record. With that output closed, a wrong setting still stops the server with a
+  status that isn't zero, even though its message is lost, and the end of a session still exits
+  with 0.
 
 ## Open questions
 

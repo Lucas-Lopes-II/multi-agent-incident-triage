@@ -143,9 +143,11 @@ created: 2026-12-18
   - The server writes its records through a destination that throws when the reader of stderr is
     gone, so the gate answers `internal-error`. The record of each call is written at any
     `LOG_LEVEL`.
-  - Tests start the real process. With stderr closed, a call that works is refused with
-    `internal-error`, and the next call still gets an answer. With `LOG_LEVEL` at `warn` and at
-    `error`, a good call and a refused one each leave their record.
+  - Tests start the real process. With stderr closed, a call that works and a refused one both get
+    `internal-error`, with the message that asks for a restart, and the next call still gets an
+    answer. A wrong setting still stops the server with status 1, and the end of stdin exits
+    with 0. With `LOG_LEVEL` at `warn` and at `error`, a good call and a refused one each leave
+    their record, at `info` and at `warn`.
   - Two tests left out of T13a for size, through the same process. A `read_job_log` call that works
     sends only `GET` requests, and the token only to the GitHub API, never to the host of the log.
     With the current protocol, stdout holds only protocol messages, also around that call.
