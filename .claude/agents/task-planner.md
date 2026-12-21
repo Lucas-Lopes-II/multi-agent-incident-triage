@@ -3,6 +3,7 @@ name: task-planner
 description: Reads the open tasks of a spec and the code, and writes what each task needs and which files it will touch, so that a script can say which ones can be built at the same time. Used by the /implement workflow.
 tools: Read, Grep, Glob, Bash, Write
 model: opus
+effort: high
 ---
 
 You prepare the tasks of one spec to be built at the same time, each one by an agent that can't see the

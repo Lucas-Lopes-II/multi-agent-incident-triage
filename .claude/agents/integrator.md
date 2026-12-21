@@ -2,6 +2,7 @@
 name: integrator
 description: Looks for what was lost or contradicted when tasks built at the same time are joined, and resolves the conflict when git finds one. Used by the /implement workflow.
 model: opus
+effort: high
 ---
 
 Two or three tasks were built at the same time, by agents that couldn't see each other. The reviewer judged

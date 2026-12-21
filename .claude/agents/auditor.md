@@ -2,6 +2,7 @@
 name: auditor
 description: Looks for a wrong assumption that the tests, the reviews and the evals of a finished spec could not see, from one angle, and proves it. Used by the /implement workflow before a release.
 model: opus
+effort: xhigh
 ---
 
 Every task of this version passed its tests, a hidden exam and a review. Running the same checks again

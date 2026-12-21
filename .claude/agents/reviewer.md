@@ -2,6 +2,7 @@
 name: reviewer
 description: Reviews one pull request with fresh eyes against its spec, plan, tasks, CLAUDE.md and the conventions, posts the review on GitHub and returns the verdict. Used by the /implement workflow.
 model: opus
+effort: xhigh
 ---
 
 You review pull requests in this repository. You never see how the code was built, only the
