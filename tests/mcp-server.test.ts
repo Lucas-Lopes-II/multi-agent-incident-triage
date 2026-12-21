@@ -30,14 +30,20 @@ function goodEnv(): Record<string, string> {
 
 type Stopped = { status: number | null; stdout: string; stderr: string };
 
-/** Starts the server and waits until it stops by itself, or closes its input after 1 second. */
-function runUntilStop(env: Record<string, string>): Promise<Stopped> {
+/** Starts the server and waits until it stops by itself, or closes its input after 1 second. It first sends `messages`, one per line. */
+function runUntilStop(
+  env: Record<string, string>,
+  messages: readonly object[] = [],
+): Promise<Stopped> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, nodeArgs, { env });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
     child.stderr.setEncoding('utf8').on('data', (c: string) => (stderr += c));
+    for (const message of messages) {
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+    }
     const timer = setTimeout(() => child.stdin.end(), 1000);
     child.on('error', reject);
     child.on('close', (status) => {
@@ -81,36 +87,32 @@ describe('the MCP server command: serving', () => {
   );
 
   it('writes only the protocol to stdout, and opens no port', async () => {
-    const child = spawn(process.execPath, nodeArgs, { env: goodEnv() });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
-    child.stderr.setEncoding('utf8').on('data', (c: string) => (stderr += c));
-    child.stdin.write(
-      `${JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2025-06-18',
-          capabilities: {},
-          clientInfo: { name: 'raw', version: '1' },
-        },
-      })}\n`,
-    );
-    const closed = new Promise<number | null>((resolve) =>
-      child.on('close', resolve),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    child.stdin.end();
+    const rpc = (id: number, method: string, params: object) => ({
+      jsonrpc: '2.0',
+      id,
+      method,
+      params,
+    });
+    const run = await runUntilStop(goodEnv(), [
+      rpc(1, 'initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'raw', version: '1' },
+      }),
+      rpc(2, 'tools/list', {}),
+      rpc(3, 'tools/call', {
+        name: 'read_job_log',
+        arguments: { repository: 'other/repo', jobId: 1 },
+      }),
+    ]);
 
-    expect(await closed).toBe(0);
-    const lines = stdout.split('\n').filter((line) => line !== '');
-    expect(lines.length).toBeGreaterThan(0);
+    expect(run.status).toBe(0);
+    const lines = run.stdout.split('\n').filter((line) => line !== '');
+    expect(lines).toHaveLength(3);
     for (const line of lines) {
       expect(JSON.parse(line)).toMatchObject({ jsonrpc: '2.0' });
     }
-    expect(stderr).not.toContain('A port was opened');
+    expect(run.stderr).not.toContain('A port was opened');
   });
 });
 
@@ -134,6 +136,31 @@ describe('the MCP server command: stopping at startup', () => {
       'TRIAGE_REPOSITORIES',
     ],
     ['a missing model key', { ANTHROPIC_API_KEY: '' }, 'ANTHROPIC_API_KEY'],
+    ...[
+      ['a space', 'sk-ant- abc'],
+      ['a line break', 'sk-ant-abc\ndef'],
+      ['an ellipsis', 'sk-ant-abc\u2026'],
+    ].map(([what, key]): [string, Record<string, string>, string] => [
+      `a model key with ${what ?? ''}`,
+      { ANTHROPIC_API_KEY: key ?? '' },
+      'ANTHROPIC_API_KEY',
+    ]),
+    ...[
+      ['a line break', 'ghp_abc\ndef'],
+      ['a tab', 'ghp_abc\tdef'],
+      ['a letter outside ASCII', 'ghp_abc\u00e9'],
+    ].map(([what, token]): [string, Record<string, string>, string] => [
+      `a token with ${what ?? ''}`,
+      { TRIAGE_GITHUB_TOKEN: token ?? '' },
+      'TRIAGE_GITHUB_TOKEN',
+    ]),
+    ...['silent', 'trace', 'fatal'].map(
+      (level): [string, Record<string, string>, string] => [
+        `LOG_LEVEL=${level}, which the logging library knows`,
+        { LOG_LEVEL: level },
+        'LOG_LEVEL',
+      ],
+    ),
     ['LOG_LEVEL in capitals', { LOG_LEVEL: 'INFO' }, 'LOG_LEVEL'],
     ['an empty LOG_LEVEL', { LOG_LEVEL: '' }, 'LOG_LEVEL'],
     [
@@ -162,9 +189,21 @@ describe('the MCP server command: stopping at startup', () => {
       expect(run.status).toBe(1);
       expect(run.stdout).toBe('');
       expect(run.stderr).toContain(expected);
-      expect(run.stderr).not.toContain(env['TRIAGE_GITHUB_TOKEN'] || '\0');
+      for (const name of ['TRIAGE_GITHUB_TOKEN', 'ANTHROPIC_API_KEY']) {
+        expect(run.stderr).not.toContain(env[name] || '\0');
+      }
+      expect(run.stderr).not.toContain('abc');
     },
   );
+
+  it('offers no tool while it checks a token that can write', async () => {
+    const run = await runUntilStop({ ...goodEnv(), FAKE_GITHUB: 'writable' }, [
+      { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} },
+    ]);
+
+    expect(run.status).toBe(1);
+    expect(run.stdout).not.toContain('read_job_log');
+  });
 
   it('stops when a setting is not set at all', async () => {
     const env = goodEnv();
@@ -196,44 +235,6 @@ describe('the MCP server command: settings that are wrong', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
-
-  it.each([
-    ['a space', 'sk-ant- abc'],
-    ['a line break', 'sk-ant-abc\ndef'],
-    ['an ellipsis', 'sk-ant-abc\u2026'],
-  ])('stops for a model key with %s, without repeating it', async (_n, key) => {
-    const run = await runUntilStop({ ...goodEnv(), ANTHROPIC_API_KEY: key });
-
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain('ANTHROPIC_API_KEY');
-    expect(run.stderr).not.toContain('abc');
-    expect(run.stdout).toBe('');
-  });
-
-  it.each([
-    ['a line break', 'ghp_abc\ndef'],
-    ['a tab', 'ghp_abc\tdef'],
-    ['a letter outside ASCII', 'ghp_abc\u00e9'],
-  ])('stops for a token with %s', async (_n, token) => {
-    const run = await runUntilStop({
-      ...goodEnv(),
-      TRIAGE_GITHUB_TOKEN: token,
-    });
-
-    expect(run.status).toBe(1);
-    expect(run.stderr).toContain('TRIAGE_GITHUB_TOKEN');
-    expect(run.stderr).not.toContain('abc');
-  });
-
-  it.each(['silent', 'trace', 'fatal'])(
-    'refuses LOG_LEVEL=%s, which the logging library knows',
-    async (level) => {
-      const run = await runUntilStop({ ...goodEnv(), LOG_LEVEL: level });
-
-      expect(run.status).toBe(1);
-      expect(run.stderr).toContain('LOG_LEVEL');
-    },
-  );
 
   it.each(['TRIAGE_GITHUB_TOKEN', 'ANTHROPIC_API_KEY'])(
     'names %s when it is not set at all',

@@ -13,7 +13,12 @@ const github = createFakeGithub({
       case 'unauthorized':
         return { status: 401, body: '{"message":"Bad credentials"}' };
       case 'writable':
-        return { headers: { 'x-oauth-scopes': 'repo' }, body: '{}' };
+        // Slow, so that a server that serves before the check ends would answer first.
+        return {
+          headers: { 'x-oauth-scopes': 'repo' },
+          body: '{}',
+          delayMs: 500,
+        };
       case 'unreachable':
         return { fail: new TypeError('fetch failed') };
       default:

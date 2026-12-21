@@ -10,8 +10,8 @@ What changed for people who use this project, newest first. The format follows
 
 - `src/mcp-server.ts` starts the MCP server over standard input and output. It stops at startup,
   naming the setting, when `TRIAGE_GITHUB_TOKEN`, `TRIAGE_REPOSITORIES`, `ANTHROPIC_API_KEY` or
-  `LOG_LEVEL` is wrong, or when GitHub refuses the token, the token can write, or GitHub can't be
-  reached.
+  `LOG_LEVEL` is wrong, or when GitHub refuses the token, the scopes of a classic token can write,
+  or GitHub can't be reached.
 
 ### Changed
 
