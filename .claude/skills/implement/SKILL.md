@@ -36,7 +36,8 @@ instead of touching another one.
 - The spec, plan and tasks in `specs/<spec id>-*/` all say `status: approved`.
 - No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
 <feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
-  request to `main` doesn't count: it stays open until the spec is done.
+  request to `main` doesn't count: it stays open until the spec is done, and neither does a spec pull request
+  that step 3 opened for the task being built.
 - `git status` shows no changes, apart from files that belong to the next task.
 
 ## 2. Pick the task
@@ -48,8 +49,21 @@ changed lines. If you expect it to pass 500, stop and suggest to the maintainer 
 ## 3. Build
 
 Before any code exists, start a new **examiner** agent with the spec folder and the task id. It prepares
-hidden scenarios from the spec. If it reports a gap in the spec, stop and ask the maintainer. Skip the
-examiner, here and in step 4, when the task changes no code in `src/`.
+hidden scenarios from the spec. Skip the examiner, here and in step 4, when the task changes no code in
+`src/`.
+
+If it reports a gap in the spec, ask the maintainer every question at once, each with its options and your
+recommendation. Then go on to step 6 without stopping again:
+
+- Write the answers to `spec.md` and `plan.md` in a spec pull request into the feature branch.
+- The new text of the task's own entry in `tasks.md` goes to the developer, for the task's pull request.
+- Tell the examiner, the developer and the reviewer the spec pull request's number. Until it is merged, it
+  is the spec of this task.
+- In step 6, give both pull requests. The maintainer merges the spec first.
+
+_Why:_ the maintainer answers once and gets the whole task at the end. `tasks.md` stays out of the spec pull
+request because the task's pull request ticks the line just above the task's text. Two pull requests that change
+lines next to each other conflict after the first squash, and only the maintainer could fix that.
 
 Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
 the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
@@ -76,8 +90,9 @@ tests, so that CI runs them from now on.
 
 ## 5. Review, at most three rounds
 
-1. Start a **new reviewer** agent for each pull request, with only its number and the spec folder.
-   Never pass it the developer's report. What it needs to know is in the project's skills.
+1. Start a **new reviewer** agent for each pull request, with only its number, the spec folder and the
+   number of the spec pull request from step 3, if there is one. Never pass it the developer's report.
+   What it needs to know is in the project's skills.
 2. "Changes needed": send the findings to the same developer agent with SendMessage, wait for
    its push, then ask the same reviewer to check again.
 3. "Ready to merge" with Minor findings that are cheap to fix: do the same as in 2. _Why:_ later
