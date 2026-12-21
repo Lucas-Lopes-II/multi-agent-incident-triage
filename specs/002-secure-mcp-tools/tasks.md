@@ -140,9 +140,11 @@ created: 2026-12-18
     before it offers a tool, with the setting's name and status 1.
   - Refs: FR-001, FR-002.
 - [ ] **T13b · Records that don't get lost** — `feat(002): fail a call whose record can't be written`
-  - The server writes its records through a destination that throws when the reader of stderr is
-    gone, so the gate answers `internal-error`. The record of each call is written at any
-    `LOG_LEVEL`.
+  - The server writes its records through a destination that throws when a write fails, and
+    waits when the pipe is full, so the gate answers `internal-error`. The record of each call is
+    written at any `LOG_LEVEL`.
+  - A fast test, without the real process: a write that fails with another error than a closed
+    reader, such as a full disk, also makes the destination throw.
   - Tests start the real process. With stderr closed, a call that works and a refused one both get
     `internal-error`, with the message that asks for a restart, and the next call still gets an
     answer. A wrong setting still stops the server with status 1, and the end of stdin exits

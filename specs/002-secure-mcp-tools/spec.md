@@ -282,9 +282,12 @@ No real repository, token or log is used.
 - 2026-12-21 — _What if nobody reads the server's records?_ If the client closes the server's
   error output, every call ends with an error, and the server keeps running (GR-007). If the
   client keeps it open but never reads it, the server waits until it does: it never answers a
-  call without its record. With that output closed, a wrong setting still stops the server with a
-  status that isn't zero, even though its message is lost, and the end of a session still exits
-  with 0.
+  call without its record. That wait has no time limit, also after the session ends: the server
+  goes on when the client reads or closes that output, or stops when the client stops it. With
+  that output closed, a wrong setting still stops the server with a status that isn't zero, even
+  though its message is lost, and the end of a session still exits with 0. A client that starts
+  the server with that output already closed or thrown away has chosen to lose the records, as it
+  can with any program: the calls work, and their records go nowhere.
 
 ## Open questions
 
