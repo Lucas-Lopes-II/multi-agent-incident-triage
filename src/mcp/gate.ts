@@ -99,6 +99,12 @@ const FAILURES = {
     code: 'internal-error',
     message: 'Something went wrong inside the server. Try again later.',
   },
+  // Every later record fails the same way, so trying again can't help (GR-007).
+  unrecorded: {
+    code: 'internal-error',
+    message:
+      "The server could not record this call, so it is not answered. Trying again will not help: restart the server, and check that its client reads the server's error output.",
+  },
 } satisfies Record<string, ToolFailure>;
 
 /**
@@ -205,7 +211,7 @@ export function createGate(options: GateOptions): Gate {
         : undefined;
       try {
         // The name of a tool is ours; the one a caller typed is `unknown`, never repeated.
-        log[failure ? 'warn' : 'info']('tool.call.finished', {
+        log.record(failure ? 'warn' : 'info', 'tool.call.finished', {
           tool: tool?.name ?? 'unknown',
           repository: repository.recorded,
           durationMs: Math.round(now() - started),
@@ -218,7 +224,7 @@ export function createGate(options: GateOptions): Gate {
       } catch {
         // A call without its record must not look like a good one (GR-007), and the server
         // keeps running (FR-010): the caller gets the fixed error, not the system's message.
-        return errorResult(FAILURES.internal);
+        return errorResult(FAILURES.unrecorded);
       }
       return result;
     },

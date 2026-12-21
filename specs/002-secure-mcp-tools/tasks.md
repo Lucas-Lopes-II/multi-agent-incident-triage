@@ -139,7 +139,7 @@ created: 2026-12-18
     token that GitHub refuses or that can write, and a GitHub that can't be reached stop the server
     before it offers a tool, with the setting's name and status 1.
   - Refs: FR-001, FR-002.
-- [ ] **T13b · Records that don't get lost** — `feat(002): fail a call whose record can't be written`
+- [x] **T13b · Records that don't get lost** — `feat(002): fail a call whose record can't be written`
   - The server writes its records through a destination that throws when a write fails, and
     waits when the pipe is full, so the gate answers `internal-error`. The record of each call is
     written at any `LOG_LEVEL`.

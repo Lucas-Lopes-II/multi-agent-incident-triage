@@ -100,6 +100,27 @@ describe('createLogger', () => {
     expect(sink.events()).toEqual([]);
   });
 
+  it.each(['warn', 'error'] as const)(
+    'writes the record of a call at LOG_LEVEL=%s, with its own level',
+    (level) => {
+      const sink = collect();
+      const call = createLogger({
+        level,
+        destination: sink.destination,
+      }).forCall();
+
+      call.info('run.started');
+      call.record('info', 'tool.call.finished', { outcome: 'ok' });
+      call.record('warn', 'tool.call.finished', { outcome: 'error' });
+
+      expect(sink.events()).toEqual([
+        expect.objectContaining({ level: 'info', outcome: 'ok' }),
+        expect.objectContaining({ level: 'warn', outcome: 'error' }),
+      ]);
+      expect(sink.events()[0]).toMatchObject({ callId: call.callId });
+    },
+  );
+
   it('leaves out the host name and process id', () => {
     const sink = collect();
     createLogger({ destination: sink.destination }).info('run.started');
