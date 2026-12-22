@@ -90,6 +90,7 @@ describe('the MCP server command: serving', () => {
         'read_job_log',
         'search_job_log',
         'list_failed_runs',
+        'explain_job',
       ]);
     },
   );

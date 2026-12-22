@@ -1,0 +1,99 @@
+import { z } from 'zod';
+import { explainRedactedLog } from '../explain.ts';
+import { defineTool, type ToolContext } from '../mcp/gate.ts';
+import { FORMAT_VERSION, ToolError } from '../mcp/result.ts';
+import type { ModelClient } from '../model/client.ts';
+import {
+  ContextNotes,
+  Findings,
+  REPORT_FORMAT_VERSION,
+  type Report,
+} from '../report/schema.ts';
+
+/** NFR-002: the most explanations that call the model in one session. */
+export const MAX_EXPLANATIONS = 5;
+
+// FR-010: our own words. An error of spec 001's pipeline can quote the model's API, so its
+// message never reaches the caller.
+const LIMIT_REACHED = {
+  code: 'explanation-limit-reached',
+  message: `This session has made, or is still running, ${String(MAX_EXPLANATIONS)} explanations, the most it may make. For another job, use read_job_log or search_job_log, which are free. If one is still running, asking later can work.`,
+};
+const FAILED = {
+  code: 'explanation-failed',
+  message: `The model gave no valid answer, so no report was made. This try counted toward the ${String(MAX_EXPLANATIONS)} explanations of this session. Asking again tries again, and counts again.`,
+};
+
+// Strict, so a name that the schema does not have is refused and not dropped (FR-003).
+const inputSchema = z.strictObject({
+  repository: z.string().min(1).max(200),
+  jobId: z.number().int().positive(),
+});
+
+// Everything that the model chose is untrusted, even the checked values (FR-009).
+const resultSchema = z.object({
+  formatVersion: z.literal(FORMAT_VERSION),
+  repository: z.string(),
+  jobId: z.number(),
+  reportFormatVersion: z.literal(REPORT_FORMAT_VERSION),
+  contextNotes: ContextNotes,
+  untrusted: Findings,
+});
+
+/**
+ * Loads the log and runs spec 001's pipeline, in a place that the caller has taken. The place
+ * is given back if the model was never called, as when the job doesn't exist. The cost goes to
+ * the record as soon as the pipeline returns, before anything can throw.
+ */
+async function explain(
+  model: ModelClient,
+  { session, repository, log, addCost }: ToolContext,
+  jobId: number,
+): Promise<Report> {
+  let modelCalled = false;
+  try {
+    const redacted = await session.logs.get(repository, jobId);
+    const outcome = await explainRedactedLog(redacted, { model, logger: log });
+    addCost(outcome.spent.costUsd);
+    modelCalled = outcome.spent.modelCalls > 0;
+    if (outcome.ok) return outcome.report;
+    if (modelCalled) throw new ToolError(FAILED);
+    throw new Error('The explanation stopped before the model was called.', {
+      cause: outcome.error,
+    });
+  } finally {
+    if (!modelCalled) session.explanations.held -= 1;
+  }
+}
+
+/** FR-007: spec 001's report for a job's log, at most five per session (NFR-002). */
+export function createExplainJob(model: ModelClient) {
+  return defineTool({
+    name: 'explain_job',
+    inputSchema,
+    resultSchema,
+    recordsCost: true,
+    async run({ jobId }, context) {
+      const { explanations } = context.session;
+      // Checked and taken with no wait in between, so two calls can't both take the last place,
+      // and before the log is loaded, so a refused call sends nothing to GitHub.
+      if (explanations.held >= MAX_EXPLANATIONS) {
+        throw new ToolError(LIMIT_REACHED);
+      }
+      explanations.held += 1;
+      const { formatVersion, contextNotes, ...findings } = await explain(
+        model,
+        context,
+        jobId,
+      );
+      return {
+        formatVersion: FORMAT_VERSION,
+        repository: context.repository,
+        jobId,
+        reportFormatVersion: formatVersion,
+        contextNotes,
+        untrusted: findings,
+      };
+    },
+  });
+}

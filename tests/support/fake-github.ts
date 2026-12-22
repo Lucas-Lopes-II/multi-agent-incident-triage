@@ -234,16 +234,17 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
 
 const LOG_LINK = 'https://storage.example.test/logs/42?sig=fake-download-link';
 
-/** The answers of GitHub for job 42 of `acme/widgets`, a finished job whose log is `logText`. */
+/** The answers of GitHub for a finished job of `acme/widgets` (42 by default), whose log is `logText`. */
 export function jobLogAnswer(
   logText: string,
+  jobId = 42,
 ): (request: RecordedRequest) => FakeAnswer | undefined {
-  const jobUrl = `${API_HOST}/repos/acme/widgets/actions/jobs/42`;
+  const jobUrl = `${API_HOST}/repos/acme/widgets/actions/jobs/${String(jobId)}`;
   return (request) => {
     if (request.url === jobUrl) {
       return {
         body: JSON.stringify({
-          id: 42,
+          id: jobId,
           status: 'completed',
           conclusion: 'failure',
           url: jobUrl,
