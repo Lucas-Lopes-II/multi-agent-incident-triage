@@ -154,15 +154,29 @@ describe('list_failed_runs', () => {
     expect(JSON.stringify(result)).not.toContain(secret);
   });
 
-  it('asks GitHub for the branch, and only for its runs', async () => {
+  it('asks GitHub for the whole branch as one value, with one status per list', async () => {
+    const branch = 'feat/a b&status=success#frag';
     const { list, requests } = await setup({ failure: [run(1)] });
-    const { result } = await list({ branch: 'fix/a b&c' });
+    const { result } = await list({ branch });
     expect(result.isError).not.toBe(true);
     const lists = requests.filter((r) => r.url.includes('/actions/runs?'));
+    const queries = lists.map(({ url }) => new URL(url).searchParams);
+    expect(queries.map((query) => query.getAll('branch'))).toEqual([
+      [branch],
+      [branch],
+    ]);
+    expect(queries.map((query) => query.getAll('status')).sort()).toEqual([
+      ['failure'],
+      ['timed_out'],
+    ]);
+  });
+
+  it('sends no branch to GitHub when none is given', async () => {
+    const { list, requests } = await setup({ failure: [run(1)] });
+    await list();
+    const lists = requests.filter((r) => r.url.includes('/actions/runs?'));
     expect(lists).toHaveLength(2);
-    for (const { url } of lists) {
-      expect(new URL(url).searchParams.get('branch')).toBe('fix/a b&c');
-    }
+    for (const { url } of lists) expect(url).not.toMatch(/[?&]branch=/);
   });
 
   it('accepts a branch of 255 characters', async () => {
