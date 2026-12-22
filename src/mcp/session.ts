@@ -7,15 +7,19 @@ import {
 import { createLogCache, type LogCache } from '../job-log/cache.ts';
 import { loadJobLog } from '../job-log/load.ts';
 
+/** NFR-002: the places of the session's explanations that called the model, or still may. */
+export type Explanations = { held: number };
+
 /**
  * The state of one session (plan: "the state of a session is one object"): the GitHub client,
- * the request counter that the client uses, and the cache of redacted logs. The entry point
- * makes one, so for a user a session is one process. Tests and the eval make one each.
+ * the request counter that the client uses, the cache of redacted logs and the explanations. The
+ * entry point makes one, so for a user a session is one process. Tests and the eval make one each.
  */
 export type Session = {
   readonly github: GithubClient;
   readonly requests: RequestLimit;
   readonly logs: LogCache;
+  readonly explanations: Explanations;
 };
 
 export type SessionOptions = {
@@ -36,5 +40,5 @@ export function createSession(options: SessionOptions): Session {
   const logs = createLogCache({
     load: (repository, jobId) => loadJobLog(github, repository, jobId),
   });
-  return { github, requests, logs };
+  return { github, requests, logs, explanations: { held: 0 } };
 }

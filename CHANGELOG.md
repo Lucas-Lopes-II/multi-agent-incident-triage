@@ -21,6 +21,9 @@ What changed for people who use this project, newest first. The format follows
 - `list_failed_runs` fits its result in 20,000 characters instead of failing. It keeps every run and
   leaves out the last failed jobs of the runs that have the most, and each run that lost some says
   so. Only when the runs alone don't fit are the oldest ones left out, and `runsLeftOut` says so.
+- The MCP server offers `explain_job`: spec 001's report for a job's log, with everything that the
+  model wrote under `untrusted`. A session makes at most five explanations, a failed one counts,
+  and each call's record has the cost it paid.
 
 ### Changed
 

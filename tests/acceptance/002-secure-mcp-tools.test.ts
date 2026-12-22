@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { explainLog } from '../../src/explain.ts';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
+import { createFakeModel, type FakeModel } from '../../src/model/fake.ts';
+import type { ModelAnswer } from '../../src/report/schema.ts';
+import { createExplainJob } from '../../src/tools/explain-job.ts';
 import { listFailedRuns } from '../../src/tools/list-failed-runs.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
 import { searchJobLog } from '../../src/tools/search-job-log.ts';
@@ -22,7 +26,12 @@ afterEach(async () => {
 const TOOLS = [readJobLog, searchJobLog, listFailedRuns];
 
 /** A real client over the gate, the fake GitHub and a log that collects every record as text. */
-async function connect(logText: string, runs: FakeRuns = {}) {
+async function connect(
+  logText: string,
+  runs: FakeRuns = {},
+  model: FakeModel = createFakeModel([]),
+) {
+  const tools = [...TOOLS, createExplainJob(model)];
   const token = fakeSecrets.githubToken();
   const log = jobLogAnswer(logText);
   const listed = failedRunsAnswer(runs);
@@ -32,14 +41,14 @@ async function connect(logText: string, runs: FakeRuns = {}) {
   const records: string[] = [];
   const gate = createGate({
     session: createSession({ token, fetch: fake.fetch }),
-    tools: TOOLS,
+    tools,
     allowedRepositories: ['acme/widgets'],
     logger: createLogger({
       level: 'debug',
       destination: { write: (line: string) => void records.push(line) },
     }),
   });
-  const connected = await connectClient(gate, TOOLS);
+  const connected = await connectClient(gate, tools);
   closers.push(connected.close);
   return { ...connected, records, requests: fake.requests, token };
 }
@@ -164,6 +173,42 @@ describe('spec 002, story 1, search', () => {
           { line: 9, text: 'output 9' },
         ],
       },
+    });
+  });
+});
+
+describe('spec 002, story 1, explanation', () => {
+  it("scenario 4: gives the spec 001 report for the job's log", async () => {
+    const log = ['##[group]Run npm ci', 'npm ERR! code E404'].join('\n');
+    const answer: ModelAnswer = {
+      status: 'failure found',
+      summary: 'The install failed.',
+      confidence: 'high',
+      category: 'dependency error',
+      failedStep: 'Run npm ci',
+      cause: 'The registry has no package with that name.',
+      evidenceLines: [2],
+      nextSteps: [{ action: 'Fix the name.', reason: 'Likely a typo.' }],
+    };
+    const { client } = await connect(log, {}, createFakeModel([{ answer }]));
+
+    const result = await client.callTool({
+      name: 'explain_job',
+      arguments: { repository: 'acme/widgets', jobId: 42 },
+    });
+
+    const { formatVersion, contextNotes, ...findings } = await explainLog(log, {
+      model: createFakeModel([{ answer }]),
+      logger: createLogger({ destination: { write: () => undefined } }),
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toEqual({
+      formatVersion: 1,
+      repository: 'acme/widgets',
+      jobId: 42,
+      reportFormatVersion: formatVersion,
+      contextNotes,
+      untrusted: findings,
     });
   });
 });

@@ -64,7 +64,7 @@ const LineRange = z
   });
 
 // Facts the code computes itself, never the model.
-const ContextNotes = z.strictObject({
+export const ContextNotes = z.strictObject({
   linesSeen: z.array(LineRange),
   redacted: z.record(z.string(), z.number().int().nonnegative()),
 });
@@ -76,11 +76,19 @@ const reportFields = {
 
 const Evidence = z.strictObject({ line: lineNumber, text: z.string() });
 
+const FailureFindings = FailureAnswer.omit({ evidenceLines: true }).extend({
+  evidence: z.array(Evidence).min(1).max(5),
+});
+
+/** The report without the fields that the code writes: what the model chose, and the evidence. */
+export const Findings = z.discriminatedUnion('status', [
+  FailureFindings,
+  NoFailureAnswer,
+  UndeterminedAnswer,
+]);
+
 export const Report = z.discriminatedUnion('status', [
-  FailureAnswer.omit({ evidenceLines: true }).extend({
-    ...reportFields,
-    evidence: z.array(Evidence).min(1).max(5),
-  }),
+  FailureFindings.extend(reportFields),
   NoFailureAnswer.extend(reportFields),
   UndeterminedAnswer.extend(reportFields),
 ]);

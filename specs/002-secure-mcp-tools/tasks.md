@@ -214,19 +214,26 @@ created: 2026-12-18
     built.
   - Tests through the gate, with a fake tool that pays and then fails or throws.
   - Refs: FR-010, GR-007.
-- [ ] **T17b · Explain tool** — `feat(002): offer explain_job with a limit per session`
+- [x] **T17b · Explain tool** — `feat(002): offer explain_job with a limit per session`
   - `src/tools/explain-job.ts`: at most five explanations per session, counted when the model is
-    called, even if it fails. The same report for a job already explained, at no cost, and a new
-    try for a job whose explanation failed. One explanation for two calls at the same time. The
-    limit is checked after those two and before the log is loaded.
+    called, even if it fails. The limit is checked before the log is loaded, and two calls at the
+    same time cannot both take the last place.
   - The errors `explanation-limit-reached` and `explanation-failed`. The whole report sits under
-    `untrusted`, except its format version and its context notes. Each record has the cost that
-    the call paid: the whole cost in the record of the call that started the explanation, and 0
-    in the others.
+    `untrusted`, except its format version and its context notes. The record of each call has the
+    cost that the call paid.
   - Tests like those of the other tools: unknown arguments, the job id, the repository's spelling,
     no input text in records or errors, and both forms of the result. Scenario 4, with the fake
     model.
   - Refs: FR-007, FR-009, FR-010, GR-007, NFR-002.
+- [ ] **T17e · Reports kept per session** — `feat(002): give an explained job's report again at no cost`
+  - `src/tools/explain-job.ts`: the same report for a job already explained, at no cost, also once
+    the limit is reached, and a new try for a job whose explanation failed. One explanation for two
+    calls at the same time. The limit is checked after those two and before the log is loaded.
+  - Each record has the cost that the call paid: the whole cost in the record of the call that
+    started the explanation, and 0 in the others.
+  - The limit's error and the tool's description add that a job already explained still answers,
+    at no cost. Before this task it would not be true.
+  - Refs: GR-007, NFR-002.
 - [ ] **T17c · A paid report always fits** —
       `feat(002): cut an explain_job report to fit the size limit`
   - `src/tools/explain-job.ts`: evidence lines are cleaned and cut like the lines of a page. If the
