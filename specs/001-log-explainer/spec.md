@@ -258,7 +258,7 @@ attack. The README's limitations section will say so.
   first (FR-009). Spec 002's `explain_job` reuses this pipeline, where five explanations per
   session are paid for: a refusal that is sent again pays twice for the same answer. The length
   of the wait is checked in the API's documentation and written in spec 002's plan before its
-  task (T17c) starts. Until that task is merged, the code still retries a refusal at once.
+  task (T17d) starts. Until that task is merged, the code still retries a refusal at once.
 
 ## Open questions
 

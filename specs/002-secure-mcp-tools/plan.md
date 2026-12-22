@@ -27,7 +27,7 @@ checked on 2026-12-18, and are checked again in the task that adds them.
 | MCP server          | `@modelcontextprotocol/server` 2.6 (new) | The official SDK, version 2. It speaks the current protocol (2026-07-28) and the older ones, so it works with any client. It has 3 dependencies, and we already use one of them (Zod). |
 | MCP client in tests | `@modelcontextprotocol/client` 2.6 (new) | Development only. The tests and the eval call the tools as a real assistant would, through the protocol.                                                                               |
 | GitHub API          | Node's built-in `fetch`                  | Four read requests don't need a library. The official one (Octokit) follows redirects, and its full package also retries. Here we must control both (GR-005, NFR-004).                 |
-| Model               | `claude-haiku-5-5`                       | `explain_job` is spec 001's pipeline, with T17c's retry. The tool-use eval uses the same model: if a small, cheap model understands the tools, larger ones will too.                   |
+| Model               | `claude-haiku-5-5`                       | `explain_job` is spec 001's pipeline, with T17d's retry. The tool-use eval uses the same model: if a small, cheap model understands the tools, larger ones will too.                   |
 
 **Why not version 1 of the SDK** (`@modelcontextprotocol/sdk`)? It still gets fixes, but it is the
 old line, and it installs web servers (Express, Hono) that a server with no network port must not
@@ -278,8 +278,8 @@ need.
   code writes about the context: the model chose the status, the category, the confidence and the
   cited lines, even though they are checked (FR-009). The repository and the job id sit outside,
   as the tool's own facts.
-- **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17c). The length of
-  the wait comes from the model API's documentation, checked when T17c starts and written here
+- **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17d). The length of
+  the wait comes from the model API's documentation, checked when T17d starts and written here
   before its code, in a spec pull request.
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
