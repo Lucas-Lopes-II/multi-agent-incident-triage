@@ -56,7 +56,7 @@ need.
    4. redact the whole log, split it into lines, and keep only the result in memory (FR-012,
       FR-013).
 4. **Answer** with the page, the matches or the report. Text from GitHub or from the model goes
-   under one field, `untrusted` (FR-009).
+   under `untrusted`, next to the facts that it belongs to (FR-009).
 
 ## Design decisions
 
@@ -160,9 +160,10 @@ need.
   the last one of the run that keeps the most, the oldest run on a tie. Each run that lost one
   says that jobs were left out. Only if the runs still don't fit with no jobs at all, which takes
   long names full of characters that JSON writes as `\u001c`, are the oldest runs left out, one
-  at a time, and the result says that runs were left out. The size is counted as the gate counts
-  it (NFR-003). Refused: filling the jobs from the newest run down, which empties the older runs,
-  and one note for the whole result, which hides which runs lost jobs (FR-004).
+  at a time, and the result says that runs were left out. Then the runs that are kept get their
+  failed jobs back, with the same fair cut, as far as they fit. The size is counted as the gate
+  counts it (NFR-003). Refused: filling the jobs from the newest run down, which empties the older
+  runs, and one note for the whole result, which hides which runs lost jobs (FR-004).
 - **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
   `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
   asks `GET /actions/workflows/{id}` once for each different workflow, at the same time as the
@@ -216,8 +217,8 @@ need.
 
 ### Results
 
-- **One shape for every tool.** The tool's own facts are at the top, and everything else is under
-  `untrusted`:
+- **One shape for every tool.** The tool's own facts are outside, and everything else is under
+  `untrusted`. A tool that returns one thing has one `untrusted`, at the top:
 
   ```json
   {
@@ -231,11 +232,17 @@ need.
   }
   ```
 
+  A tool that returns a list gives each item its own `untrusted`, next to the ids and facts of
+  that item, so that a name never sits apart from the id that it belongs to. Refused: one
+  `untrusted` at the top for the whole list, where a name would match its run only by its place
+  in a second list. A test that removes `untrusted` to check what is left removes it at every
+  depth.
+
 - **GitHub's text in the list of failed runs.** The id, the short commit and the time of a run, the
   id of a job, and whether jobs or runs were left out are the tool's own facts: their format is
-  checked, or the tool wrote them. The names of the workflow, the branch, the jobs and the steps,
-  and the event of the run, sit in the `untrusted` fields (FR-009). The event is usually a word
-  such as `push`, but GitHub chooses it and adds new ones.
+  checked, or the tool wrote them. The names of the workflow and the branch, and the event, sit in
+  the run's `untrusted`, and the names of a job and of its failed step in the job's (FR-009). The
+  event is usually a word such as `push`, but GitHub chooses it and adds new ones.
 - **Data and text.** MCP sends each result in two forms, so that older clients can read it too.
   Both hold the same JSON, which counts once (NFR-003).
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when

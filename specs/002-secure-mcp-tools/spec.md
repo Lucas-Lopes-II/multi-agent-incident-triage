@@ -109,7 +109,8 @@ Every tool takes the repository as `owner/name`.
   THEN that run SHALL say so, so that a short or empty list never looks like a run where fewer
   jobs failed. To fit the size limit, the tool SHALL keep every run and leave out failed jobs, one
   at a time, from the run that keeps the most. IF the runs alone don't fit, THEN it SHALL leave out
-  the oldest runs and say that runs were left out. _Why:_ anyone who can push a branch, also from
+  the oldest runs, say that runs were left out, and give the runs that are kept as many of their
+  failed jobs as then fit, with the same cut. _Why:_ anyone who can push a branch, also from
   a fork, chooses its name, and a name must not be able to make the call fail.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
@@ -307,7 +308,8 @@ No real repository, token or log is used.
   lost jobs says so. Filling the jobs from the newest run down was refused: it empties the older
   runs. One note for the whole result was refused too: it hides which runs lost jobs. Only when
   the runs alone don't fit, with long names full of characters that take more room in JSON, are
-  the oldest runs left out, and the result says so (FR-004).
+  the oldest runs left out, and the result says so (FR-004). The runs that are kept then get back
+  as many failed jobs as fit, with the same cut, because the failed jobs are what the tool is for.
 
 ## Open questions
 
