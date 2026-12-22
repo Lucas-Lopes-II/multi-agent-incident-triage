@@ -198,9 +198,10 @@ created: 2026-12-18
     so. If the runs still don't fit with no jobs, leave out the oldest runs and say so.
   - Tests: 10 runs of 100 failed jobs fit, and every run keeps some. Names full of characters that
     JSON writes as `\u001c` leave out runs instead of an error. The size is counted as the gate
-    counts it. Over many generated repositories, with a fixed seed, each run's failed jobs are
-    exactly the failed ones among the first 100 read, and a run says that jobs were left out
-    exactly when some were, by the pages, the counts or the size limit.
+    counts it. Over many generated repositories, with a fixed seed, each run's failed jobs are the
+    failed ones among the first 100 read, in order, or the first of them when the size limit left
+    some out, and a run says that jobs were left out exactly when some were, by the pages, the
+    counts or the size limit.
   - Refs: FR-004, NFR-003.
 - [ ] **T17 · Explain tool** — `feat(002): offer explain_job with a limit per session`
   - `src/tools/explain-job.ts`: at most five jobs per session, the same report for the same job,
