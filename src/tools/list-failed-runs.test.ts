@@ -56,6 +56,17 @@ const failedJobs = (
   });
 
 const ids = (jobs: { id: number }[]) => jobs.map((job) => job.id);
+const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
+
+/** The counts kept after `cut` jobs: each from the run that keeps the most, the oldest on a tie. */
+function fairCut(full: number[], cut: number) {
+  const kept = [...full];
+  for (let n = 0; n < cut; n++) {
+    const most = kept.lastIndexOf(Math.max(...kept));
+    kept[most] = (kept[most] ?? 0) - 1;
+  }
+  return kept;
+}
 
 /** The same numbers on every run of the tests, so that a failure can be repeated. */
 function seededRandom(seed: number) {
@@ -315,6 +326,26 @@ describe('list_failed_runs', () => {
       }
     });
 
+    it('cuts only the newest run when it has 100 failed jobs and nine older runs have one each', async () => {
+      const long = (id: number) => `job ${String(id)} ${'x'.repeat(180)}`;
+      const jobs = (id: number) => failedJobs(id, id === 10 ? 100 : 1, long);
+      const { list, textOf } = await setup({
+        failure: newestFirst.map((id) => run(id)),
+        jobs: Object.fromEntries(
+          newestFirst.map((id) => [id, { list: jobs(id) }]),
+        ),
+      });
+      const { result, data } = await list();
+      expect(textOf(result).length).toBeLessThanOrEqual(LIMIT);
+      const [big, ...small] = data.runs ?? [];
+      expect(big).toMatchObject({ id: 10, jobsLeftOut: true });
+      expect(big?.failedJobs.length).toBeLessThan(100);
+      expect(small).toHaveLength(9);
+      expect(small.filter((listed) => listed.jobsLeftOut)).toEqual([]);
+      for (const listed of small)
+        expect(ids(listed.failedJobs)).toEqual(ids(jobs(listed.id)));
+    });
+
     it('leaves out the oldest runs instead of failing when names full of \\u001c pass it with no jobs', async () => {
       // JSON writes each of these with six characters, and redaction keeps them.
       const wide = '\u001c'.repeat(300);
@@ -337,11 +368,24 @@ describe('list_failed_runs', () => {
       expect(runs.map((listed) => listed.id)).toEqual(
         twoDigits.slice(0, runs.length),
       );
-      // The runs that are kept get failed jobs back, and say when some are missing.
+      // The kept runs get jobs back with the same fair cut, and the last job cut would not fit.
       expect(runs.some((listed) => listed.failedJobs.length > 0)).toBe(true);
       for (const listed of runs) {
         expect(listed.jobsLeftOut).toBe(listed.failedJobs.length < 20);
       }
+      const kept = runs.map((listed) => listed.failedJobs.length);
+      const full = kept.map(() => 20);
+      expect(kept).toEqual(fairCut(full, sum(full) - sum(kept)));
+      const back = fairCut(full, sum(full) - sum(kept) - 1);
+      const at = back.findIndex((count, i) => count !== kept[i]);
+      const id = (runs[at]?.id ?? 0) * 1000 + (back[at] ?? 0);
+      const name = `job ${String(id)}`;
+      const job = { id, untrusted: { name, failedStep: 'Run tests' } };
+      const withJob = structuredClone(runs);
+      Object.assign(withJob[at] ?? {}, { jobsLeftOut: (back[at] ?? 0) < 20 });
+      withJob[at]?.failedJobs.push(job);
+      const chars = JSON.stringify({ ...data, runs: withJob }).length;
+      expect(chars).toBeGreaterThan(LIMIT);
       // One more run would not fit, even with no jobs at all.
       const bare = (listed: ListedRun) => ({
         ...listed,
@@ -484,6 +528,7 @@ describe('list_failed_runs', () => {
           newest.slice(0, runs.length),
         );
         expect(data.runsLeftOut).toBe(runs.length < newest.length);
+        const full: number[] = [];
         for (const listed of runs) {
           const { list: all, count = all.length } = jobs.get(listed.id) ?? {
             list: [],
@@ -496,11 +541,14 @@ describe('list_failed_runs', () => {
             ),
           );
           const kept = ids(listed.failedJobs);
+          full.push(failed.length);
           expect(kept).toEqual(failed.slice(0, kept.length));
           expect(listed.jobsLeftOut).toBe(
             kept.length < failed.length || read.length < count,
           );
         }
+        const kept = runs.map((listed) => listed.failedJobs.length);
+        expect(kept).toEqual(fairCut(full, sum(full) - sum(kept)));
       }
     });
   });
