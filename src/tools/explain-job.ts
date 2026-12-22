@@ -42,28 +42,29 @@ const resultSchema = z.object({
 
 /**
  * Loads the log and runs spec 001's pipeline, in a place that the caller has taken. The place
- * is given back if the model was never called, as when the job doesn't exist. The cost goes to
- * the record as soon as the pipeline returns, before anything can throw.
+ * is given back only when the model was surely never called. If the pipeline throws, as when a
+ * log write fails after a paid call, it stays taken (NFR-002). The cost goes to the record as
+ * soon as the pipeline returns, before anything can throw.
  */
 async function explain(
   model: ModelClient,
   { session, repository, log, addCost }: ToolContext,
   jobId: number,
 ): Promise<Report> {
-  let modelCalled = false;
-  try {
-    const redacted = await session.logs.get(repository, jobId);
-    const outcome = await explainRedactedLog(redacted, { model, logger: log });
-    addCost(outcome.spent.costUsd);
-    modelCalled = outcome.spent.modelCalls > 0;
-    if (outcome.ok) return outcome.report;
-    if (modelCalled) throw new ToolError(FAILED);
-    throw new Error('The explanation stopped before the model was called.', {
-      cause: outcome.error,
+  const redacted = await session.logs
+    .get(repository, jobId)
+    .catch((error: unknown) => {
+      session.explanations.held -= 1;
+      throw error;
     });
-  } finally {
-    if (!modelCalled) session.explanations.held -= 1;
-  }
+  const outcome = await explainRedactedLog(redacted, { model, logger: log });
+  addCost(outcome.spent.costUsd);
+  if (outcome.ok) return outcome.report;
+  if (outcome.spent.modelCalls > 0) throw new ToolError(FAILED);
+  session.explanations.held -= 1;
+  throw new Error('The explanation stopped before the model was called.', {
+    cause: outcome.error,
+  });
 }
 
 /** FR-007: spec 001's report for a job's log, at most five per session (NFR-002). */

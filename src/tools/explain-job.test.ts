@@ -34,6 +34,9 @@ const refusal = (): FakeReply => ({
   }),
 });
 const refusals = (count: number) => Array.from({ length: count }, refusal);
+const fail = (): never => {
+  throw new Error('write EPIPE');
+};
 const invalid = (answer: unknown, costUsd: number): FakeReply => ({
   answer,
   usage: { ...FAKE_USAGE, costUsd },
@@ -45,7 +48,7 @@ afterEach(async () => {
 });
 
 /** A real client over the gate, with jobs 42 to 44 on the fake GitHub, and every record kept. */
-async function setup(model: ModelClient) {
+async function setup(model: ModelClient, brokenAt?: 'warn' | 'error') {
   const answers = [42, 43, 44].map((id) => jobLogAnswer(LOG, id));
   const github = createFakeGithub({
     answer: (request) =>
@@ -60,7 +63,10 @@ async function setup(model: ModelClient) {
     tools: [tool],
     allowedRepositories: ['acme/widgets'],
     logger: createLogger({
-      destination: { write: (l: string) => void lines.push(l) },
+      level: brokenAt ?? 'info',
+      destination: {
+        write: (l: string) => void lines.push(brokenAt ? fail() : l),
+      },
     }),
   });
   const { client, close } = await connectClient(gate, [tool]);
@@ -180,6 +186,16 @@ describe('explain_job', () => {
       true,
     );
   });
+
+  it.each(['warn', 'error'] as const)(
+    'keeps the place of a paid try whose log write fails, at %s',
+    async (level) => {
+      const model = createFakeModel(refusals(6));
+      const { client } = await setup(model, level);
+      for (let i = 0; i < 6; i += 1) await client.callTool(explain());
+      expect(model.requests).toHaveLength(5);
+    },
+  );
 
   it.each([
     ['a name the schema does not have', { job_id: 42 }],
