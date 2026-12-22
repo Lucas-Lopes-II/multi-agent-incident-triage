@@ -248,17 +248,21 @@ need.
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when
   there is one. Each message is written by us. An error never repeats GitHub's text, a URL or the
   caller's input (FR-010). `explain_job` adds two codes: `explanation-limit-reached`, which says
-  that five explanations were made in this session and that the jobs already explained still
-  answer, and `explanation-failed`, which says that no report was made and that the try counted.
-  Refused: one code for each problem of spec 001's pipeline, because the caller does the same
-  thing for each of them.
+  that five explanations were made or are running in this session and that the jobs already
+  explained still answer, and `explanation-failed`, which says that no report was made and that
+  the try counted. Refused: one code for each problem of spec 001's pipeline, because the caller
+  does the same thing for each of them.
 - **An explanation counts when it calls the model,** even if it fails, because a failed try costs
   money too (NFR-002). The session keeps the report of each job that was explained, and a job
   whose explanation failed is tried again when it is asked again, as a new explanation. A kept
   report, and an explanation already running, are looked up first. Then the limit is checked,
   before the log is loaded, so a sixth explanation costs no request to GitHub. Two
   calls for the same job at the same time share one explanation: the second waits for the first,
-  and gets its report or its error.
+  and gets its report or its error. A running explanation holds its place from the check until it
+  calls the model or ends. If it ends before the model is called, such as a log that isn't found,
+  its place is free again. A call that finds all five places held, even by one that may still free
+  its place, gets `explanation-limit-reached` at once, and asking again later can work. Refused:
+  making it wait for the running one, which needs a queue of waiting calls.
 - **The cost reaches the record as soon as it is paid.** The gate gives each tool a way to add a
   cost, a number and nothing else, to its call's record, and every `explain_job` record has one:
   0 for a cached report, a shared explanation that another call started, or a refused call
@@ -277,13 +281,48 @@ need.
 - **The report of `explain_job` is untrusted,** all but its format version and the notes that the
   code writes about the context: the model chose the status, the category, the confidence and the
   cited lines, even though they are checked (FR-009). The repository and the job id sit outside,
-  as the tool's own facts.
+  as the tool's own facts. The result has two versions: `formatVersion`, the tool's own, as every
+  tool has, and `reportFormatVersion`, spec 001's report. A change to spec 001's report raises
+  only the second. Refused: one version for both.
+
+  ```json
+  {
+    "formatVersion": 1,
+    "repository": "example/shop",
+    "jobId": 4821,
+    "reportFormatVersion": 1,
+    "contextNotes": {
+      "linesSeen": [{ "from": 4922, "to": 5321 }],
+      "redacted": { "github-token": 1 }
+    },
+    "untrusted": {
+      "status": "failure found",
+      "summary": "The install step failed because a package was not found.",
+      "confidence": "high",
+      "category": "dependency error",
+      "failedStep": "Install dependencies",
+      "cause": "The registry has no package named @example/missing.",
+      "evidence": [{ "line": 5122, "text": "npm ERR! code E404" }],
+      "nextSteps": [
+        {
+          "action": "Fix the package name.",
+          "reason": "The registry answered 404."
+        }
+      ]
+    }
+  }
+  ```
+
 - **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17d). The length of
   the wait comes from the model API's documentation, checked when T17d starts and written here
   before its code, in a spec pull request.
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
-  be followed (GR-004). Until the first run of the tool-use eval (T26), no score depends on them,
+  be followed (GR-004). `explain_job`'s also says that each explanation costs money, that a
+  session makes at most five, that a try that fails counts too, that asking again for a job
+  already explained is free, and that `read_job_log` and `search_job_log` cost nothing. Refused:
+  the limit only in its error, which a model reads after its tries are used. Until the first run
+  of the tool-use eval (T26), no score depends on them,
   so they stay at version 1 while tools are added and changed. Refused: a new version for each
   task before T26, which would count versions that no eval ever measured.
 
