@@ -27,7 +27,7 @@ checked on 2026-12-18, and are checked again in the task that adds them.
 | MCP server          | `@modelcontextprotocol/server` 2.6 (new) | The official SDK, version 2. It speaks the current protocol (2026-07-28) and the older ones, so it works with any client. It has 3 dependencies, and we already use one of them (Zod). |
 | MCP client in tests | `@modelcontextprotocol/client` 2.6 (new) | Development only. The tests and the eval call the tools as a real assistant would, through the protocol.                                                                               |
 | GitHub API          | Node's built-in `fetch`                  | Four read requests don't need a library. The official one (Octokit) follows redirects, and its full package also retries. Here we must control both (GR-005, NFR-004).                 |
-| Model               | `claude-haiku-5-5`                       | `explain_job` is spec 001's pipeline, unchanged. The tool-use eval uses the same model: if a small, cheap model understands the tools, larger ones will too.                           |
+| Model               | `claude-haiku-5-5`                       | `explain_job` is spec 001's pipeline, with T17d's retry. The tool-use eval uses the same model: if a small, cheap model understands the tools, larger ones will too.                   |
 
 **Why not version 1 of the SDK** (`@modelcontextprotocol/sdk`)? It still gets fixes, but it is the
 old line, and it installs web servers (Express, Hono) that a server with no network port must not
@@ -247,12 +247,40 @@ need.
   Both hold the same JSON, which counts once (NFR-003).
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when
   there is one. Each message is written by us. An error never repeats GitHub's text, a URL or the
-  caller's input (FR-010).
+  caller's input (FR-010). `explain_job` adds two codes: `explanation-limit-reached`, which says
+  that five explanations were made in this session and that the jobs already explained still
+  answer, and `explanation-failed`, which says that no report was made and that the try counted.
+  Refused: one code for each problem of spec 001's pipeline, because the caller does the same
+  thing for each of them.
 - **An explanation counts when it calls the model,** even if it fails, because a failed try costs
-  money too. Two calls for the same job at the same time share one explanation (NFR-002).
+  money too (NFR-002). The session keeps the report of each job that was explained, and a job
+  whose explanation failed is tried again when it is asked again, as a new explanation. A kept
+  report, and an explanation already running, are looked up first. Then the limit is checked,
+  before the log is loaded, so a sixth explanation costs no request to GitHub. Two
+  calls for the same job at the same time share one explanation: the second waits for the first,
+  and gets its report or its error.
+- **The cost reaches the record as soon as it is paid.** The gate gives each tool a way to add a
+  cost, a number and nothing else, to its call's record, and every `explain_job` record has one:
+  0 for a cached report, a shared explanation that another call started, or a refused call
+  (GR-007). Spec 001's pipeline never throws, and it returns what it spent with a failed run too,
+  so the tool adds that cost as soon as the pipeline returns, before it builds its result: an
+  error after that point can't lose it. The pipeline also counts each try's cost as soon as the
+  model answers, before it builds the report, because a bug while building it would lose a paid
+  cost today. Refused: a cost returned with the tool's result, which a tool that throws after a
+  paid call would lose, and the cost only in the `model.call.finished` events, which GR-007
+  doesn't allow.
 - **A paid report always fits.** Spec 001 quotes evidence lines whole, and one line can pass the
   20,000 characters by itself. `explain_job` cleans and cuts them like every other line (FR-014),
-  and if the report is still too long, it cuts the longest texts until it fits.
+  and if the report is still too long, it cuts the longest text, then the next, until it fits.
+  Each cut text keeps its start and ends with a note in the same form as a cut line's (FR-007).
+  The session keeps the cut report, so the same job always gets the same text.
+- **The report of `explain_job` is untrusted,** all but its format version and the notes that the
+  code writes about the context: the model chose the status, the category, the confidence and the
+  cited lines, even though they are checked (FR-009). The repository and the job id sit outside,
+  as the tool's own facts.
+- **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17d). The length of
+  the wait comes from the model API's documentation, checked when T17d starts and written here
+  before its code, in a spec pull request.
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
   be followed (GR-004). Until the first run of the tool-use eval (T26), no score depends on them,
@@ -331,7 +359,7 @@ Every test runs without network, without a token and without an API key.
 | Budget             | How the plan meets it                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Time (NFR-001)     | `list_failed_runs`, on 2026-12-20, through `gh`, which adds a little time: 1.8 s with small runs (`nodejs/node`), 3.6 to 6.2 s on `python/cpython` and 8.0 to 10.5 s on `vercel/next.js` (the 10.5 s was one run, the first), where one direct run took 7.5 s. Its limit is 5 s with runs of up to 25 jobs, and 10 s with larger ones. Pages and searches work in memory. Each record has the duration. |
-| Cost (NFR-002)     | At most five explained jobs per session, with spec 001's limits for each. The record has the cost.                                                                                                                                                                                                                                                                                                      |
+| Cost (NFR-002)     | At most five explanations per session, with spec 001's limits for each. Each record has the cost.                                                                                                                                                                                                                                                                                                       |
 | Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                                                                                                                                                                                                                |
 | GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                                                                                                                                                                                                                       |
 | Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                                                                                                                                                                                                                     |

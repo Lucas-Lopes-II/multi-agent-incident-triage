@@ -112,8 +112,10 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   `could not determine`, with low confidence. The explainer SHALL NOT invent a cause. It MAY
   suggest how to get a more useful log.
 - FR-009 — IF the model's answer is not a valid report, or doesn't arrive within 60 seconds,
-  THEN the explainer SHALL try once more. IF the second try also fails, THEN it SHALL stop with
-  a clear error and SHALL NOT output a partial report.
+  THEN the explainer SHALL wait a short time and try once more. IF the model refuses to answer,
+  THEN it SHALL NOT try again. IF the second try also fails, or the model refused, THEN it SHALL
+  stop with a clear error and SHALL NOT output a partial report. _Why:_ a busy API often answers
+  after a short wait, and the same request is likely to be refused again, at a cost each time.
 - FR-010 — The explainer SHALL end with a success status when it outputs a report, whatever the
   report says, and with a failure status otherwise, so scripts can tell the two apart.
 
@@ -252,6 +254,11 @@ attack. The README's limitations section will say so.
   to draft the grades, comparing each report with its reference explanation, and checks them in
   the pull request, as with the labels. _Why:_ it saves the maintainer's time. Grades from a model
   of the same family as the explainer may lean high, so the README says how they were made.
+- 2026-12-22 — _Is a refused answer tried again?_ No, and every other retry waits a short time
+  first (FR-009). Spec 002's `explain_job` reuses this pipeline, where five explanations per
+  session are paid for: a refusal that is sent again pays twice for the same answer. The length
+  of the wait is checked in the API's documentation and written in spec 002's plan before its
+  task (T17d) starts. Until that task is merged, the code still retries a refusal at once.
 
 ## Open questions
 
