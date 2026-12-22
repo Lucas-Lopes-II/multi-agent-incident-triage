@@ -2,9 +2,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
+import { listFailedRuns } from '../../src/tools/list-failed-runs.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
 import { searchJobLog } from '../../src/tools/search-job-log.ts';
-import { createFakeGithub, jobLogAnswer } from '../support/fake-github.ts';
+import {
+  createFakeGithub,
+  failedRunsAnswer,
+  jobLogAnswer,
+  type FakeRuns,
+} from '../support/fake-github.ts';
 import { fakeSecrets } from '../support/fake-secrets.ts';
 import { connectClient } from '../support/mcp-client.ts';
 
@@ -13,21 +19,27 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
+const TOOLS = [readJobLog, searchJobLog, listFailedRuns];
+
 /** A real client over the gate, the fake GitHub and a log that collects every record as text. */
-async function connect(logText: string) {
+async function connect(logText: string, runs: FakeRuns = {}) {
   const token = fakeSecrets.githubToken();
-  const fake = createFakeGithub({ answer: jobLogAnswer(logText) });
+  const log = jobLogAnswer(logText);
+  const listed = failedRunsAnswer(runs);
+  const fake = createFakeGithub({
+    answer: (request) => log(request) ?? listed(request),
+  });
   const records: string[] = [];
   const gate = createGate({
     session: createSession({ token, fetch: fake.fetch }),
-    tools: [readJobLog, searchJobLog],
+    tools: TOOLS,
     allowedRepositories: ['acme/widgets'],
     logger: createLogger({
       level: 'debug',
       destination: { write: (line: string) => void records.push(line) },
     }),
   });
-  const connected = await connectClient(gate, [readJobLog, searchJobLog]);
+  const connected = await connectClient(gate, TOOLS);
   closers.push(connected.close);
   return { ...connected, records, requests: fake.requests, token };
 }
@@ -43,6 +55,60 @@ function readLog(
 }
 
 describe('spec 002, story 1', () => {
+  it('scenario 1: lists the most recent failed runs, each with its workflow, branch, commit, time and failed jobs', async () => {
+    const sha = 'abcdef0123456789abcdef0123456789abcdef01';
+    const run = (id: number, time: string) => ({
+      id,
+      workflow_id: 7,
+      head_branch: 'main',
+      head_sha: sha,
+      event: 'push',
+      created_at: time,
+    });
+    const { client } = await connect('', {
+      failure: [run(5, '2026-12-20T09:00:00Z')],
+      timedOut: [run(6, '2026-12-20T10:00:00Z')],
+      workflows: { 7: 'CI' },
+      jobs: {
+        6: {
+          list: [
+            {
+              id: 60,
+              name: 'test',
+              conclusion: 'timed_out',
+              steps: [{ name: 'Run tests', conclusion: 'timed_out' }],
+            },
+          ],
+        },
+      },
+    });
+
+    const result = await client.callTool({
+      name: 'list_failed_runs',
+      arguments: { repository: 'acme/widgets' },
+    });
+
+    expect(result.isError).not.toBe(true);
+    // The client gets every result twice, and the text block must hold nothing more.
+    expect(result.content).toEqual([
+      { type: 'text', text: JSON.stringify(result.structuredContent) },
+    ]);
+    const { runs } = result.structuredContent as { runs: unknown[] };
+    expect(runs).toEqual([
+      {
+        id: 6,
+        commit: 'abcdef0',
+        time: '2026-12-20T10:00:00Z',
+        jobsLeftOut: false,
+        untrusted: { workflow: 'CI', branch: 'main', event: 'push' },
+        failedJobs: [
+          { id: 60, untrusted: { name: 'test', failedStep: 'Run tests' } },
+        ],
+      },
+      expect.objectContaining({ id: 5, failedJobs: [] }),
+    ]);
+  });
+
   it('scenario 2: reads one page of a log with line numbers, the total and the neighbour pages', async () => {
     const log = Array.from(
       { length: 450 },

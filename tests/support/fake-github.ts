@@ -261,3 +261,49 @@ export function jobLogAnswer(
     return undefined;
   };
 }
+
+type Json = Record<string, unknown>;
+
+export interface FakeRuns {
+  failure?: Json[];
+  timedOut?: Json[];
+  /** The jobs of each run, by its id. `count` replaces the count that each page gives. */
+  jobs?: Record<number, { list: Json[]; count?: number }>;
+  /** The name of each workflow, by its id. Any other workflow answers 404. */
+  workflows?: Record<number, string>;
+}
+
+const ACTIONS_PATH = '/repos/acme/widgets/actions';
+
+/** The answers of GitHub for the failed runs of `acme/widgets`, read in pages as asked. */
+export function failedRunsAnswer(
+  runs: FakeRuns,
+): (request: RecordedRequest) => FakeAnswer | undefined {
+  return (request) => {
+    const url = new URL(request.url);
+    if (url.origin !== API_HOST) return undefined;
+    const path = url.pathname;
+    const size = Number(url.searchParams.get('per_page'));
+    const json = (body: Json) => ({ body: JSON.stringify(body) });
+    if (path === `${ACTIONS_PATH}/runs`) {
+      const status = url.searchParams.get('status');
+      const list = status === 'timed_out' ? runs.timedOut : runs.failure;
+      return json({ workflow_runs: (list ?? []).slice(0, size) });
+    }
+    const runId = /^\/repos\/acme\/widgets\/actions\/runs\/(\d+)\/jobs$/.exec(
+      path,
+    )?.[1];
+    if (runId !== undefined) {
+      const { list, count } = runs.jobs?.[Number(runId)] ?? { list: [] };
+      const from = (Number(url.searchParams.get('page')) - 1) * size;
+      return json({
+        total_count: count ?? list.length,
+        jobs: list.slice(from, from + size),
+      });
+    }
+    const workflowId =
+      /^\/repos\/acme\/widgets\/actions\/workflows\/(\d+)$/.exec(path)?.[1];
+    const name = runs.workflows?.[Number(workflowId)];
+    return name === undefined ? undefined : json({ name });
+  };
+}

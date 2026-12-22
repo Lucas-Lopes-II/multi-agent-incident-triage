@@ -89,6 +89,7 @@ describe('the MCP server command: serving', () => {
       expect(await listTools(protocol)).toEqual([
         'read_job_log',
         'search_job_log',
+        'list_failed_runs',
       ]);
     },
   );
