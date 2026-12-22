@@ -28,7 +28,9 @@ export const DESCRIPTIONS: Record<string, string> = {
     'Give branch, the exact name of 1 to 255 characters, to list only the runs of that branch. ' +
     'Each run has its id, short commit and creation time, its workflow, branch and event, and its failed jobs, each with its id, name and first failed step. ' +
     'Use it to find a failed job, then read_job_log or search_job_log with its id. ' +
-    'At most 100 jobs of a run are read: when jobsLeftOut is true, some jobs of that run are missing, so failed ones can be missing too, even when failedJobs is empty. ' +
+    'At most 100 jobs of a run are read, and failed jobs, and then the oldest runs, can be left out to fit the size limit. ' +
+    'When jobsLeftOut is true, some jobs of that run are missing, so failed ones can be missing too, even when failedJobs is empty. ' +
+    'When runsLeftOut is true, older runs that failed are missing from the list. ' +
     'A job that GitHub stopped at its own time limit counts as cancelled, so it is not among the failed jobs, and a run that only has such jobs is not listed; ' +
     'the other tools still work on such a job when its id is known. ' +
     'A workflow, branch, event or name is null when GitHub gives none. ' +

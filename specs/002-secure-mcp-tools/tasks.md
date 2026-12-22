@@ -192,10 +192,13 @@ created: 2026-12-18
     result must not make it look like no job failed: it says that jobs were left out of that run.
   - Its description says that jobs stopped at their time limit are missing. Scenario 1.
   - Refs: FR-003, FR-004, FR-009.
-- [ ] **T16b · Fit the size limit** — `feat(002): cut the failed runs to fit the size limit`
+- [x] **T16b · Fit the size limit** — `feat(002): cut the failed runs to fit the size limit`
   - `src/tools/list-failed-runs.ts`: keep every run and leave out failed jobs one at a time, the
     last one of the run that keeps the most, the oldest run on a tie. Each run that lost one says
-    so. If the runs still don't fit with no jobs, leave out the oldest runs and say so.
+    so. If the runs still don't fit with no jobs, leave out the oldest runs and say so, and give
+    the runs that are kept their failed jobs back, with the same cut, as far as they fit.
+  - Its description says that failed jobs, and then the oldest runs, can be left out to fit the
+    size limit, and names the field that says runs were left out. The version stays at 1.
   - Tests: 10 runs of 100 failed jobs fit, and every run keeps some. Names full of characters that
     JSON writes as `\u001c` leave out runs instead of an error. The size is counted as the gate
     counts it. Over many generated repositories, with a fixed seed, each run's failed jobs are the
