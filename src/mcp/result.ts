@@ -15,6 +15,17 @@ export type ToolFailure = {
   retryAfterSeconds?: number | undefined;
 };
 
+/** A tool's own failure, such as a limit: the gate answers with its code and message. */
+export class ToolError extends Error {
+  readonly failure: ToolFailure;
+
+  constructor(failure: ToolFailure) {
+    super(failure.message);
+    this.name = 'ToolError';
+    this.failure = failure;
+  }
+}
+
 export function successResult(data: Record<string, unknown>): ToolResult {
   return {
     content: [{ type: 'text', text: JSON.stringify(data) }],

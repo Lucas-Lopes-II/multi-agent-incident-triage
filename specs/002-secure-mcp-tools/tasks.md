@@ -206,13 +206,42 @@ created: 2026-12-18
     some out, and a run says that jobs were left out exactly when some were, by the pages, the
     counts or the size limit.
   - Refs: FR-004, NFR-003.
-- [ ] **T17 · Explain tool** — `feat(002): offer explain_job with a limit per session`
-  - `src/tools/explain-job.ts`: at most five jobs per session, the same report for the same job,
-    and one explanation for two calls at the same time. A failed one counts.
-  - Evidence lines are cleaned and cut. If the report is still too long, its longest texts are cut
-    until it fits, so a paid report is never refused. The record has the cost.
-  - Scenario 4, with the fake model.
-  - Refs: FR-007, FR-014, GR-007, NFR-002, NFR-003.
+- [x] **T17a · The cost in the record** — `feat(002): let a tool add its cost to the call's record`
+  - `src/mcp/gate.ts`: a tool can add a cost, a number only, to its call's record, and the cost
+    stays even if the tool fails after that. The record of a tool that costs money always has a
+    cost, 0 when nothing was paid. A tool can end with an error that has its own code and message.
+  - `src/explain.ts` counts the cost of a try as soon as the model answers, before the report is
+    built.
+  - Tests through the gate, with a fake tool that pays and then fails or throws.
+  - Refs: FR-010, GR-007.
+- [ ] **T17b · Explain tool** — `feat(002): offer explain_job with a limit per session`
+  - `src/tools/explain-job.ts`: at most five explanations per session, counted when the model is
+    called, even if it fails. The same report for a job already explained, at no cost, and a new
+    try for a job whose explanation failed. One explanation for two calls at the same time. The
+    limit is checked after those two and before the log is loaded.
+  - The errors `explanation-limit-reached` and `explanation-failed`. The whole report sits under
+    `untrusted`, except its format version and its context notes. Each record has the cost that
+    the call paid: the whole cost in the record of the call that started the explanation, and 0
+    in the others.
+  - Tests like those of the other tools: unknown arguments, the job id, the repository's spelling,
+    no input text in records or errors, and both forms of the result. Scenario 4, with the fake
+    model.
+  - Refs: FR-007, FR-009, FR-010, GR-007, NFR-002.
+- [ ] **T17c · A paid report always fits** —
+      `feat(002): cut an explain_job report to fit the size limit`
+  - `src/tools/explain-job.ts`: evidence lines are cleaned and cut like the lines of a page. If the
+    report is still too long, its longest texts are cut, one at a time, until it fits. Each one
+    keeps its start and ends with a note that says how much was cut. The session keeps the cut
+    report.
+  - Tests: an evidence line of 20,000 characters, and long texts from the model, give a report
+    that fits, after one model call. The size is counted as the gate counts it.
+  - Refs: FR-007, FR-014, NFR-003.
+- [ ] **T17d · No retry after a refusal** — `feat(001): wait before a retry, and never retry a refusal`
+  - Before the code: the length of the wait, from the model API's documentation, goes into
+    `plan.md` through a spec pull request.
+  - `src/explain.ts`: a refusal ends the run without a second try. Any other retry waits first.
+  - A line under "Unreleased" in `CHANGELOG.md`.
+  - Refs: spec 001 FR-009, NFR-003.
 
 ## Phase 4 — Security suite
 
