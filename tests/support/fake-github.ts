@@ -232,14 +232,13 @@ export function createFakeGithub(options: FakeGithubOptions = {}) {
   return { fetch: fakeFetch, requests };
 }
 
-const LOG_LINK = 'https://storage.example.test/logs/42?sig=fake-download-link';
-
 /** The answers of GitHub for a finished job of `acme/widgets` (42 by default), whose log is `logText`. */
 export function jobLogAnswer(
   logText: string,
   jobId = 42,
 ): (request: RecordedRequest) => FakeAnswer | undefined {
   const jobUrl = `${API_HOST}/repos/acme/widgets/actions/jobs/${String(jobId)}`;
+  const LOG_LINK = `https://storage.example.test/logs/${String(jobId)}?sig=fake-download-link`;
   return (request) => {
     if (request.url === jobUrl) {
       return {

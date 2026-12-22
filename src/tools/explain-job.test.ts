@@ -49,7 +49,9 @@ afterEach(async () => {
 
 /** A real client over the gate, with jobs 42 to 44 on the fake GitHub, and every record kept. */
 async function setup(model: ModelClient, brokenAt?: 'warn' | 'error') {
-  const answers = [42, 43, 44].map((id) => jobLogAnswer(LOG, id));
+  const answers = [42, 43, 44].map((id) =>
+    jobLogAnswer(`${LOG} job-${String(id)}`, id),
+  );
   const github = createFakeGithub({
     answer: (request) =>
       request.url.endsWith('/jobs/99')
@@ -182,9 +184,9 @@ describe('explain_job', () => {
       'explanation-limit-reached',
     );
     expect(codeOf(await loading)).toBe('job-not-found');
-    expect((await client.callTool(explain({ jobId: 43 }))).isError).not.toBe(
-      true,
-    );
+    const last = await client.callTool(explain({ jobId: 43 }));
+    expect(last.isError).not.toBe(true);
+    expect(model.requests.at(-1)?.user).toContain('job-43');
   });
 
   it.each(['warn', 'error'] as const)(
