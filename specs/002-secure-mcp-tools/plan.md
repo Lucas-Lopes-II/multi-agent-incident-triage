@@ -131,8 +131,8 @@ need.
 - **The path comes from the allowed list, not from the caller.** A name must have the plain ASCII
   form `owner/name`. It is compared without letter case, and the request uses the spelling in the
   settings, so look-alikes and extra path parts have nothing to attack. Only two more inputs reach
-  a URL: the job id, which must be a positive integer, and the optional branch, which is encoded as
-  a query value.
+  a URL: the job id, which must be a positive integer, and the optional branch, which has 1 to 255
+  characters and is encoded as a query value.
 - **A renamed repository is an error.** GitHub answers its old name with a redirect. We don't
   follow it, because the new name is not on the list.
 - **Two checks for a job of another repository.** GitHub answers 404 (checked on 2026-12-18), but
@@ -154,7 +154,15 @@ need.
   4 s. Asking for all four pages at once was measured and refused: it took 5.6 to 6.5 s on
   `vercel/next.js`, and each call would cost 43 to 52 of the 60 requests a minute. If jobs are
   left out, because a run has over 100, because the pages hold fewer different jobs than the
-  largest count that any of them gave, or because of the size limit, the result says so.
+  largest count that any of them gave, or because of the size limit, that run says so.
+- **The size limit cuts jobs fairly, then runs.** Ten runs of 100 failed jobs can pass 20,000
+  characters many times over. The tool keeps every run and leaves out failed jobs one at a time:
+  the last one of the run that keeps the most, the oldest run on a tie. Each run that lost one
+  says that jobs were left out. Only if the runs still don't fit with no jobs at all, which takes
+  long names full of characters that JSON writes as `\u001c`, are the oldest runs left out, one
+  at a time, and the result says that runs were left out. The size is counted as the gate counts
+  it (NFR-003). Refused: filling the jobs from the newest run down, which empties the older runs,
+  and one note for the whole result, which hides which runs lost jobs (FR-004).
 - **The workflow name comes from the workflow, never from the run.** A run's `name` and a job's
   `workflow_name` can hold a login, a pull request title or a commit message (GR-006). So the tool
   asks `GET /actions/workflows/{id}` once for each different workflow, at the same time as the
@@ -223,6 +231,11 @@ need.
   }
   ```
 
+- **GitHub's text in the list of failed runs.** The id, the short commit and the time of a run, the
+  id of a job, and whether jobs or runs were left out are the tool's own facts: their format is
+  checked, or the tool wrote them. The names of the workflow, the branch, the jobs and the steps,
+  and the event of the run, sit in the `untrusted` fields (FR-009). The event is usually a word
+  such as `push`, but GitHub chooses it and adds new ones.
 - **Data and text.** MCP sends each result in two forms, so that older clients can read it too.
   Both hold the same JSON, which counts once (NFR-003).
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when

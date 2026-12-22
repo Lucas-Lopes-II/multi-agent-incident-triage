@@ -104,7 +104,13 @@ Every tool takes the repository as `owner/name`.
   name, branch, short commit id, event, time, and its failed jobs, each with its id, name and
   failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so it is
   not among the failed jobs, and a run that only has such jobs is not listed. The tool's
-  description SHALL say so.
+  description SHALL say so. The branch, when given, has 1 to 255 characters (FR-003). IF jobs are
+  left out of a run, because it has more than the tool reads or to fit the size limit (NFR-003),
+  THEN that run SHALL say so, so that a short or empty list never looks like a run where fewer
+  jobs failed. To fit the size limit, the tool SHALL keep every run and leave out failed jobs, one
+  at a time, from the run that keeps the most. IF the runs alone don't fit, THEN it SHALL leave out
+  the oldest runs and say that runs were left out. _Why:_ anyone who can push a branch, also from
+  a fork, chooses its name, and a name must not be able to make the call fail.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
@@ -150,9 +156,9 @@ Every tool takes the repository as `owner/name`.
 
 ### Guardrails
 
-- GR-001 — All text that a tool returns from GitHub (log lines and the names of workflows,
-  branches, jobs and steps) SHALL first pass through spec 001's redaction (its GR-001). IF
-  redaction fails, THEN the tool SHALL return an error and no text.
+- GR-001 — All text that a tool returns from GitHub (log lines, the names of workflows,
+  branches, jobs and steps, and the event of a run) SHALL first pass through spec 001's
+  redaction (its GR-001). IF redaction fails, THEN the tool SHALL return an error and no text.
 - GR-002 — The tools SHALL work only on the allowed repositories. Letter case doesn't matter,
   as on GitHub. A request for any other repository, including names that only look like an
   allowed one, SHALL be refused before any request to GitHub.
@@ -288,6 +294,20 @@ No real repository, token or log is used.
   though its message is lost, and the end of a session still exits with 0. A client that starts
   the server with that output already closed or thrown away has chosen to lose the records, as it
   can with any program: the calls work, and their records go nowhere.
+- 2026-12-22 — _Which branches does `list_failed_runs` accept?_ Names of 1 to 255 characters.
+  GitHub refuses refs over 255 bytes, `refs/heads/` included (its push error GH005, found in
+  reports, not in its documentation), so a real branch always fits. An empty branch is a mistake,
+  not a request for every branch, and it is refused like any other bad input.
+- 2026-12-22 — _Is the event of a run GitHub's text?_ Yes. It is usually a word such as `push`, but
+  GitHub chooses it and adds new ones, so it is redacted like a name (GR-001) and sits with the
+  untrusted fields (FR-009). The id, the commit and the time of a run are the tool's own facts,
+  because their format is checked.
+- 2026-12-22 — _What does `list_failed_runs` cut to fit 20,000 characters?_ Failed jobs first,
+  one at a time from the run that keeps the most, so that every run keeps some, and each run that
+  lost jobs says so. Filling the jobs from the newest run down was refused: it empties the older
+  runs. One note for the whole result was refused too: it hides which runs lost jobs. Only when
+  the runs alone don't fit, with long names full of characters that take more room in JSON, are
+  the oldest runs left out, and the result says so (FR-004).
 
 ## Open questions
 
