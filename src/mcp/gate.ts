@@ -7,6 +7,7 @@ import type { CallLogger, ServerLogger } from '../logging/logger.ts';
 import {
   errorResult,
   successResult,
+  ToolError,
   type ToolFailure,
   type ToolResult,
 } from './result.ts';
@@ -17,10 +18,14 @@ export type ToolContext = {
   /** The allowed repository, as the settings spell it: the only spelling that may reach a request. */
   repository: string;
   log: CallLogger;
+  /** Adds a cost that the call paid to its record, as soon as it is paid (GR-007). */
+  addCost: (costUsd: number) => void;
 };
 
 export type Tool = {
   name: string;
+  /** Every record of this tool has a cost, 0 when it paid nothing (GR-007). */
+  recordsCost?: boolean;
   /** The schema that the client sees and the one that is checked are this same object. */
   inputSchema: z.ZodType<{ repository: string }>;
   resultSchema: z.ZodType<Record<string, unknown>>;
@@ -112,6 +117,11 @@ const FAILURES = {
  * here: the code and the message come from the error itself, so none can lose its message.
  */
 function knownFailure(error: unknown): ToolFailure | undefined {
+  if (error instanceof ToolError) {
+    // Field by field, so nothing else that the object holds reaches the caller.
+    const { code, message, retryAfterSeconds } = error.failure;
+    return { code, message, retryAfterSeconds };
+  }
   if (error instanceof GithubRequestError || error instanceof JobLogError) {
     return {
       code: error.failure,
@@ -170,13 +180,17 @@ export function createGate(options: GateOptions): Gate {
     tool: Tool,
     args: unknown,
     repository: string | undefined,
-    log: CallLogger,
+    context: Pick<ToolContext, 'log' | 'addCost'>,
   ): Promise<ToolResult> {
     const input = tool.inputSchema.safeParse(args);
     if (!input.success) return errorResult(FAILURES.invalidInput);
     if (repository === undefined) return errorResult(FAILURES.notAllowed);
 
-    const data = await tool.run(input.data, { session, repository, log });
+    const data = await tool.run(input.data, {
+      session,
+      repository,
+      ...context,
+    });
     // The schema's own copy goes out, not the tool's object: a schema drops the fields it
     // doesn't know, so nothing outside the format reaches the caller (FR-009).
     const checked = tool.resultSchema.safeParse(data);
@@ -193,12 +207,16 @@ export function createGate(options: GateOptions): Gate {
       const started = now();
       const tool = tools.get(name);
       const repository = lookupRepository(args, allowedRepositories);
+      let costUsd = tool?.recordsCost ? 0 : undefined;
+      const addCost = (paid: number) => {
+        costUsd = (costUsd ?? 0) + paid;
+      };
 
       let result: ToolResult;
       let unexpected: string | undefined;
       try {
         result = tool
-          ? await run(tool, args, repository.allowed, log)
+          ? await run(tool, args, repository.allowed, { log, addCost })
           : errorResult(FAILURES.unknownTool);
       } catch (error) {
         const known = knownFailure(error);
@@ -219,6 +237,7 @@ export function createGate(options: GateOptions): Gate {
           resultChars: result.content[0].text.length,
           outcome: failure ? 'error' : 'ok',
           ...(failure ? { errorCode: failure.code } : {}),
+          ...(costUsd === undefined ? {} : { costUsd }),
           ...(unexpected ? { error: unexpected } : {}),
         });
       } catch {

@@ -94,6 +94,24 @@ describe('explainRedactedLog', () => {
     });
   });
 
+  it('GR-007: keeps the cost of a paid answer when checking it throws something unexpected', async () => {
+    const broken = Object.defineProperty({}, 'status', {
+      enumerable: true,
+      get() {
+        throw new Error('a bug while the report is built');
+      },
+    });
+    const outcome = await explainRedactedLog(
+      redactLog(rawLog),
+      options([{ answer: broken }]),
+    );
+
+    expect(outcome).toMatchObject({
+      ok: false,
+      spent: { modelCalls: 1, costUsd: FAKE_USAGE.costUsd },
+    });
+  });
+
   it('GR-001: the type checker refuses a plain text', async () => {
     // @ts-expect-error A string is not a RedactedLog: only redactLog makes one.
     const outcome = explainRedactedLog(rawLog, options([{ answer }]));

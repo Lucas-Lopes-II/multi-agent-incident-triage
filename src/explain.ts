@@ -132,8 +132,7 @@ async function explainRedacted(
     const callStartedAt = performance.now();
     // Counted before the call: a client that throws something unexpected was still asked.
     spent.modelCalls = attempt;
-    const result = await tryOnce(model, request, facts);
-    spent.costUsd += result.usage?.costUsd ?? 0;
+    const result = await tryOnce(model, request, facts, spent);
     logger[result.ok ? 'info' : 'warn']('model.call.finished', {
       model: model.model,
       attempt,
@@ -192,11 +191,16 @@ async function prepare(
   };
 }
 
-/** One model call, checked. Any other error is a bug, so it is thrown instead of retried. */
+/**
+ * One model call, checked. Any other error is a bug, so it is thrown instead of retried. The
+ * cost is added to `spent` as soon as the model answers, so a bug while checking the answer
+ * can't lose a paid call (GR-007 of spec 002).
+ */
 async function tryOnce(
   model: ModelClient,
   request: ModelRequest,
   facts: Facts,
+  spent: Spent,
 ): Promise<Attempt> {
   let reply;
   try {
@@ -206,8 +210,10 @@ async function tryOnce(
       throw error;
     }
     const { problem: outcome, retryable, usage } = error;
+    spent.costUsd += usage?.costUsd ?? 0;
     return { ok: false, outcome, retryable, usage, error };
   }
+  spent.costUsd += reply.usage.costUsd;
 
   const invalid = (error: Error): Attempt => ({
     ok: false,

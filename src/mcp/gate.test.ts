@@ -7,6 +7,7 @@ import { JobLogError } from '../job-log/load.ts';
 import { MAX_RESULT_CHARS } from '../job-log/page.ts';
 import { createLogger } from '../logging/logger.ts';
 import { createGate, type Tool, type ToolContext } from './gate.ts';
+import { ToolError } from './result.ts';
 import { createSession } from './session.ts';
 
 const secret = fakeSecrets.githubToken();
@@ -26,12 +27,14 @@ function setup(
     context: ToolContext,
   ) => Promise<Record<string, unknown>> | Record<string, unknown>,
   now?: () => number,
+  recordsCost = false,
 ) {
   const lines: string[] = [];
   let ran = 0;
   let broken = false;
   const tool: Tool = {
     name: 'made_up_tool',
+    recordsCost,
     inputSchema,
     resultSchema,
     run: (input, context) => {
@@ -313,5 +316,77 @@ describe('createGate', () => {
       message: expect.stringContaining('Ask for less') as unknown,
     });
     expect(over.record()).toMatchObject({ errorCode: 'result-too-large' });
+  });
+});
+
+describe('createGate: the cost of a call (GR-007)', () => {
+  const limit = {
+    code: 'made-up-limit',
+    message: 'A made-up limit. Ask less.',
+  };
+
+  it.each([
+    ['ends with its own error', new ToolError(limit), limit],
+    ['throws something unexpected', new Error(`boom ${secret}`), undefined],
+  ])('keeps what a tool paid before it %s', async (_, thrown, failure) => {
+    const { gate, record } = setup((_input, { addCost }) => {
+      addCost(0.25);
+      addCost(0.5);
+      throw thrown;
+    });
+
+    const result = await gate.call('made_up_tool', call);
+
+    expect(errorOf(result)).toEqual(
+      failure ?? expect.objectContaining({ code: 'internal-error' }),
+    );
+    expect(record()).toMatchObject({
+      costUsd: 0.75,
+      errorCode: failure?.code ?? 'internal-error',
+    });
+  });
+
+  it('sends only the code, the message and the retry time of its own error', async () => {
+    const known = { ...limit, retryAfterSeconds: 30 };
+    const withNote = { ...known, note: `see ${secret}` };
+    const { gate } = setup(() => {
+      throw new ToolError(withNote);
+    });
+
+    const result = await gate.call('made_up_tool', call);
+
+    expect(errorOf(result)).toEqual(known);
+    expect(result.content[0].text).not.toContain(secret);
+  });
+
+  it('records what a tool that costs money paid, when it ends well', async () => {
+    const { gate, record } = setup(
+      (_input, { addCost }) => {
+        addCost(0.25);
+        return ok();
+      },
+      undefined,
+      true,
+    );
+
+    await gate.call('made_up_tool', call);
+
+    expect(record()).toMatchObject({ outcome: 'ok', costUsd: 0.25 });
+  });
+
+  it.each([
+    ['paid nothing', call],
+    ['got bad input', { ...call, jobId: -1 }],
+    ['was refused its repository', { ...call, repository: 'evil/other' }],
+  ])('records 0 for a tool that costs money and %s', async (_, args) => {
+    const { gate, record } = setup(() => ok(), undefined, true);
+    await gate.call('made_up_tool', args);
+    expect(record()).toMatchObject({ costUsd: 0 });
+  });
+
+  it('records no cost for a tool that costs nothing', async () => {
+    const { gate, record } = setup(() => ok());
+    await gate.call('made_up_tool', call);
+    expect(record()).not.toHaveProperty('costUsd');
   });
 });
