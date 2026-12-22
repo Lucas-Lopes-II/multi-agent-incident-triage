@@ -223,7 +223,12 @@ created: 2026-12-18
     error as a job that doesn't exist.
   - A connection that breaks with an error that quotes the token and the URL shows neither of them,
     in the result or in the records.
-  - Refs: FR-003, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007.
+  - `list_failed_runs` over generated repositories, with a fixed seed: putting back the last job
+    that the size limit cut would not fit, and when runs are left out, one more run with no jobs
+    would not fit either. The generator also makes runs found in both the failure and the
+    timed-out lists, a job repeated in place of another, workflows that answer 404, and names full
+    of quotes and backslashes.
+  - Refs: FR-003, FR-004, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007, NFR-003.
 - [ ] **T19 · Secrets and instructions in the logs** —
       `test(002): attack the tools with secrets and injections`
   - Spec 001's secret cases, through every tool and in the records, and secrets planted in the
