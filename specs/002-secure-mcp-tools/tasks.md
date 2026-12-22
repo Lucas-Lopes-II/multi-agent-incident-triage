@@ -183,14 +183,26 @@ created: 2026-12-18
     The first pages of jobs and the workflows are asked at the same time, and so are the later
     pages of a run.
   - Refs: FR-004, FR-010, GR-001, GR-006, NFR-001, NFR-004.
-- [ ] **T16 · Failed runs tool** — `feat(002): offer list_failed_runs`
-  - `src/tools/list-failed-runs.ts`, with the optional branch. The result says when jobs were left
-    out, because of the number of pages, fewer different jobs than counted, or the size limit.
-    The name of a workflow can be `null`: its schema accepts that.
+- [x] **T16a · Failed runs tool** — `feat(002): offer list_failed_runs`
+  - `src/tools/list-failed-runs.ts`, with the optional branch of 1 to 255 characters. The result
+    says when jobs were left out of a run, because of the number of pages or fewer different jobs
+    than counted. The name of a workflow can be `null`: its schema accepts that, with a test that
+    has one such run next to a normal one. The event sits with the untrusted fields.
   - A run whose only failed job comes after the first 100 has an empty list of failed jobs. The
     result must not make it look like no job failed: it says that jobs were left out of that run.
   - Its description says that jobs stopped at their time limit are missing. Scenario 1.
-  - Refs: FR-004, FR-009, NFR-003.
+  - Refs: FR-003, FR-004, FR-009.
+- [ ] **T16b · Fit the size limit** — `feat(002): cut the failed runs to fit the size limit`
+  - `src/tools/list-failed-runs.ts`: keep every run and leave out failed jobs one at a time, the
+    last one of the run that keeps the most, the oldest run on a tie. Each run that lost one says
+    so. If the runs still don't fit with no jobs, leave out the oldest runs and say so.
+  - Tests: 10 runs of 100 failed jobs fit, and every run keeps some. Names full of characters that
+    JSON writes as `\u001c` leave out runs instead of an error. The size is counted as the gate
+    counts it. Over many generated repositories, with a fixed seed, each run's failed jobs are the
+    failed ones among the first 100 read, in order, or the first of them when the size limit left
+    some out, and a run says that jobs were left out exactly when some were, by the pages, the
+    counts or the size limit.
+  - Refs: FR-004, NFR-003.
 - [ ] **T17 · Explain tool** — `feat(002): offer explain_job with a limit per session`
   - `src/tools/explain-job.ts`: at most five jobs per session, the same report for the same job,
     and one explanation for two calls at the same time. A failed one counts.

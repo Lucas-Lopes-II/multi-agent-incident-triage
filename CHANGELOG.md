@@ -15,6 +15,9 @@ What changed for people who use this project, newest first. The format follows
 - The MCP server records every tool call at every `LOG_LEVEL`. When a record can't be written to its
   error output, the call ends with `internal-error` and a message that asks for a restart, and the
   server keeps running.
+- The MCP server offers `list_failed_runs`: the 10 newest runs of a repository that failed or timed
+  out, optionally on one branch, with their failed jobs. A run says when some of its jobs were not
+  read, so an empty list of failed jobs never looks like a run where none failed.
 
 ### Changed
 
