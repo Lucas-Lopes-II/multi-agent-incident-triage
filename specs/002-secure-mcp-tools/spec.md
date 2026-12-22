@@ -111,7 +111,9 @@ Every tool takes the repository as `owner/name`.
   at a time, from the run that keeps the most. IF the runs alone don't fit, THEN it SHALL leave out
   the oldest runs, say that runs were left out, and give the runs that are kept as many of their
   failed jobs as then fit, with the same cut. _Why:_ anyone who can push a branch, also from
-  a fork, chooses its name, and a name must not be able to make the call fail.
+  a fork, chooses its name, and a name must not be able to make the call fail. The tool's
+  description SHALL say that failed jobs, and then the oldest runs, can be left out to fit the size
+  limit, and how the result says so.
 - FR-005 — `read_job_log` SHALL return one page of at most 200 lines of a job's log, starting
   at a given line, or the last page when no line is given. Each line keeps its number in the
   full log. The result also gives the total number of lines and where the previous and next
@@ -310,6 +312,10 @@ No real repository, token or log is used.
   the runs alone don't fit, with long names full of characters that take more room in JSON, are
   the oldest runs left out, and the result says so (FR-004). The runs that are kept then get back
   as many failed jobs as fit, with the same cut, because the failed jobs are what the tool is for.
+- 2026-12-22 — _Does the description of `list_failed_runs` explain the size cut?_ Yes. Otherwise it
+  gives "at most 100 jobs are read" as the only reason why jobs are missing, and a model is likely
+  to ignore a field that no description mentions. `search_job_log` already says that it returns
+  fewer matches when the lines are long.
 
 ## Open questions
 
