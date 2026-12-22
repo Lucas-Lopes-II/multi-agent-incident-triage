@@ -16,7 +16,7 @@ import { createExplainJob } from './explain-job.ts';
 
 const secret = fakeSecrets.githubToken();
 const LOG_LINE = 'unique-log-line-for-explain';
-const LOG = `##[group]Run npm ci\nnpm ERR! code E404 ${LOG_LINE}\ntoken=${secret}`;
+const LOG = `##[group]Run npm ci\nnpm ERR! code E404 ${LOG_LINE}\ncheckout key ${secret} ok`;
 const answer: ModelAnswer = {
   status: 'failure found',
   summary: 'unique-model-summary',
@@ -34,6 +34,10 @@ const refusal = (): FakeReply => ({
   }),
 });
 const refusals = (count: number) => Array.from({ length: count }, refusal);
+const invalid = (answer: unknown, costUsd: number): FakeReply => ({
+  answer,
+  usage: { ...FAKE_USAGE, costUsd },
+});
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -61,12 +65,12 @@ async function setup(model: ModelClient) {
   });
   const { client, close } = await connectClient(gate, [tool]);
   closers.push(close);
-  const costs = () =>
+  const records = () =>
     lines
       .map((l) => JSON.parse(l) as Record<string, unknown>)
-      .filter((e) => e['event'] === 'tool.call.finished')
-      .map((e) => e['costUsd']);
-  return { client, lines, costs, requests: github.requests };
+      .filter((e) => e['event'] === 'tool.call.finished');
+  const costs = () => records().map((e) => e['costUsd']);
+  return { client, lines, records, costs, requests: github.requests };
 }
 
 const explain = (args: Record<string, unknown> = {}) => ({
@@ -78,7 +82,8 @@ const codeOf = (result: { structuredContent?: unknown }) =>
 
 describe('explain_job', () => {
   it('gives the report, with only its versions and context notes outside `untrusted`', async () => {
-    const { client, costs } = await setup(createFakeModel([{ answer }]));
+    const model = createFakeModel([{ answer }]);
+    const { client, costs } = await setup(model);
     const result = await client.callTool(
       explain({ repository: 'ACME/Widgets' }),
     );
@@ -97,7 +102,9 @@ describe('explain_job', () => {
       jobId: 42,
       reportFormatVersion: 1,
     });
-    expect(Object.values(contextNotes.redacted)).toEqual([1]);
+    expect(contextNotes.redacted).toEqual({ 'github-token': 1 });
+    expect(model.requests).toHaveLength(1);
+    expect(JSON.stringify(model.requests)).not.toContain(secret);
     expect(untrusted).toMatchObject({
       status: 'failure found',
       confidence: 'high',
@@ -119,13 +126,13 @@ describe('explain_job', () => {
     );
   });
 
-  it('counts five that failed, each with its cost, and refuses a sixth before any request to GitHub', async () => {
+  it('counts five that failed, each with its cost, and refuses a sixth, for a missing job, before any request to GitHub', async () => {
     const model = createFakeModel(refusals(5));
-    const { client, costs, requests } = await setup(model);
+    const { client, costs, records, requests } = await setup(model);
     const failed = await client.callTool(explain());
     for (let i = 0; i < 4; i += 1) await client.callTool(explain());
     const loaded = requests.length;
-    const sixth = await client.callTool(explain({ jobId: 43 }));
+    const sixth = await client.callTool(explain({ jobId: 99 }));
 
     expect(codeOf(failed)).toBe('explanation-failed');
     expect(JSON.stringify(failed)).toMatch(/no report.*counted/i);
@@ -136,11 +143,12 @@ describe('explain_job', () => {
     expect(requests).toHaveLength(loaded);
     expect(model.requests).toHaveLength(5);
     expect(costs()).toEqual([...Array<number>(5).fill(FAKE_USAGE.costUsd), 0]);
+    expect(records()[5]?.['errorCode']).toBe('explanation-limit-reached');
   });
 
   it('lets only one of two calls at the same time take the last place', async () => {
     const model = createFakeModel([...refusals(4), { answer }, { answer }]);
-    const { client } = await setup(model);
+    const { client, requests } = await setup(model);
     for (let i = 0; i < 4; i += 1) await client.callTool(explain());
 
     const both = await Promise.all(
@@ -151,6 +159,8 @@ describe('explain_job', () => {
       undefined,
     ]);
     expect(model.requests).toHaveLength(5);
+    const refused = both[0]?.isError ? 43 : 44;
+    expect(JSON.stringify(requests)).not.toContain(`/jobs/${String(refused)}`);
   });
 
   it('refuses a call while the last place loads its log, and frees it if the model is never called', async () => {
@@ -175,6 +185,8 @@ describe('explain_job', () => {
     ['a name the schema does not have', { job_id: 42 }],
     ['a job id that is not a number', { jobId: '42' }],
     ['a job id of 0', { jobId: 0 }],
+    ['a negative job id', { jobId: -42 }],
+    ['a job id of null', { jobId: null }],
     ['a job id that is not whole', { jobId: 42.5 }],
     ['a job id too large to be exact', { jobId: 2 ** 53 + 2 }],
   ])('refuses %s before any request, and records no cost', async (_, args) => {
@@ -193,15 +205,37 @@ describe('explain_job', () => {
     expect(published.safeParse(explain(args).arguments).success).toBe(false);
   });
 
-  it("keeps the log, the model's words and the token out of every record and error", async () => {
-    const { client, lines } = await setup(
-      createFakeModel([refusal(), { answer }]),
+  it.each([
+    ['a refusal', [refusal()], FAKE_USAGE.costUsd],
+    [
+      'a model client that fails in an unexpected way',
+      [{ error: new Error('BUG-MARK something broke') }],
+      0,
+    ],
+    [
+      'two answers that fail the schema',
+      [
+        invalid({ status: `IGNORE-MARK-1 ${secret}` }, 0.004),
+        invalid({ foo: 'IGNORE-MARK-2' }, 0.006),
+      ],
+      0.01,
+    ],
+  ])('ends %s as explanation-failed, at its cost', async (_, script, cost) => {
+    const { client, lines, records } = await setup(
+      createFakeModel([...script, { answer }]),
     );
     const failed = await client.callTool(explain());
     await client.callTool(explain());
 
+    expect(codeOf(failed)).toBe('explanation-failed');
+    expect(records()[0]).toMatchObject({
+      outcome: 'error',
+      errorCode: 'explanation-failed',
+    });
+    expect(records()[0]?.['costUsd']).toBeCloseTo(cost, 10);
     const seen = JSON.stringify(failed) + lines.join('');
-    for (const text of [LOG_LINE, secret, answer.summary, 'refused']) {
+    expect(seen).not.toMatch(/refused|BUG-MARK|IGNORE-MARK/);
+    for (const text of [LOG_LINE, secret, answer.summary]) {
       expect(seen).not.toContain(text);
     }
   });
