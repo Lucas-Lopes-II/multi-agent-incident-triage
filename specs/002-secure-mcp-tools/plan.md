@@ -255,7 +255,9 @@ need.
   and if the report is still too long, it cuts the longest texts until it fits.
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
-  be followed (GR-004).
+  be followed (GR-004). Until the first run of the tool-use eval (T26), no score depends on them,
+  so they stay at version 1 while tools are added and changed. Refused: a new version for each
+  task before T26, which would count versions that no eval ever measured.
 
 ## Project structure
 
