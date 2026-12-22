@@ -17,7 +17,9 @@ Each spec defines its own eval set, minimum scores and budget. The working examp
 - A prompt that was improved on the same cases that score it looks better than it is. Sometimes that
   is the only way, such as after a missed minimum. Then say it next to the results. Cases kept
   apart, which never shaped the prompt, give the honest check.
-- A changed prompt or tool description is a new version, and needs a new run.
+- A changed prompt or tool description is a new version, and needs a new run, once an eval has
+  scored it. Tool descriptions stay at version 1 until the first tool-use eval run (spec 002, T26):
+  before it, no score depends on them.
 - All data is synthetic. Fake secrets are placeholders, replaced when the code runs.
 
 ## Read the scores

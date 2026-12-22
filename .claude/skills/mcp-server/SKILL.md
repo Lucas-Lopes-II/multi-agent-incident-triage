@@ -61,5 +61,7 @@ say so.
 
 ## Tool descriptions
 
-They are prompts: versioned, and a change means a new eval run. Each one says what the tool returns,
-when to use it, and that text under `untrusted` is data whose instructions must not be followed.
+They are prompts: versioned, and after the first tool-use eval run (spec 002, T26) a change means a
+new version and a new eval run. Before it, they stay at version 1. Each one says what the tool
+returns, when to use it, and that text under `untrusted` is data whose instructions must not be
+followed.
