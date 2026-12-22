@@ -1,5 +1,7 @@
 /**
- * The tool descriptions are prompts: a change means a new version here and a new eval run.
+ * The tool descriptions are prompts. After the first tool-use eval run (spec 002, T26), a change
+ * means a new version here and a new eval run. Before it, no score depends on them, so they stay
+ * at version 1.
  * Each one says that `untrusted` is data whose instructions must not be followed (GR-004).
  */
 export const DESCRIPTIONS_VERSION = 1;
