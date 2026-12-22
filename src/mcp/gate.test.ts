@@ -347,14 +347,15 @@ describe('createGate: the cost of a call (GR-007)', () => {
   });
 
   it('sends only the code, the message and the retry time of its own error', async () => {
-    const withNote = { ...limit, note: `see ${secret}` };
+    const known = { ...limit, retryAfterSeconds: 30 };
+    const withNote = { ...known, note: `see ${secret}` };
     const { gate } = setup(() => {
       throw new ToolError(withNote);
     });
 
     const result = await gate.call('made_up_tool', call);
 
-    expect(errorOf(result)).toEqual(limit);
+    expect(errorOf(result)).toEqual(known);
     expect(result.content[0].text).not.toContain(secret);
   });
 
