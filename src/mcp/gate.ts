@@ -117,7 +117,11 @@ const FAILURES = {
  * here: the code and the message come from the error itself, so none can lose its message.
  */
 function knownFailure(error: unknown): ToolFailure | undefined {
-  if (error instanceof ToolError) return error.failure;
+  if (error instanceof ToolError) {
+    // Field by field, so nothing else that the object holds reaches the caller.
+    const { code, message, retryAfterSeconds } = error.failure;
+    return { code, message, retryAfterSeconds };
+  }
   if (error instanceof GithubRequestError || error instanceof JobLogError) {
     return {
       code: error.failure,
