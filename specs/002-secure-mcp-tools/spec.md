@@ -355,6 +355,23 @@ No real repository, token or log is used.
   though they are checked. Only the format version, the notes that the code writes about the
   context, and the tool's ids sit outside. Refused: the checked values outside as the tool's own
   facts, which FR-009's words don't allow.
+- 2026-12-22 — _Does an `explain_job` result carry the version of spec 001's report?_ Yes, next
+  to the tool's own format version. Both sit outside `untrusted`, with the context notes and the
+  tool's ids. A change to spec 001's report raises only its own version, so a client can tell
+  which part changed (FR-009). Refused: one version for both, which makes every change to spec
+  001's report a new version of a spec 002 tool.
+- 2026-12-22 — _What does a call get while the fifth explanation is still loading its log?_ The
+  limit's error, at once. A running explanation holds its place until it calls the model or
+  ends. If it ends first, for example because its log isn't found, the place is free again, and
+  a later call can take it. So the error says that five explanations were made or are running,
+  which stays true (NFR-002). Refused: making the call wait for the running one, which needs a
+  queue of waiting calls for a case that only calls made at the same time, at the limit, can meet.
+- 2026-12-22 — _Does the description of `explain_job` say what it costs?_ Yes: that each
+  explanation costs money, that a session makes at most five, that a try that fails counts too,
+  that asking again for a job already explained is free, and which tools are free instead. A
+  model is likely to ignore a limit that no description mentions, and it would learn about this
+  one only after its tries are used, as with the size cut of `list_failed_runs`. Refused: only
+  GR-004's sentence, with the limit only in the error messages.
 
 ## Open questions
 
