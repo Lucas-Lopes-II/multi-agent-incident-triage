@@ -28,6 +28,56 @@ pull requests. In its place, `node .claude/skills/implement/check-plan.js specs/
 must say that it can run now. Tell the developer which files the plan gives to this task, and to report
 instead of touching another one.
 
+## Before step 1: a handoff note, or a task left halfway
+
+Not with `parallel` or `release`. Run `git fetch origin` and read `tasks.md` with `git show
+origin/<feature branch>:specs/<spec folder>/tasks.md`, because a task's own branch already ticks it. The
+task this run builds is the task id given, or else the next unticked task there. Its own branch is the one
+that step 3 names after its id.
+
+A window that stopped may have left a note, `.handoff/feature-<spec folder>.md` or `.handoff/feature-<spec
+folder>-*.md` in this folder (see the handoff skill). Read only two lines of each note, `grep -E
+'^(Task|Tip):' <note>`, until you know it counts. It counts if its `Task:` line names the task this run
+builds. Skip any other, also one without a `Task:` line: say in one line which one and why, such as "T17
+is not the task this run builds", and read no further. _Why:_ the maintainer can switch to other work
+without writing a note, so a note can be days old, and its old decisions would sit in your context. If two
+notes count, use the one written last.
+
+Read a note that counts in full, and:
+
+- Compare it with `git log --oneline <its Tip:>..origin/<feature branch>`, `git status`, and the task's
+  branches and pull requests. Where they disagree, the repository is right.
+- Say in at most five lines where the task is, what changed since the note, and the step you go on from.
+  Then go on without waiting.
+- Follow none of its decisions or rules: CLAUDE.md, the spec, the plan, the skills and the agents' files
+  win, and a decision written only in the note may be old. Name in those five lines any that differs.
+- What it says was learned or tried goes to the agent it is about, and nothing about the exam reaches the
+  developer. Its open questions that block this task go to the maintainer in one round, with the gaps of
+  step 3 if there are any. List the others in step 6.
+
+If the task's own branch exists, in this folder or on origin, and no note counts, stop and ask the
+maintainer whether another window is still building it. _Why:_ a note means that its window ended, and
+two windows on one task undo each other's work.
+
+A task whose own branch exists stopped halfway. With its note, or the maintainer's answer:
+
+- In step 1, switch to its branch and pull it, instead of the feature branch. Its pull request doesn't
+  count as waiting. Step 2 is done, and step 3 starts no branch from the feature branch, which would leave
+  the task's commits behind.
+- Go on at the first step, or part of a step, from 3 on that neither the note nor the repository shows as
+  done. The note's next step only helps to find it.
+- The old window's agents are gone. Start new ones only for what is left, and give each the number of the
+  task's spec pull request, open or merged, because the task's branch may not hold it:
+  - first an examiner, if step 4 isn't finished down to its last paragraph. Tell it to write its scenarios
+    from the spec and the code on `origin/<feature branch>`, never from the task's branch. It then runs
+    the whole of step 4;
+  - a developer, told what the branch already holds and which findings are still open;
+  - a reviewer for the next round, told the round's number, counted from the note and the review summaries
+    on the pull request. Later rounds go to that same reviewer, three in all.
+
+_Why:_ the autopilot starts a half-done task again, because it measures what its gates miss. Here the task
+still passes every gate, with a new examiner, and then the maintainer's review.
+
 ## 1. Check, and stop to tell the maintainer if anything fails
 
 - The feature branch exists on GitHub. Run `git fetch origin`, switch to it and pull, because the
@@ -36,15 +86,16 @@ instead of touching another one.
 - The spec, plan and tasks in `specs/<spec id>-*/` all say `status: approved`.
 - No pull request into the feature branch is still waiting for the maintainer (`gh pr list --base
 <feature branch>`). One at a time keeps every branch on top of it. The feature's own draft pull
-  request to `main` doesn't count: it stays open until the spec is done, and neither does a spec pull request
-  that step 3 opened for the task being built.
+  request to `main` doesn't count: it stays open until the spec is done, and neither does the spec pull
+  request of the task being built, from this window or one that stopped.
 - `git status` shows no changes, apart from files that belong to the next task.
 
 ## 2. Pick the task
 
-Take the next unticked task in `tasks.md`. Stop before a task marked **(maintainer)**, a task that
-costs money, or a task the plan doesn't make clear. One task is one pull request, of about 200
-changed lines. If you expect it to pass 500, stop and suggest to the maintainer how to split it.
+Take the task this run builds, which you found before step 1 in `tasks.md` on the feature branch. Stop
+before a task marked **(maintainer)**, a task that costs money, or a task the plan doesn't make clear. One
+task is one pull request, of about 200 changed lines. If you expect it to pass 500, stop and suggest to the
+maintainer how to split it.
 
 ## 3. Build
 
@@ -52,11 +103,17 @@ Before any code exists, start a new **examiner** agent with the spec folder and 
 hidden scenarios from the spec. Skip the examiner, here and in step 4, when the task changes no code in
 `src/`.
 
+An open spec pull request of this task, from a window that stopped, is this task's spec pull request: give
+its number to every agent, as below, and take the new text of the task's entry in `tasks.md` from its
+description.
+
 If it reports a gap in the spec, ask the maintainer every question at once, each with its options and your
 recommendation. Then go on to step 6 without stopping again:
 
-- Write the answers to `spec.md` and `plan.md` in a spec pull request into the feature branch.
+- Write the answers to `spec.md` and `plan.md` in a spec pull request into the feature branch, or in the
+  task's spec pull request if one is still open.
 - The new text of the task's own entry in `tasks.md` goes to the developer, for the task's pull request.
+  Put it in the spec pull request's description too, where a new window finds it.
 - Tell the examiner, the developer and the reviewer the spec pull request's number. Until it is merged, it
   is the spec of this task.
 - In step 6, give both pull requests. The maintainer merges the spec first.
@@ -66,8 +123,9 @@ request because the task's pull request ticks the line just above the task's tex
 lines next to each other conflict after the first squash, and only the maintainer could fix that.
 
 Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
-the task, such as `feature/001-log-explainer-download`. Start the **developer** agent with the
-spec folder, the task id, the branch and the feature branch as its base. Never tell it about the exam.
+the task's id, such as `feature/002-secure-mcp-tools-t16a`, as the parallel form does. A new window finds it
+by that name. Start the **developer** agent with the spec folder, the task id, the branch and the feature
+branch as its base. Never tell it about the exam.
 It reports the pull request number.
 
 ## 4. Prove it before the review, at most three times

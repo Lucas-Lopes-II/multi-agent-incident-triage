@@ -28,7 +28,7 @@ const TAIL_BYTES = 4 * 1024 * 1024;
 const SURELY_HAS_AN_ANSWER = 100 * 1024;
 
 const NEXT_STEP =
-  'Run /handoff here, then open a new window and type /handoff resume.';
+  'Run /handoff here, then open a new window and type the command it gives.';
 
 /** The end of the file, because a long session's transcript has many megabytes. */
 function readTail(path) {
