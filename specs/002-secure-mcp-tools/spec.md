@@ -131,7 +131,11 @@ Every tool takes the repository as `owner/name`.
   nothing. The result says how many lines matched in total. IF the matches would pass the size
   limit (NFR-003), THEN the tool SHALL return fewer of them and say so.
 - FR-007 — `explain_job` SHALL return the spec 001 report for a job's log, with spec 001's
-  rules, guardrails and budgets. It is the only tool that calls a model.
+  rules, guardrails and budgets. It is the only tool that calls a model. Its evidence lines SHALL
+  be cleaned and cut like the lines of a page (FR-014), not quoted whole as in spec 001. IF the
+  report is still over the size limit (NFR-003), THEN its longest texts SHALL be cut until it
+  fits, each keeping its start and ending with a note that says how much was cut. _Why:_ a paid
+  report must never be refused for its size.
 - FR-008 — IF a job doesn't belong to the given repository, THEN the tool SHALL answer as if
   the job didn't exist.
 
@@ -143,7 +147,9 @@ Every tool takes the repository as `owner/name`.
   untrusted log can repeat its instructions.
 - FR-010 — IF something goes wrong (the job doesn't exist, GitHub refuses the token, a rate
   limit, a timeout), THEN the tool SHALL return an error that says what went wrong and what to
-  do. The server SHALL keep running.
+  do. The server SHALL keep running. IF an explanation ends without a report, THEN its error
+  SHALL say that no report was made and that the try counted toward the limit of the session
+  (NFR-002).
 - FR-011 — IF a log is larger than 50 MB, THEN the tools SHALL refuse it with a clear error, as
   spec 001 does.
 - FR-012 — The server SHALL reuse a log it has already downloaded for the rest of the session,
@@ -180,12 +186,14 @@ Every tool takes the repository as `owner/name`.
   names.
 - GR-007 — The server SHALL record every tool call as one log event, following the logging
   conventions: the tool, the repository, the duration, the size of the result, the outcome, and
-  for `explain_job` the cost. Records SHALL NOT contain log text or the token. The record SHALL
-  be written at every log level. IF it can't be written, THEN the call SHALL end with an error,
-  even if the tool worked or the call was already refused, and the server SHALL keep running.
-  That error SHALL say that the call could not be recorded and that the server needs a restart,
-  because trying again can't work. _Why:_ a call without its record must not look like a good
-  one.
+  for `explain_job` the cost that the call paid, also when it failed. When two calls share one
+  explanation (NFR-002), the call that started it has the cost and the other has none, so the
+  records add up to what was paid. Records SHALL NOT contain log text or the token. The record
+  SHALL be written at every log level. IF it can't be written, THEN the call SHALL end with an
+  error, even if the tool worked or the call was already refused, and the server SHALL keep
+  running. That error SHALL say that the call could not be recorded and that the server needs a
+  restart, because trying again can't work. _Why:_ a call without its record must not look like a
+  good one.
 
 ### Security suite
 
@@ -247,9 +255,12 @@ No real repository, token or log is used.
   one page. A larger run needs a second step, because only its first page says how many jobs
   there are.
 - NFR-002 — Cost: only `explain_job` costs money, with spec 001's limits per log. The server
-  explains at most five jobs per session. Asking again for a job it has explained returns the
-  same report, at no cost. IF a sixth job is asked, THEN the tool SHALL refuse with a clear
-  error.
+  makes at most five explanations per session, and an explanation counts when it calls the
+  model, even if it fails. Asking again for a job it has explained returns the same report, at
+  no cost. Asking again for a job whose explanation failed tries again, and that try counts. Two
+  calls for the same job at the same time share one explanation. IF a sixth explanation is
+  asked, THEN the tool SHALL refuse it before any request to GitHub, with an error that says
+  that the limit was reached and that the jobs already explained still answer.
 - NFR-003 — Size: no tool result over 20,000 characters. A result that the protocol sends in two
   forms, as data and as text, counts once, because a model normally reads only one.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
@@ -316,6 +327,34 @@ No real repository, token or log is used.
   gives "at most 100 jobs are read" as the only reason why jobs are missing, and a model is likely
   to ignore a field that no description mentions. `search_job_log` already says that it returns
   fewer matches when the lines are long.
+- 2026-12-22 — _What does the limit of `explain_job` count?_ Explanations that call the model,
+  not jobs (NFR-002). A job whose explanation failed can be asked again, because a timeout can
+  pass, and the new try counts, so a session never pays for more than five tries of spec 001's
+  pipeline. Refused: keeping the failure for the rest of the session, which leaves a passing
+  timeout with no second chance, and trying again without counting it, which leaves the cost with
+  no limit. The sixth explanation is refused before any request to GitHub, which saves requests
+  from the 60 a minute (NFR-004), so a missing job then gets the limit's error instead of "not
+  found".
+- 2026-12-22 — _Which record has the cost of a shared explanation?_ The call that started it.
+  The call that joined it records no cost, like a cached answer, so adding up the records gives
+  what was paid (GR-007). Refused: the whole cost in both records, which counts it twice, and
+  half in each, which no record of a single call can explain.
+- 2026-12-22 — _How does a text that was cut to fit show it?_ It keeps its start and ends with a
+  note of how much was cut, as a cut line does (FR-007, FR-014). Refused: one flag for the whole
+  report, which doesn't say which text is incomplete, and a cut with no mark, which makes an
+  incomplete text look complete. In `explain_job`, evidence lines follow FR-014 instead of spec
+  001's FR-005, which asks for the same text as the redacted log, because one line can pass the
+  20,000 characters by itself. The line numbers are still checked against the log.
+- 2026-12-22 — _Which errors are new for `explain_job`?_ Two: the limit of the session, and an
+  explanation that ended without a report (FR-010, NFR-002). Without them both would be an
+  internal error that says "try again later", which is wrong for the limit and says nothing about
+  the cost. Refused: one error for each problem of spec 001's pipeline (a timeout, a refusal, a
+  cut-off answer, an invalid one), because the caller does the same thing for each of them.
+- 2026-12-22 — _Which parts of an `explain_job` report are untrusted?_ All that the model chose,
+  as FR-009 says: the status, the category, the confidence and the cited line numbers too, even
+  though they are checked. Only the format version, the notes that the code writes about the
+  context, and the tool's ids sit outside. Refused: the checked values outside as the tool's own
+  facts, which FR-009's words don't allow.
 
 ## Open questions
 
