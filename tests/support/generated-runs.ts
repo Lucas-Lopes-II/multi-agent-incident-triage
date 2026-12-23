@@ -1,4 +1,4 @@
-// For the tests that check `list_failed_runs` over generated repositories.
+// For tests over generated data: seeded random numbers, and the fair cut of `list_failed_runs`.
 
 /** The same numbers on every run of the tests, so that a failure can be repeated. */
 export function seededRandom(seed: number) {

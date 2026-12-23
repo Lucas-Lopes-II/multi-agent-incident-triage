@@ -464,6 +464,65 @@ describe('list_failed_runs', () => {
       },
     );
 
+    it('keeps every run of a result of exactly the limit with no room for a job, and one character more leaves out the oldest run', async () => {
+      const wide = '\u001c'.repeat(200);
+      const twoDigits = newestFirst.map((id) => id + 10);
+      // JSON writes `\u001c` with six characters, so each branch stays under 200 characters.
+      const branch = (extra: number) =>
+        'b'.repeat(1 + (extra % 6)) + '\u001c'.repeat(Math.floor(extra / 6));
+      const listWith = async (extra: number[]) => {
+        const { list, textOf } = await setup({
+          failure: twoDigits.map((id, i) =>
+            run(id, { head_branch: branch(extra[i] ?? 0) }),
+          ),
+          workflows: { 7: wide },
+          jobs: Object.fromEntries(
+            twoDigits.map((id) => [id, { list: failedJobs(id, 1) }]),
+          ),
+        });
+        const { result, data } = await list();
+        expect(result.isError).not.toBe(true);
+        return { chars: textOf(result).length, data };
+      };
+
+      // Grow the branches until the runs, with no job, take exactly the limit.
+      const { data } = await listWith([]);
+      const bare = (listed: ListedRun) => ({
+        ...listed,
+        jobsLeftOut: true,
+        failedJobs: [],
+      });
+      let missing =
+        LIMIT - JSON.stringify({ ...data, runs: data.runs?.map(bare) }).length;
+      const extra = twoDigits.map(() => {
+        const grow = Math.min(missing, 1000);
+        missing -= grow;
+        return grow;
+      });
+      expect(missing).toBe(0);
+
+      const exact = await listWith(extra);
+      expect(exact.chars).toBe(LIMIT);
+      expect(exact.data.runsLeftOut).toBe(false);
+      expect(exact.data.runs?.map(({ id }) => id)).toEqual(twoDigits);
+      for (const listed of exact.data.runs ?? []) {
+        expect(listed).toMatchObject({ jobsLeftOut: true, failedJobs: [] });
+      }
+
+      extra[0] = (extra[0] ?? 0) + 1;
+      const over = await listWith(extra);
+      expect(over.chars).toBeLessThanOrEqual(LIMIT);
+      expect(over.data.runsLeftOut).toBe(true);
+      expect(over.data.runs?.map(({ id }) => id)).toEqual(
+        twoDigits.slice(0, 9),
+      );
+      // The runs that are kept have room for their jobs again.
+      for (const listed of over.data.runs ?? []) {
+        expect(listed).toMatchObject({ jobsLeftOut: false });
+        expect(ids(listed.failedJobs)).toEqual(ids(failedJobs(listed.id, 1)));
+      }
+    });
+
     it('keeps the first failed jobs read, over many generated repositories, and says exactly when any were left out', async () => {
       const random = seededRandom(20261222);
       const conclusions = [
