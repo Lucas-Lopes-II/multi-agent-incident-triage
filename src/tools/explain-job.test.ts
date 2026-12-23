@@ -17,6 +17,7 @@ import {
 } from '../model/client.ts';
 import { FAKE_USAGE, createFakeModel, type FakeReply } from '../model/fake.ts';
 import type { ModelAnswer } from '../report/schema.ts';
+import { RETRY_WAIT_MS } from '../explain.ts';
 import { MAX_EXPLANATIONS, createExplainJob } from './explain-job.ts';
 
 const secret = fakeSecrets.githubToken();
@@ -451,8 +452,34 @@ describe('explain_job', () => {
     expect(published.safeParse(explain(args).arguments).success).toBe(false);
   });
 
+  it('FR-009: waits before its second call, and records the cost of both calls', async () => {
+    const model = createFakeModel([invalid({ foo: 1 }, 0.004), { answer }]);
+    const { client, records, waits } = await setup(model);
+    const result = await client.callTool(explain());
+
+    expect(result.isError).not.toBe(true);
+    expect(model.requests).toHaveLength(2);
+    expect(waits).toEqual([RETRY_WAIT_MS]);
+    expect(records()[0]?.['costUsd']).toBeCloseTo(
+      0.004 + FAKE_USAGE.costUsd,
+      10,
+    );
+  });
+
   it.each([
     ['a refusal', [refusal()], FAKE_USAGE.costUsd],
+    [
+      'a refusal that the client marks as worth a retry',
+      [
+        {
+          error: new ModelCallError('refusal', 'refused', {
+            retryable: true,
+            usage: FAKE_USAGE,
+          }),
+        },
+      ],
+      FAKE_USAGE.costUsd,
+    ],
     [
       'a model client that fails in an unexpected way',
       [{ error: new Error('BUG-MARK something broke') }],
@@ -467,13 +494,14 @@ describe('explain_job', () => {
       0.01,
     ],
   ])('ends %s as explanation-failed, at its cost', async (_, script, cost) => {
-    const { client, lines, records } = await setup(
+    const { client, lines, records, waits } = await setup(
       createFakeModel([...script, { answer }]),
     );
     const failed = await client.callTool(explain());
     await client.callTool(explain());
 
     expect(codeOf(failed)).toBe('explanation-failed');
+    expect(waits).toHaveLength(script.length - 1);
     expect(records()[0]).toMatchObject({
       outcome: 'error',
       errorCode: 'explanation-failed',
