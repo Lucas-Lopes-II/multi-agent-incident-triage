@@ -260,7 +260,7 @@ created: 2026-12-18
 
 ## Phase 4 — Security suite
 
-- [ ] **T18 · Attacks on the input and on GitHub's answers** —
+- [x] **T18a · Attacks on the input and on GitHub's answers** —
       `test(002): attack repositories, arguments and GitHub errors`
   - `tests/security/`, through every tool: repositories that are not allowed and look-alikes, jobs
     of another repository, wrong types, negative and huge numbers, and overlong searches.
@@ -270,12 +270,15 @@ created: 2026-12-18
     error as a job that doesn't exist.
   - A connection that breaks with an error that quotes the token and the URL shows neither of them,
     in the result or in the records.
+  - Refs: FR-003, FR-004, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007, NFR-003.
+- [ ] **T18b · Failed runs over generated repositories** —
+      `test(002): attack list_failed_runs with generated repositories`
   - `list_failed_runs` over generated repositories, with a fixed seed: putting back the last job
     that the size limit cut would not fit, and when runs are left out, one more run with no jobs
     would not fit either. The generator also makes runs found in both the failure and the
     timed-out lists, a job repeated in place of another, workflows that answer 404, and names full
     of quotes and backslashes.
-  - Refs: FR-003, FR-004, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007, NFR-003.
+  - Refs: FR-004, FR-010, NFR-003.
 - [ ] **T19 · Secrets and instructions in the logs** —
       `test(002): attack the tools with secrets and injections`
   - Spec 001's secret cases, through every tool and in the records, and secrets planted in the
@@ -290,7 +293,17 @@ created: 2026-12-18
   - Measure the memory of the log cache, because its limit of 100 MB counts only the text, and the
     time of a search in a 50 MB log of empty lines, which took 3.6 s in one run. The maintainer
     decides if anything changes.
+  - Compare `search_job_log` with a plain count over generated logs, with a fixed seed. It was
+    left out of T14 because of its size.
   - Refs: FR-005, FR-006, FR-011, FR-012, FR-014, NFR-001, NFR-003.
+- [ ] **T20b · Retries over generated runs** — `test(001): check the retry rules over generated runs`
+  - Generated runs of failed model answers and their headers, with a fixed seed: the number of
+    calls, each wait and the final error follow FR-009. `seededRandom` is in
+    `src/tools/explain-job.test.ts`.
+  - The real model client in the pipeline, on canned HTTP answers: a refusal and a `retry-after`
+    reach the retry rule as the API sends them, in `src/model/anthropic.test.ts`.
+  - Left out of T17d because of its size.
+  - Refs: spec 001 FR-009; spec 002 FR-007.
 - [ ] **(maintainer)** Use the server on a real repository, from Claude Code or Claude Desktop, with
       a fine-grained token. Make at least 20 calls to the free tools, and check their times in the
       records against NFR-001. One explanation costs about US$0.002.
