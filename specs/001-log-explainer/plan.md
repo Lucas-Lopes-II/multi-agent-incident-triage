@@ -73,8 +73,8 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
   out the rest. Evidence still quotes the full line from the redacted log.
 - **We own the retry.** The SDK's automatic retries are off (`maxRetries: 0`), because they
   would add hidden calls beyond NFR-003. Our single retry covers an invalid answer, a timeout,
-  a refusal, a temporary API error and an answer that can't be read, such as a dropped
-  connection.
+  a temporary API error and an answer that can't be read, such as a dropped connection. A
+  refusal is never retried, and the retry waits first, as spec 002's plan says (task T17d).
 - **We own the time limit too.** The SDK's timeout stops counting when the response headers
   arrive, so a stalled body would wait forever. Our limit covers the whole call.
 - **Redaction is our own code.** There is one pattern per kind in GR-001. Each pattern has tests
