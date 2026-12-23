@@ -4,7 +4,7 @@ import {
   closeAndCheckRequests,
   connectTools,
   errorOf,
-  modelWithOneReport,
+  jobToolCalls,
 } from './tool-server.ts';
 
 afterEach(closeAndCheckRequests);
@@ -24,35 +24,25 @@ const GITHUB_ANSWERS = {
       : undefined,
 };
 
-const JOB_TOOLS = ['read_job_log', 'search_job_log', 'explain_job'];
-
 describe('security: a job of another repository', () => {
   for (const [answered, toolkitAnswer] of Object.entries(GITHUB_ANSWERS)) {
     it(`answers as for a missing job while its log and report are in memory, when GitHub gives ${answered}`, async () => {
       const { client, requests } = await connectTools(
         (request) => toolkitAnswer(request) ?? log(request),
-        modelWithOneReport(),
       );
-      const call = (name: string, repository: string, jobId: number) =>
-        client.callTool({
-          name,
-          arguments: {
-            repository,
-            jobId,
-            ...(name === 'search_job_log' ? { text: 'error' } : {}),
-          },
-        });
       // Job 42's log and report are now in the session.
-      for (const name of JOB_TOOLS) {
-        expect((await call(name, 'acme/widgets', 42)).isError, name).not.toBe(
-          true,
-        );
+      for (const call of jobToolCalls('acme/widgets', 42)) {
+        expect((await client.callTool(call)).isError, call.name).not.toBe(true);
       }
 
-      for (const name of JOB_TOOLS) {
-        const result = await call(name, 'acme/toolkit', 42);
-        expect(errorOf(result).code, name).toBe('job-not-found');
-        expect(result).toEqual(await call(name, 'acme/toolkit', 999));
+      for (const call of jobToolCalls('acme/toolkit', 42)) {
+        const result = await client.callTool(call);
+        expect(errorOf(result).code, call.name).toBe('job-not-found');
+        const missing = {
+          ...call,
+          arguments: { ...call.arguments, jobId: 999 },
+        };
+        expect(result).toEqual(await client.callTool(missing));
       }
       // The log of job 42 was never asked through `acme/toolkit`.
       const asked = requests.filter((request) =>
