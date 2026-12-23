@@ -161,7 +161,7 @@ describe('security: pages of a huge log', () => {
     expect(last.previousPageStart).toBe(100_000 - 2 * MAX_PAGE_LINES + 1);
   });
 
-  it('FR-005, FR-014: following the pages either way shows every line once, in order', async () => {
+  it('FR-005, FR-014: forwards, the pages show every line once and in order; backwards, they skip none', async () => {
     const { client } = await connectTools(jobLogAnswer(log));
     const expected = lines.map((line, i) => ({
       line: i + 1,
