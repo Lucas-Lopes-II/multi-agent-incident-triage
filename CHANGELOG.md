@@ -34,6 +34,10 @@ What changed for people who use this project, newest first. The format follows
 
 ### Changed
 
+- The explainer, and so `explain_job`, never sends a refused request again, and a refusal costs one
+  call. Any other retry waits 0.5 seconds first, or as long as the model's API asks, up to 10
+  seconds. When the API asks for longer or says not to retry, the run stops. The explainer's error
+  says why, and when to try again; `explain_job` answers `explanation-failed` as before.
 - `npm run eval:grade` shows the count behind each percentage, how many distinct failures are behind
   the failed jobs, and how many variants got the same answer as their base log.
 

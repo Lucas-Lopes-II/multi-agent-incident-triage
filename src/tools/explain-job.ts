@@ -4,7 +4,7 @@ import {
   keepStart,
   stripTimestamp,
 } from '../context/select.ts';
-import { explainRedactedLog } from '../explain.ts';
+import { explainRedactedLog, type ExplainOptions } from '../explain.ts';
 import { MAX_RESULT_CHARS } from '../job-log/page.ts';
 import { defineTool, type ToolContext } from '../mcp/gate.ts';
 import { FORMAT_VERSION, ToolError } from '../mcp/result.ts';
@@ -169,7 +169,7 @@ function fitSizeLimit(
  * soon as the pipeline returns, before anything can throw.
  */
 async function explain(
-  model: ModelClient,
+  explainer: Explainer,
   { session, repository, log, addCost }: ToolContext,
   jobId: number,
 ): Promise<Report> {
@@ -179,7 +179,10 @@ async function explain(
       session.explanations.held -= 1;
       throw error;
     });
-  const outcome = await explainRedactedLog(redacted, { model, logger: log });
+  const outcome = await explainRedactedLog(redacted, {
+    ...explainer,
+    logger: log,
+  });
   addCost(outcome.spent.costUsd);
   // Cut here, so the session keeps the cut report and a job always gets the same text.
   if (outcome.ok) {
@@ -201,7 +204,7 @@ async function explain(
  * (NFR-002). A failed explanation is dropped, so asking again is a new try.
  */
 function reportOf(
-  model: ModelClient,
+  explainer: Explainer,
   context: ToolContext,
   jobId: number,
 ): Promise<Report> {
@@ -216,7 +219,7 @@ function reportOf(
     throw new ToolError(LIMIT_REACHED);
   }
   explanations.held += 1;
-  const started = explain(model, context, jobId).catch((error: unknown) => {
+  const started = explain(explainer, context, jobId).catch((error: unknown) => {
     explanations.reports.delete(key);
     throw error;
   });
@@ -224,15 +227,21 @@ function reportOf(
   return started;
 }
 
+/** The model, and the wait before a retry, which tests replace so that they never sleep. */
+type Explainer = Pick<ExplainOptions, 'model' | 'wait'>;
+
 /** FR-007: spec 001's report for a job's log, at most five per session (NFR-002). */
-export function createExplainJob(model: ModelClient) {
+export function createExplainJob(
+  model: ModelClient,
+  { wait }: Pick<ExplainOptions, 'wait'> = {},
+) {
   return defineTool({
     name: 'explain_job',
     inputSchema,
     resultSchema,
     recordsCost: true,
     async run({ jobId }, context) {
-      const report = await reportOf(model, context, jobId);
+      const report = await reportOf({ model, wait }, context, jobId);
       return toResult(report, context.repository, jobId);
     },
   });

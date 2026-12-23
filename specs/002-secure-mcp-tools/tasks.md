@@ -245,12 +245,18 @@ created: 2026-12-18
     that fits, after one model call. A line cut twice has one note, and shorter texts stay whole.
     The size is counted as the gate counts it.
   - Refs: FR-007, FR-014, NFR-003.
-- [ ] **T17d · No retry after a refusal** — `feat(001): wait before a retry, and never retry a refusal`
-  - Before the code: the length of the wait, from the model API's documentation, goes into
-    `plan.md` through a spec pull request.
-  - `src/explain.ts`: a refusal ends the run without a second try. Any other retry waits first.
+- [x] **T17d · No retry after a refusal** — `feat(001): wait before a retry, and never retry a refusal`
+  - `src/model/anthropic.ts`: a refusal is not retryable. The client reads `retry-after` and
+    `x-should-retry` from a failed answer and passes them on with its error.
+  - `src/explain.ts`: a refusal ends the run without a second try, whatever the client says. Any
+    other retry waits 0.5 s, or a `retry-after` of 10 s or less. Above 10 s, or with
+    `x-should-retry: false`, the run stops with a clear error. The wait comes after the cost
+    check, and `model.call.retrying` logs it.
+  - Tests: a refusal makes one call and gives a clear error. Each wait, the cap, unreadable header
+    values and `x-should-retry` have a test, with a wait that the test controls. The tests that
+    expected a refusal to be retried change with FR-009.
   - A line under "Unreleased" in `CHANGELOG.md`.
-  - Refs: spec 001 FR-009, NFR-003.
+  - Refs: spec 001 FR-009, NFR-001, NFR-002, NFR-003; spec 002 FR-007.
 
 ## Phase 4 — Security suite
 

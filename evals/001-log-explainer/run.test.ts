@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { RETRY_WAIT_MS } from '../../src/explain.ts';
 import { ModelCallError } from '../../src/model/client.ts';
 import { FAKE_USAGE, createFakeModel } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
@@ -43,6 +44,8 @@ const evalCase = (
     tags: [],
   },
 });
+// The wait before a retry returns at once, so no test sleeps.
+const wait = () => Promise.resolve();
 const LOG =
   '##[group]Run npm ci\nnpm ERR! code E404\n##[error]Process completed with exit code 1.\n';
 
@@ -78,19 +81,32 @@ describe('the eval runner', () => {
   });
 
   it('counts the retry and the cost of a call that failed', async () => {
-    const refused = new ModelCallError('refusal', 'Declined.', {
+    // A cut-off answer is billed and retried; a refusal is never retried (FR-009).
+    const cutOff = new ModelCallError('cut-off', 'Cut off.', {
       retryable: true,
       usage: FAKE_USAGE,
     });
-    const model = createFakeModel([{ error: refused }, { answer }]);
-    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    const model = createFakeModel([{ error: cutOff }, { answer }]);
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd', { wait }))
+      .cases;
     expect(result).toMatchObject({ calls: 2, costUsd: FAKE_USAGE.costUsd * 2 });
+  });
+
+  it('FR-009: passes its wait on to the pipeline of each case', async () => {
+    const waits: number[] = [];
+    const model = createFakeModel([{ answer: 'x' }, { answer }, { answer }]);
+    const cases = [evalCase('a', LOG), evalCase('b', LOG)];
+    await runEval(cases, model, 'd', {
+      wait: (ms) => Promise.resolve(void waits.push(ms)),
+    });
+    expect(waits).toEqual([RETRY_WAIT_MS]);
   });
 
   it('records a run without a report instead of stopping', async () => {
     const bad = { answer: { nope: true } };
     const model = createFakeModel([bad, bad]);
-    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd', { wait }))
+      .cases;
     expect(result).toMatchObject({
       report: null,
       error: expect.stringMatching(/^NoReportError: \S+/) as string,

@@ -18,6 +18,12 @@ export const MAX_MODEL_CALLS = 2;
 /** The most one log may cost (NFR-002). */
 export const MAX_COST_USD = 0.1;
 
+/** The wait before the retry, as the model API's documentation starts its backoff (FR-009). */
+export const RETRY_WAIT_MS = 500;
+
+/** The longest `retry-after` that is waited for. It keeps a run near its p95 of 30 s (NFR-001). */
+export const MAX_RETRY_AFTER_SECONDS = 10;
+
 /** The run ended without a report. There is never a partial one (FR-009). */
 export class NoReportError extends Error {
   constructor(message: string, options: { cause: unknown }) {
@@ -29,6 +35,8 @@ export class NoReportError extends Error {
 export type ExplainOptions = {
   model: ModelClient;
   logger: RunLogger;
+  /** Waits before the retry. The default sleeps; a test passes one that returns at once. */
+  wait?: (ms: number) => Promise<void>;
 };
 
 export type Spent = { modelCalls: number; costUsd: number };
@@ -47,6 +55,8 @@ type Attempt =
       retryable: boolean;
       usage: ModelUsage | undefined;
       error: Error;
+      retryAfter?: string | undefined;
+      shouldRetry?: string | undefined;
     };
 
 /** Turns the text of one job log into a report, or throws: redact, select, call, check. */
@@ -80,7 +90,7 @@ export function explainRedactedLog(
 
 async function run(
   source: () => RedactedLog,
-  { model, logger }: ExplainOptions,
+  { model, logger, wait = sleep }: ExplainOptions,
 ): Promise<ExplainOutcome> {
   const startedAt = performance.now();
   const spent: Spent = { modelCalls: 0, costUsd: 0 };
@@ -90,7 +100,12 @@ async function run(
   });
 
   try {
-    const report = await explainRedacted(source(), model, logger, spent);
+    const report = await explainRedacted(source(), {
+      model,
+      logger,
+      wait,
+      spent,
+    });
     logger.info('run.finished', {
       outcome: report.status,
       ...spent,
@@ -122,9 +137,7 @@ export async function previewRequest(
 
 async function explainRedacted(
   log: RedactedLog,
-  model: ModelClient,
-  logger: RunLogger,
-  spent: Spent,
+  { model, logger, wait, spent }: Required<ExplainOptions> & { spent: Spent },
 ): Promise<Report> {
   const { request, facts } = await prepare(log, logger);
 
@@ -144,6 +157,14 @@ async function explainRedacted(
     if (result.ok) {
       return result.report;
     }
+    // Checked apart from the client's flag: a refused request is never sent again (FR-009).
+    if (result.outcome === 'refusal') {
+      throw new NoReportError(
+        `The model refused to explain this log, so no report was made and the request was ` +
+          `not sent again. ${result.error.message}`,
+        { cause: result.error },
+      );
+    }
     if (!result.retryable) {
       throw result.error;
     }
@@ -162,7 +183,39 @@ async function explainRedacted(
         { cause: result.error },
       );
     }
+    const waitMs = retryWaitMs(result);
+    logger.warn('model.call.retrying', { attempt: attempt + 1, waitMs });
+    await wait(waitMs);
   }
+}
+
+/**
+ * How long to wait before the retry: the API's `retry-after` when it asks for 10 seconds or
+ * less, otherwise 0.5 seconds. Throws when the API says not to retry, or asks for longer.
+ */
+function retryWaitMs({
+  retryAfter,
+  shouldRetry,
+  error,
+}: Extract<Attempt, { ok: false }>): number {
+  if (shouldRetry === 'false') {
+    throw new NoReportError(
+      `The Anthropic API said not to send this request again right away, so no report was made. This try: ${error.message}`,
+      { cause: error },
+    );
+  }
+  // Seconds only: an HTTP date or anything else that isn't a plain number gets the default.
+  const trimmed = retryAfter?.trim() ?? '';
+  const seconds = /^\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : 0;
+  if (seconds > MAX_RETRY_AFTER_SECONDS) {
+    throw new NoReportError(
+      `The Anthropic API asked for a wait of ${String(seconds)} seconds before another try, ` +
+        `more than the ${String(MAX_RETRY_AFTER_SECONDS)} that a run waits, so no report was ` +
+        `made. Try again in ${String(seconds)} seconds.`,
+      { cause: error },
+    );
+  }
+  return seconds > 0 ? Math.round(seconds * 1000) : RETRY_WAIT_MS;
 }
 
 /** Selects the context and builds the request, with the facts to check the answer. */
@@ -209,9 +262,23 @@ async function tryOnce(
     if (!(error instanceof ModelCallError)) {
       throw error;
     }
-    const { problem: outcome, retryable, usage } = error;
+    const {
+      problem: outcome,
+      retryable,
+      usage,
+      retryAfter,
+      shouldRetry,
+    } = error;
     spent.costUsd += usage?.costUsd ?? 0;
-    return { ok: false, outcome, retryable, usage, error };
+    return {
+      ok: false,
+      outcome,
+      retryable,
+      usage,
+      error,
+      retryAfter,
+      shouldRetry,
+    };
   }
   spent.costUsd += reply.usage.costUsd;
 
@@ -240,6 +307,12 @@ async function tryOnce(
     }
     return invalid(error);
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function since(startedAt: number): number {

@@ -32,6 +32,10 @@ export type ModelCallErrorOptions = {
   retryable: boolean;
   /** Set when the API answered, as with a refusal: those calls are billed and logged too. */
   usage?: ModelUsage;
+  /** The raw `retry-after` header of a failed answer, in seconds. The pipeline reads it. */
+  retryAfter?: string;
+  /** The raw `x-should-retry` header of a failed answer. The pipeline reads it. */
+  shouldRetry?: string;
   cause?: unknown;
 };
 
@@ -40,16 +44,20 @@ export class ModelCallError extends Error {
   readonly problem: ModelCallProblem;
   readonly retryable: boolean;
   readonly usage: ModelUsage | undefined;
+  readonly retryAfter: string | undefined;
+  readonly shouldRetry: string | undefined;
 
   constructor(
     problem: ModelCallProblem,
     message: string,
-    { retryable, usage, cause }: ModelCallErrorOptions,
+    { retryable, usage, retryAfter, shouldRetry, cause }: ModelCallErrorOptions,
   ) {
     super(message, { cause });
     this.name = 'ModelCallError';
     this.problem = problem;
     this.retryable = retryable;
     this.usage = usage;
+    this.retryAfter = retryAfter;
+    this.shouldRetry = shouldRetry;
   }
 }
