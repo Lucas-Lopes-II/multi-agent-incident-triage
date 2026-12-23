@@ -322,9 +322,36 @@ need.
   }
   ```
 
-- **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17d). The length of
-  the wait comes from the model API's documentation, checked when T17d starts and written here
-  before its code, in a spec pull request.
+- **A refusal is not retried, and a retry waits** (spec 001's FR-009, task T17d). The model API's
+  documentation, checked on 2026-12-23, says: wait the seconds of a `retry-after` header when a
+  failed answer has one, or else back off from 0.5 s up to 8 s, and follow `x-should-retry`,
+  because our client turns the SDK's own retries off. We retry once, so only the first step
+  applies:
+  - The wait is 0.5 s, with no randomness. When the failed answer has a `retry-after` of 10 s or
+    less, the wait is that long instead. Only seconds are read, not `retry-after-ms` or a date,
+    and a missing, unreadable, zero or negative value gives 0.5 s. Above 10 s there is no second
+    call: the run stops with an error that says when to try again. _Why:_ 10 s keeps a
+    rate-limited run near spec 001's p95 of 30 s (NFR-001).
+  - `x-should-retry: false` stops a retry that our rules allow. `true` never adds one, so a 400,
+    401, 408 or 409 stays final. A 429 without `retry-after`, as for the monthly spend cap, gets
+    its one retry after 0.5 s: it costs no money.
+  - The wait comes only right before the second call, after spec 001's check of US$0.10
+    (NFR-002), and a warn-level `model.call.retrying` event logs it first, in milliseconds. A
+    refusal, a final error, a second failure or a stop at the cost check ends the run at once.
+  - A refusal is stopped twice: the client marks it as not retryable, and the pipeline never
+    sends a refused request again, whatever that flag says. The error says that no report was
+    made and that the request was not sent again, and it keeps the refusal's category.
+  - The client reads both headers from the failed answer and passes them on with its error, and
+    the pipeline decides. Tests give the pipeline a wait that returns at once and records its
+    length, so no test sleeps.
+  - `explain_job` keeps its fixed `explanation-failed` message, and a failed try still counts as
+    one of the five (NFR-002).
+
+  Refused: a random wait like the SDK's, which needs a random source in the tests for a single
+  retry; ignoring `retry-after`, since the docs say that an earlier retry may fail; following any
+  `retry-after`, which could keep a run waiting for an hour; and a cap of 30 s, which takes a run
+  well past the p95 of 30 s.
+
 - **Tool descriptions are prompts.** They live in one versioned file, and a change means a new
   version and a new eval run. Each one says that `untrusted` can hold instructions that must not
   be followed (GR-004). `explain_job`'s also says that each explanation costs money, that a
