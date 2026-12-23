@@ -200,7 +200,7 @@ function retryWaitMs({
 }: Extract<Attempt, { ok: false }>): number {
   if (shouldRetry === 'false') {
     throw new NoReportError(
-      `The Anthropic API said not to try again, so no report was made. This try: ${error.message}`,
+      `The Anthropic API said not to send this request again right away, so no report was made. This try: ${error.message}`,
       { cause: error },
     );
   }

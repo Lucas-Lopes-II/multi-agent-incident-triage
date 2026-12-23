@@ -217,7 +217,7 @@ describe('explainLog', () => {
     expect(calls).toBe(1);
     expect(waits).toEqual([]);
     expect(error).toBeInstanceOf(NoReportError);
-    expect((error as Error).message).toMatch(/not to try again/);
+    expect((error as Error).message).toMatch(/not to send this request again/);
   });
 
   it('FR-009: x-should-retry: true never retries a final error', async () => {
@@ -319,13 +319,13 @@ describe('explainLog: the cost of a run', () => {
   });
 
   it('NFR-002: adds up the cost of every try', async () => {
-    const timedOut = new ModelCallError('cut-off', 'The answer was cut off.', {
+    const cutOff = new ModelCallError('cut-off', 'The answer was cut off.', {
       retryable: true,
       usage: costing(0.01),
     });
 
     const { events } = await explainWith([
-      { error: timedOut },
+      { error: cutOff },
       { answer: validAnswer, usage: costing(0.02) },
     ]);
 
