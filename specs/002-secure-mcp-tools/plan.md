@@ -274,10 +274,19 @@ need.
   paid call would lose, and the cost only in the `model.call.finished` events, which GR-007
   doesn't allow.
 - **A paid report always fits.** Spec 001 quotes evidence lines whole, and one line can pass the
-  20,000 characters by itself. `explain_job` cleans and cuts them like every other line (FR-014),
-  and if the report is still too long, it cuts the longest text, then the next, until it fits.
-  Each cut text keeps its start and ends with a note in the same form as a cut line's (FR-007).
-  The session keeps the cut report, so the same job always gets the same text.
+  20,000 characters by itself. `explain_job` cleans and cuts them like every other line (FR-014).
+  If the report is still too long, it cuts its free texts in `untrusted`: `summary`, `failedStep`,
+  `cause`, each evidence line's `text`, and each next step's `action` and `reason`. The status,
+  the category and the confidence come from fixed lists and are never cut, nor is anything
+  outside `untrusted`. Each text is measured as the gate counts it (NFR-003), escapes included.
+  The longest is cut down to the size of the next longest, then both down to the third, and so
+  on; the last cut removes just enough to fit (FR-007). Each cut text keeps its start and ends
+  with one note of how many characters are missing: `… [line cut: N more characters]` on an
+  evidence line, counted from the whole line in the log, also when it was cut twice, and
+  `… [text cut: N more characters]` on a text from the model. Characters are counted and cut as
+  in a cut line, so a cut never splits an emoji in two. The session keeps the cut report, so the
+  same job always gets the same text. Refused: cutting the longest text just enough to fit, which
+  can leave it almost empty while the others stay whole, and a second note on a line cut twice.
 - **The report of `explain_job` is untrusted,** all but its format version and the notes that the
   code writes about the context: the model chose the status, the category, the confidence and the
   cited lines, even though they are checked (FR-009). The repository and the job id sit outside,
