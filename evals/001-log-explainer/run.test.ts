@@ -78,11 +78,12 @@ describe('the eval runner', () => {
   });
 
   it('counts the retry and the cost of a call that failed', async () => {
-    const refused = new ModelCallError('refusal', 'Declined.', {
+    // A cut-off answer is billed and retried; a refusal is never retried (FR-009).
+    const cutOff = new ModelCallError('cut-off', 'Cut off.', {
       retryable: true,
       usage: FAKE_USAGE,
     });
-    const model = createFakeModel([{ error: refused }, { answer }]);
+    const model = createFakeModel([{ error: cutOff }, { answer }]);
     const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
     expect(result).toMatchObject({ calls: 2, costUsd: FAKE_USAGE.costUsd * 2 });
   });

@@ -49,10 +49,14 @@ function messageResponse({
   });
 }
 
-function errorResponse(status: number, type: string): Response {
+function errorResponse(
+  status: number,
+  type: string,
+  headers: Record<string, string> = {},
+): Response {
   return Response.json(
     { type: 'error', error: { type, message: 'Something went wrong.' } },
-    { status },
+    { status, headers },
   );
 }
 
@@ -169,7 +173,7 @@ describe('createAnthropicModel', () => {
     expect(error).toMatchObject({ problem: 'api-error', retryable: true });
   });
 
-  it('FR-009: a refusal is a failed try, and its billed usage is kept', async () => {
+  it('FR-009: a refusal is never worth a retry, and its billed usage is kept', async () => {
     const { model } = modelWith(() =>
       messageResponse({
         text: '',
@@ -182,7 +186,7 @@ describe('createAnthropicModel', () => {
 
     expect(error).toMatchObject({
       problem: 'refusal',
-      retryable: true,
+      retryable: false,
       usage: { inputTokens: 30_000, outputTokens: 2_000, costUsd: 0.004 },
     });
   });
@@ -285,6 +289,39 @@ describe('createAnthropicModel', () => {
     const error = await failure(model.explain(request));
 
     expect(error).toMatchObject({ problem: 'api-error', retryable: true });
+  });
+
+  it.each([
+    [429, 'rate_limit_error', true],
+    [529, 'overloaded_error', true],
+    [400, 'invalid_request_error', false],
+  ])(
+    'FR-009: passes on retry-after and x-should-retry of a failed answer (HTTP %i)',
+    async (status, type, retryable) => {
+      const { model } = modelWith(() =>
+        errorResponse(status, type, {
+          'retry-after': '7',
+          'x-should-retry': 'false',
+        }),
+      );
+
+      const error = await failure(model.explain(request));
+
+      expect(error).toMatchObject({
+        retryable,
+        retryAfter: '7',
+        shouldRetry: 'false',
+      });
+    },
+  );
+
+  it('FR-009: passes on no header that the failed answer does not have', async () => {
+    const { model } = modelWith(() => errorResponse(429, 'rate_limit_error'));
+
+    const error = await failure(model.explain(request));
+
+    expect(error.retryAfter).toBeUndefined();
+    expect(error.shouldRetry).toBeUndefined();
   });
 
   it('FR-009: a network error is worth a retry', async () => {

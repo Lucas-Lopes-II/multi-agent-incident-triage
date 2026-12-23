@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { explainLog, explainRedactedLog } from './explain.ts';
+import { NoReportError, explainLog, explainRedactedLog } from './explain.ts';
 import { createLogger } from './logging/logger.ts';
 import { ModelCallError } from './model/client.ts';
 import { FAKE_USAGE, createFakeModel, type FakeReply } from './model/fake.ts';
@@ -29,7 +29,7 @@ const answer: ModelAnswer = {
 function options(script: readonly FakeReply[]) {
   const model = createFakeModel(script);
   const logger = createLogger({ destination: { write: () => undefined } });
-  return { model, logger };
+  return { model, logger, wait: () => Promise.resolve() };
 }
 
 // The type tests below do on purpose what the lint rules warn about: they build a value that
@@ -89,9 +89,10 @@ describe('explainRedactedLog', () => {
 
     expect(outcome).toEqual({
       ok: false,
-      error: failure,
+      error: expect.any(NoReportError) as unknown,
       spent: { modelCalls: 1, costUsd: FAKE_USAGE.costUsd },
     });
+    expect(!outcome.ok && (outcome.error as Error).cause).toBe(failure);
   });
 
   it('GR-007: keeps the cost of a paid answer when checking it throws something unexpected', async () => {

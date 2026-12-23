@@ -93,7 +93,8 @@ export function createAnthropicModel({
         throw new ModelCallError(
           'refusal',
           `The model declined to answer${category ? ` (category: ${category})` : ''}.`,
-          { retryable: true, usage },
+          // The same request is likely to be refused again, at a cost each time (FR-009).
+          { retryable: false, usage },
         );
       }
       if (
@@ -174,7 +175,7 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       'The Anthropic API rejected the API key. Check ANTHROPIC_API_KEY.',
-      { retryable: false, cause: error },
+      { retryable: false, ...retryHeaders(error), cause: error },
     );
   }
   if (
@@ -184,7 +185,7 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       `The Anthropic API is busy or failing (HTTP ${String(error.status)}). Try again in a few minutes.`,
-      { retryable: true, cause: error },
+      { retryable: true, ...retryHeaders(error), cause: error },
     );
   }
   if (error instanceof Anthropic.APIError) {
@@ -194,8 +195,17 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       `The Anthropic API refused the request (HTTP ${String(error.status)})${reason}`,
-      { retryable: false, cause: error },
+      { retryable: false, ...retryHeaders(error), cause: error },
     );
   }
   return error;
+}
+
+// Our client turns the SDK's retries off, so the API's advice on when to try again is passed
+// on as it came, and the pipeline decides (FR-009).
+function retryHeaders({ headers }: { headers: Headers | undefined }) {
+  return {
+    retryAfter: headers?.get('retry-after') ?? undefined,
+    shouldRetry: headers?.get('x-should-retry') ?? undefined,
+  };
 }

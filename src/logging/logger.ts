@@ -7,6 +7,7 @@ export type EventName =
   | 'log.redacted'
   | 'context.selected'
   | 'model.call.finished'
+  | 'model.call.retrying'
   | 'tool.call.finished'
   | 'run.finished';
 
