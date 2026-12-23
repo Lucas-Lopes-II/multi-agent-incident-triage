@@ -24,6 +24,9 @@ What changed for people who use this project, newest first. The format follows
 - The MCP server offers `explain_job`: spec 001's report for a job's log, with everything that the
   model wrote under `untrusted`. A session makes at most five explanations, a failed one counts,
   and each call's record has the cost it paid.
+- `explain_job` gives a job already explained the same report again at no cost, also after the
+  limit is reached, and two calls for the same job at the same time share one explanation. A job
+  whose explanation failed is tried again.
 
 ### Changed
 
