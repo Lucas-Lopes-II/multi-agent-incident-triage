@@ -140,7 +140,11 @@ async function setup(
         : answers.map((a) => a(request)).find(Boolean),
   });
   const lines: string[] = [];
-  const tool = createExplainJob(model);
+  // Every wait before a retry, instead of a real sleep.
+  const waits: number[] = [];
+  const tool = createExplainJob(model, {
+    wait: (ms) => Promise.resolve(void waits.push(ms)),
+  });
   const gate = createGate({
     session: createSession({ token: secret, fetch: github.fetch }),
     tools: [tool],
@@ -160,7 +164,8 @@ async function setup(
       .filter((e) => e['event'] === name);
   const records = () => events('tool.call.finished');
   const costs = () => records().map((e) => e['costUsd']);
-  return { client, lines, events, records, costs, requests: github.requests };
+  const { requests } = github;
+  return { client, lines, events, records, costs, requests, waits };
 }
 
 const explain = (args: Record<string, unknown> = {}) => ({

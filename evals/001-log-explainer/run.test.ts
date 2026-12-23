@@ -43,6 +43,8 @@ const evalCase = (
     tags: [],
   },
 });
+// The wait before a retry returns at once, so no test sleeps.
+const wait = () => Promise.resolve();
 const LOG =
   '##[group]Run npm ci\nnpm ERR! code E404\n##[error]Process completed with exit code 1.\n';
 
@@ -84,14 +86,16 @@ describe('the eval runner', () => {
       usage: FAKE_USAGE,
     });
     const model = createFakeModel([{ error: cutOff }, { answer }]);
-    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd', { wait }))
+      .cases;
     expect(result).toMatchObject({ calls: 2, costUsd: FAKE_USAGE.costUsd * 2 });
   });
 
   it('records a run without a report instead of stopping', async () => {
     const bad = { answer: { nope: true } };
     const model = createFakeModel([bad, bad]);
-    const [result] = (await runEval([evalCase('a', LOG)], model, 'd')).cases;
+    const [result] = (await runEval([evalCase('a', LOG)], model, 'd', { wait }))
+      .cases;
     expect(result).toMatchObject({
       report: null,
       error: expect.stringMatching(/^NoReportError: \S+/) as string,

@@ -1,7 +1,11 @@
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { explainLog, previewRequest } from '../../src/explain.ts';
+import {
+  explainLog,
+  previewRequest,
+  type ExplainOptions,
+} from '../../src/explain.ts';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createAnthropicModel, MODEL } from '../../src/model/anthropic.ts';
 import { ModelCallError, type ModelClient } from '../../src/model/client.ts';
@@ -113,9 +117,13 @@ export async function assertNoPreviousRun(base: string): Promise<void> {
   }
 }
 
+/** The wait before a retry, which tests replace so that they never sleep. */
+type EvalOptions = Pick<ExplainOptions, 'wait'>;
+
 export async function runCase(
   { id, log, secrets }: EvalCase,
   model: ModelClient,
+  { wait }: EvalOptions = {},
 ): Promise<CaseResult> {
   const { client, seen } = metered(model);
   const logger = createLogger({ level: 'error' });
@@ -123,7 +131,7 @@ export async function runCase(
   let report: CaseResult['report'] = null;
   let error: string | undefined;
   try {
-    report = await explainLog(log, { model: client, logger });
+    report = await explainLog(log, { model: client, logger, wait });
   } catch (caught) {
     error = describeError(caught);
   }
@@ -146,11 +154,12 @@ export async function runEval(
   cases: EvalCase[],
   model: ModelClient,
   date: string,
+  options: EvalOptions = {},
 ): Promise<EvalResults> {
   const results: CaseResult[] = [];
   // One at a time, so the latency of each case is its own.
   for (const evalCase of cases) {
-    results.push(await runCase(evalCase, model));
+    results.push(await runCase(evalCase, model, options));
   }
   return {
     date,
