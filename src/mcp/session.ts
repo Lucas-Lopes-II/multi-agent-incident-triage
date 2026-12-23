@@ -6,9 +6,17 @@ import {
 } from '../github/request-limit.ts';
 import { createLogCache, type LogCache } from '../job-log/cache.ts';
 import { loadJobLog } from '../job-log/load.ts';
+import type { Report } from '../report/schema.ts';
 
-/** NFR-002: the places of the session's explanations that called the model, or still may. */
-export type Explanations = { held: number };
+/**
+ * NFR-002: the places of the session's explanations that called the model, or still may, and
+ * the report of each job, kept once it is made or while it is being made. A failed one is not
+ * kept, so asking again tries again.
+ */
+export type Explanations = {
+  held: number;
+  reports: Map<string, Promise<Report>>;
+};
 
 /**
  * The state of one session (plan: "the state of a session is one object"): the GitHub client,
@@ -40,5 +48,10 @@ export function createSession(options: SessionOptions): Session {
   const logs = createLogCache({
     load: (repository, jobId) => loadJobLog(github, repository, jobId),
   });
-  return { github, requests, logs, explanations: { held: 0 } };
+  return {
+    github,
+    requests,
+    logs,
+    explanations: { held: 0, reports: new Map() },
+  };
 }

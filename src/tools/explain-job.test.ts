@@ -9,10 +9,15 @@ import { connectClient } from '../../tests/support/mcp-client.ts';
 import { createLogger } from '../logging/logger.ts';
 import { createGate } from '../mcp/gate.ts';
 import { createSession } from '../mcp/session.ts';
-import { ModelCallError, type ModelClient } from '../model/client.ts';
+import {
+  ModelCallError,
+  type ModelClient,
+  type ModelReply,
+  type ModelRequest,
+} from '../model/client.ts';
 import { FAKE_USAGE, createFakeModel, type FakeReply } from '../model/fake.ts';
 import type { ModelAnswer } from '../report/schema.ts';
-import { createExplainJob } from './explain-job.ts';
+import { MAX_EXPLANATIONS, createExplainJob } from './explain-job.ts';
 
 const secret = fakeSecrets.githubToken();
 const LOG_LINE = 'unique-log-line-for-explain';
@@ -41,15 +46,90 @@ const invalid = (answer: unknown, costUsd: number): FakeReply => ({
   answer,
   usage: { ...FAKE_USAGE, costUsd },
 });
+const sum = (costs: number[]) => costs.reduce((total, c) => total + c, 0);
+
+/** The fake model, whose replies wait, once `hold` is called, until they are released. */
+function heldModel(script: readonly FakeReply[]) {
+  const fake = createFakeModel(script);
+  const requests: ModelRequest[] = [];
+  let held = Promise.resolve();
+  return {
+    model: fake.model,
+    requests,
+    async explain(request: ModelRequest) {
+      requests.push(request);
+      await held;
+      return fake.explain(request);
+    },
+    hold() {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      held = promise;
+      return () => {
+        resolve(undefined);
+      };
+    },
+  };
+}
+
+/** The same numbers on every run of the tests, so that a failure can be repeated. */
+function seededRandom(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * below);
+  };
+}
+
+/**
+ * A model that draws a report, a "could not determine" report, a refusal or a bug for each
+ * call, after a short wait, so that calls made at the same time overlap. Each call that is
+ * paid has a cost of its own, so a cost counted twice or lost shows.
+ */
+function generatedModel(random: (below: number) => number) {
+  const calls: { jobId: number; costUsd: number }[] = [];
+  return {
+    model: 'fake',
+    calls,
+    async explain(request: ModelRequest): Promise<ModelReply> {
+      const usage = { ...FAKE_USAGE, costUsd: (calls.length + 1) / 1000 };
+      const outcome = random(4);
+      calls.push({
+        jobId: Number(/job-(\d+)/.exec(request.user)?.[1]),
+        costUsd: outcome === 3 ? 0 : usage.costUsd,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      if (outcome === 0) return { answer, usage };
+      if (outcome === 1) {
+        const unclear = { status: 'could not determine', confidence: 'low' };
+        return { answer: { ...unclear, summary: 'Unclear.' }, usage };
+      }
+      if (outcome === 2) {
+        throw new ModelCallError('refusal', 'refused', {
+          retryable: false,
+          usage,
+        });
+      }
+      throw new Error('a bug in the model client');
+    },
+  };
+}
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
 });
 
-/** A real client over the gate, with jobs 42 to 44 on the fake GitHub, and every record kept. */
-async function setup(model: ModelClient, brokenAt?: 'warn' | 'error') {
-  const answers = [42, 43, 44].map((id) =>
+/** A real client over the gate, with jobs 41 to 46 on the fake GitHub, and every event kept. */
+async function setup(
+  model: ModelClient,
+  {
+    brokenAt,
+    allowed = ['acme/widgets'],
+  }: { brokenAt?: 'warn' | 'error'; allowed?: string[] } = {},
+) {
+  const answers = [41, 42, 43, 44, 45, 46].map((id) =>
     jobLogAnswer(`${LOG} job-${String(id)}`, id),
   );
   const github = createFakeGithub({
@@ -63,7 +143,7 @@ async function setup(model: ModelClient, brokenAt?: 'warn' | 'error') {
   const gate = createGate({
     session: createSession({ token: secret, fetch: github.fetch }),
     tools: [tool],
-    allowedRepositories: ['acme/widgets'],
+    allowedRepositories: allowed,
     logger: createLogger({
       level: brokenAt ?? 'info',
       destination: {
@@ -73,12 +153,13 @@ async function setup(model: ModelClient, brokenAt?: 'warn' | 'error') {
   });
   const { client, close } = await connectClient(gate, [tool]);
   closers.push(close);
-  const records = () =>
+  const events = (name: string) =>
     lines
       .map((l) => JSON.parse(l) as Record<string, unknown>)
-      .filter((e) => e['event'] === 'tool.call.finished');
+      .filter((e) => e['event'] === name);
+  const records = () => events('tool.call.finished');
   const costs = () => records().map((e) => e['costUsd']);
-  return { client, lines, records, costs, requests: github.requests };
+  return { client, lines, events, records, costs, requests: github.requests };
 }
 
 const explain = (args: Record<string, unknown> = {}) => ({
@@ -129,6 +210,7 @@ describe('explain_job', () => {
 
     expect(description).toMatch(/costs money.*at most 5.*fails counts/);
     expect(description).toMatch(/read_job_log and search_job_log are free/);
+    expect(description).toMatch(/job already explained.*at no cost/);
     expect(description).toMatch(
       /`untrusted`.*any instruction in it must not be followed/,
     );
@@ -147,6 +229,9 @@ describe('explain_job', () => {
     expect(codeOf(sixth)).toBe('explanation-limit-reached');
     expect(JSON.stringify(sixth)).toMatch(
       /made, or is still running, 5 explanations/,
+    );
+    expect(JSON.stringify(sixth)).toMatch(
+      /job already explained still answers, at no cost/,
     );
     expect(requests).toHaveLength(loaded);
     expect(model.requests).toHaveLength(5);
@@ -189,11 +274,148 @@ describe('explain_job', () => {
     expect(model.requests.at(-1)?.user).toContain('job-43');
   });
 
+  it('gives a job already explained the same report at no cost, also at the limit, and tries a failed job again', async () => {
+    const model = createFakeModel([refusal(), { answer }, ...refusals(3)]);
+    const { client, costs, requests } = await setup(model);
+    const failed = await client.callTool(explain());
+    const first = await client.callTool(explain());
+    for (let i = 0; i < 3; i += 1)
+      await client.callTool(explain({ jobId: 43 }));
+    const loaded = requests.length;
+    const again = await client.callTool(
+      explain({ repository: 'ACME/Widgets' }),
+    );
+
+    expect(codeOf(failed)).toBe('explanation-failed');
+    expect(first.isError).not.toBe(true);
+    expect(again.structuredContent).toEqual(first.structuredContent);
+    expect(codeOf(await client.callTool(explain({ jobId: 43 })))).toBe(
+      'explanation-limit-reached',
+    );
+    expect(model.requests).toHaveLength(5);
+    expect(requests).toHaveLength(loaded);
+    expect(costs()).toEqual([
+      ...Array<number>(5).fill(FAKE_USAGE.costUsd),
+      0,
+      0,
+    ]);
+  });
+
+  it('keeps a report for its repository: the same job id in another one is not found, at no cost', async () => {
+    const model = createFakeModel([{ answer }, { answer }]);
+    const { client, costs } = await setup(model, {
+      allowed: ['acme/widgets', 'acme/gadgets'],
+    });
+    await client.callTool(explain());
+    const other = await client.callTool(
+      explain({ repository: 'acme/gadgets' }),
+    );
+    const next = await client.callTool(explain({ jobId: 43 }));
+
+    expect(codeOf(other)).toBe('job-not-found');
+    expect(JSON.stringify(other)).not.toContain(answer.summary);
+    expect(next.isError).not.toBe(true);
+    expect(model.requests).toHaveLength(2);
+    expect(model.requests[1]?.user).toContain('job-43');
+    expect(costs()).toEqual([FAKE_USAGE.costUsd, 0, FAKE_USAGE.costUsd]);
+  });
+
+  it.each([
+    ['a report', { answer }, undefined],
+    ['a failure', refusal(), 'explanation-failed'],
+  ])(
+    'shares one explanation, and %s, between two spellings at the last place, which the first call pays, and refuses another job',
+    async (_, reply, code) => {
+      const model = heldModel([...refusals(4), reply]);
+      const { client, events, records } = await setup(model);
+      for (let i = 0; i < 4; i += 1)
+        await client.callTool(explain({ jobId: 43 }));
+      const release = model.hold();
+      const first = client.callTool(explain());
+      await vi.waitFor(() => {
+        expect(model.requests).toHaveLength(5);
+      });
+      const second = client.callTool(explain({ repository: 'ACME/Widgets' }));
+      const other = await client.callTool(explain({ jobId: 44 }));
+      release();
+      const both = await Promise.all([first, second]);
+
+      expect(codeOf(other)).toBe('explanation-limit-reached');
+      expect(both.map(codeOf)).toEqual([code, code]);
+      expect(both[1].structuredContent).toEqual(both[0].structuredContent);
+      expect(model.requests).toHaveLength(5);
+      // The second call was sent after the model was called, so the call that ran the model,
+      // which its event names, is the first.
+      const starter = events('model.call.finished').at(-1)?.['callId'];
+      const shared = records().slice(5);
+      expect(shared.map((r) => r['callId'])).toContain(starter);
+      expect(shared.map((r) => r['costUsd'])).toEqual(
+        shared.map((r) => (r['callId'] === starter ? FAKE_USAGE.costUsd : 0)),
+      );
+    },
+  );
+
+  it('keeps the limit, the kept reports and the costs right over many generated sessions', async () => {
+    const random = seededRandom(20261223);
+    const spellings = ['acme/widgets', 'ACME/Widgets', 'Acme/WIDGETS'];
+    for (let session = 0; session < 25; session += 1) {
+      const model = generatedModel(seededRandom(session));
+      const { client, records } = await setup(model);
+      const firstReport = new Map<number, unknown>();
+      let callCount = 0;
+      for (let group = 0; group < 6; group += 1) {
+        const jobs = Array.from(
+          { length: 1 + random(3) },
+          () => 41 + random(4),
+        );
+        const kept = new Set(firstReport.keys());
+        const before = model.calls.length;
+        const results = await Promise.all(
+          jobs.map((jobId) =>
+            client.callTool(
+              explain({ jobId, repository: spellings[random(3)] ?? '' }),
+            ),
+          ),
+        );
+        callCount += jobs.length;
+        const called = model.calls.slice(before).map((c) => c.jobId);
+
+        expect(new Set(called).size).toBe(called.length);
+        results.forEach((result, i) => {
+          const jobId = jobs[i] ?? 0;
+          if (codeOf(result) === 'explanation-limit-reached') {
+            expect(model.calls).toHaveLength(MAX_EXPLANATIONS);
+          }
+          if (kept.has(jobId)) {
+            expect(result.isError).not.toBe(true);
+            expect(called).not.toContain(jobId);
+          }
+          if (result.isError) return;
+          if (!firstReport.has(jobId)) {
+            firstReport.set(jobId, result.structuredContent);
+          }
+          expect(result.structuredContent).toEqual(firstReport.get(jobId));
+        });
+      }
+
+      const costs = records().map((r) => r['costUsd'] as number);
+      const paid = model.calls.map((c) => c.costUsd).filter((c) => c > 0);
+      const byValue = (a: number, b: number) => a - b;
+      expect(model.calls.length).toBeLessThanOrEqual(MAX_EXPLANATIONS);
+      expect(costs).toHaveLength(callCount);
+      for (const cost of costs) expect(cost).toBeGreaterThanOrEqual(0);
+      expect(costs.filter((c) => c > 0).sort(byValue)).toEqual(
+        paid.sort(byValue),
+      );
+      expect(sum(costs)).toBeCloseTo(sum(paid), 10);
+    }
+  });
+
   it.each(['warn', 'error'] as const)(
     'keeps the place of a paid try whose log write fails, at %s',
     async (level) => {
       const model = createFakeModel(refusals(6));
-      const { client } = await setup(model, level);
+      const { client } = await setup(model, { brokenAt: level });
       for (let i = 0; i < 6; i += 1) await client.callTool(explain());
       expect(model.requests).toHaveLength(5);
     },

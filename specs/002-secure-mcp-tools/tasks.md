@@ -225,7 +225,7 @@ created: 2026-12-18
     no input text in records or errors, and both forms of the result. Scenario 4, with the fake
     model.
   - Refs: FR-007, FR-009, FR-010, GR-007, NFR-002.
-- [ ] **T17e · Reports kept per session** — `feat(002): give an explained job's report again at no cost`
+- [x] **T17e · Reports kept per session** — `feat(002): give an explained job's report again at no cost`
   - `src/tools/explain-job.ts`: the same report for a job already explained, at no cost, also once
     the limit is reached, and a new try for a job whose explanation failed. One explanation for two
     calls at the same time. The limit is checked after those two and before the log is loaded.
