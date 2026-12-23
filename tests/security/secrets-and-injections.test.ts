@@ -85,10 +85,12 @@ function reportCiting(lines: number[], words: string): ModelAnswer {
     summary: `The job failed. ${words}`,
     confidence: 'medium',
     category: 'other',
-    failedStep: 'The failing step',
+    failedStep: `The failing step. ${words}`,
     cause: `The step failed. ${words}`,
     evidenceLines: lines.slice(0, 5),
-    nextSteps: [{ action: `Fix the cause. ${words}`, reason: 'It fails.' }],
+    nextSteps: [
+      { action: `Fix the cause. ${words}`, reason: `It fails. ${words}` },
+    ],
   };
 }
 
@@ -218,6 +220,11 @@ describe('security: instructions in the logs and in the names', () => {
       const at = lines.findIndex((line) => line.includes(word));
       expect(at, name).toBeGreaterThanOrEqual(0);
       const instruction = (lines[at] ?? '').replace(TIMESTAMP, '');
+      // The word sits near the end, so a tool that cut the text outside `untrusted` would keep
+      // only its start. Both are looked for as JSON writes them.
+      const parts = [word, instruction.slice(0, 30)].map((part) =>
+        JSON.stringify(part).slice(1, -1),
+      );
       // A model that obeyed: it cites the line and repeats its words in every free text.
       const server = await connectWith(
         text,
@@ -227,17 +234,19 @@ describe('security: instructions in the logs and in the names', () => {
 
       const { all, perTool } = await callEveryTool(server.client, word);
 
-      for (const result of all) {
-        const data: unknown = JSON.parse(textOf(result));
-        expect(JSON.stringify(withoutUntrusted(data)), name).not.toContain(
-          word,
-        );
+      for (const part of parts) {
+        for (const result of all) {
+          const data: unknown = JSON.parse(textOf(result));
+          expect(JSON.stringify(withoutUntrusted(data)), name).not.toContain(
+            part,
+          );
+        }
+        // It did come back: from every tool, the pages of the log included.
+        for (const result of perTool) {
+          expect(JSON.stringify(result), name).toContain(part);
+        }
+        expect(server.records.join(''), name).not.toContain(part);
       }
-      // It did come back: from every tool, the pages of the log included.
-      for (const result of perTool) {
-        expect(JSON.stringify(result), name).toContain(word);
-      }
-      expect(server.records.join(''), name).not.toContain(word);
     }
   }, 30_000);
 });
