@@ -372,6 +372,26 @@ No real repository, token or log is used.
   model is likely to ignore a limit that no description mentions, and it would learn about this
   one only after its tries are used, as with the size cut of `list_failed_runs`. Refused: only
   GR-004's sentence, with the limit only in the error messages.
+- 2026-12-23 — _What note ends an evidence line that is cut twice?_ One note, with every
+  character missing from the line in the log. A line is cut at 2,000 characters first (FR-014),
+  and again only if the report still doesn't fit (FR-007). Refused: a second note after the
+  first, which leaves the reader to add them up, and one note for the second cut only, which
+  makes the line look shorter than it is.
+- 2026-12-23 — _Which text of a report is the longest?_ The one that takes the most room in the
+  result, counted as the size limit counts it (NFR-003), so a character that the result writes
+  as an escape counts for more than one. Refused: the number of characters, which can pick a
+  text whose cut frees less room.
+- 2026-12-23 — _How much does one cut remove?_ The longest text is cut down to the size of the
+  next longest, then both are cut down to the third, and so on. The last cut removes just enough
+  for the report to fit. So the cut texts end at about the same size, and none loses more than
+  it must (FR-007), as the size cut of `list_failed_runs` treats its runs. Refused: cutting the
+  longest text just enough to fit, which can leave it almost empty while the others stay whole,
+  and a fixed share each time, which cuts more than needed.
+- 2026-12-23 — _What note ends a text from the model that was cut?_
+  `… [text cut: N more characters]`, in the same form as a cut line's, with "text" because it
+  isn't a line of the log. Its characters are counted and cut as a line's are, so a cut never
+  splits an emoji in two. Refused: "line cut" on every text, which calls a summary a line of the
+  log.
 
 ## Open questions
 
