@@ -253,7 +253,7 @@ created: 2026-12-18
     `x-should-retry: false`, the run stops with a clear error. The wait comes after the cost
     check, and `model.call.retrying` logs it.
   - Tests: a refusal makes one call and gives a clear error. Each wait, the cap, unreadable header
-    values and `x-should-retry` have a test, with a wait that the test controls. The two tests that
+    values and `x-should-retry` have a test, with a wait that the test controls. The tests that
     expected a refusal to be retried change with FR-009.
   - A line under "Unreleased" in `CHANGELOG.md`.
   - Refs: spec 001 FR-009, NFR-001, NFR-002, NFR-003; spec 002 FR-007.
