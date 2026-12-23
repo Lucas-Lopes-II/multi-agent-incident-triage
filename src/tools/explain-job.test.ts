@@ -489,24 +489,21 @@ describe('explain_job, when the report is over the size limit', () => {
     failedStep: string;
     cause: string;
     evidence: { line: number; text: string }[];
+    nextSteps: { action: string; reason: string }[];
   };
   const findingsOf = (result: { structuredContent?: unknown }) =>
     (result.structuredContent as { untrusted: Findings }).untrusted;
   /** What the gate counts against the 20,000 characters: the result's JSON text (NFR-003). */
   const resultChars = (result: { content?: unknown }) =>
-    ((result.content as { text: string }[] | undefined)?.[0]?.text ?? '')
-      .length;
+    (result.content as [{ text: string }])[0].text.length;
   const jsonChars = (text: string) => JSON.stringify(text).length;
   /** The kept start of a cut text, its kind, and how many characters its note says are missing. */
   const cutOf = (text: string) => {
-    const match =
-      /^([\s\S]*)… \[(line|text) cut: (\d+) more characters\]$/.exec(text);
-    return {
-      kept: match?.[1] ?? '',
-      kind: match?.[2],
-      missing: Number(match?.[3]),
-      notes: text.match(/cut: \d+ more characters/g)?.length ?? 0,
-    };
+    const [, kept = '', kind, missing] =
+      /^([\s\S]*)… \[(line|text) cut: (\d+) more characters\]$/.exec(text) ??
+      [];
+    const notes = text.match(/cut: \d+ more characters/g)?.length ?? 0;
+    return { kept, kind, missing: Number(missing), notes };
   };
 
   it('cleans and cuts an evidence line of 20,000 characters like a line of a page, after one model call', async () => {
@@ -515,41 +512,62 @@ describe('explain_job, when the report is over the size limit', () => {
       log: `Run npm ci\n${TIMESTAMP}${'x'.repeat(20_000)}\ndone`,
     });
     const result = await client.callTool(explain());
+    const text = `${'x'.repeat(2_000)}… [line cut: 18000 more characters]`;
 
     expect(result.isError).not.toBe(true);
-    expect(findingsOf(result).evidence).toEqual([
-      {
-        line: 2,
-        text: `${'x'.repeat(2_000)}… [line cut: 18000 more characters]`,
-      },
-    ]);
+    expect(findingsOf(result).evidence).toEqual([{ line: 2, text }]);
     expect(resultChars(result)).toBeLessThanOrEqual(20_000);
     expect(model.requests).toHaveLength(1);
   });
 
-  it('cuts a long text from the model just enough to fit, keeping its start with one note, and keeps the cut report', async () => {
-    const summary = 'S'.repeat(30_000);
-    const model = createFakeModel([{ answer: { ...answer, summary } }]);
-    const { client } = await setup(model);
-    const first = await client.callTool(explain());
-    const again = await client.callTool(explain());
-    const findings = findingsOf(first);
-    const cut = cutOf(findings.summary);
+  const long = 'S'.repeat(30_000);
+  it.each([
+    ['summary', { summary: long }, (f: Findings) => f.summary],
+    ['failedStep', { failedStep: long }, (f: Findings) => f.failedStep],
+    [
+      "next step's reason",
+      { nextSteps: [{ action: 'Act.', reason: long }] },
+      (f: Findings) => f.nextSteps[0]?.reason ?? '',
+    ],
+  ])(
+    'cuts a long %s just enough to fit, keeping its start with one note, and keeps the cut report',
+    async (_, fields, textOf) => {
+      const model = createFakeModel([{ answer: { ...answer, ...fields } }]);
+      const { client, costs } = await setup(model);
+      const first = await client.callTool(explain());
+      const again = await client.callTool(
+        explain({ repository: 'ACME/Widgets' }),
+      );
+      const findings = findingsOf(first);
+      const cut = cutOf(textOf(findings));
 
-    expect(first.isError).not.toBe(true);
-    expect(cut).toMatchObject({ kind: 'text', notes: 1 });
-    expect(summary.startsWith(cut.kept)).toBe(true);
-    expect(cut.kept.length + cut.missing).toBe(summary.length);
-    expect(resultChars(first)).toBeLessThanOrEqual(20_000);
-    expect(resultChars(first)).toBeGreaterThan(19_990);
-    expect(findings).toMatchObject({
-      failedStep: answer.failedStep,
-      cause: answer.cause,
-      nextSteps: answer.nextSteps,
+      expect(first.isError).not.toBe(true);
+      expect(cut).toMatchObject({ kind: 'text', notes: 1 });
+      expect(long.startsWith(cut.kept)).toBe(true);
+      expect(cut.kept.length + cut.missing).toBe(long.length);
+      expect(resultChars(first)).toBeLessThanOrEqual(20_000);
+      expect(resultChars(first)).toBeGreaterThan(19_990);
+      expect(findings.cause).toBe(answer.cause);
+      expect(again.structuredContent).toEqual(first.structuredContent);
+      expect(model.requests).toHaveLength(1);
+      expect(costs()).toEqual([FAKE_USAGE.costUsd, 0]);
+    },
+  );
+
+  it('gives a report that already fits unchanged, with no note', async () => {
+    const { evidenceLines, ...fields } = {
+      ...answer,
+      summary: 'S'.repeat(8_000),
+    };
+    const model = createFakeModel([{ answer: { ...fields, evidenceLines } }]);
+    const { client } = await setup(model);
+    const result = await client.callTool(explain());
+
+    expect(findingsOf(result)).toEqual({
+      ...fields,
       evidence: [{ line: 2, text: `npm ERR! code E404 ${LOG_LINE}` }],
     });
-    expect(again.structuredContent).toEqual(first.structuredContent);
-    expect(model.requests).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toMatch(/cut: \d+ more characters/);
   });
 
   it('cuts the longest texts, as the gate counts them, down to the same size, and keeps the shorter ones whole', async () => {
@@ -564,10 +582,8 @@ describe('explain_job, when the report is over the size limit', () => {
     const { client } = await setup(model);
     const result = await client.callTool(explain());
     const findings = findingsOf(result);
-    const [cutSummary, cutCause] = [
-      cutOf(findings.summary),
-      cutOf(findings.cause),
-    ];
+    const cutSummary = cutOf(findings.summary);
+    const cutCause = cutOf(findings.cause);
 
     expect(result.isError).not.toBe(true);
     expect(cutSummary).toMatchObject({ kind: 'text', notes: 1 });
@@ -611,36 +627,23 @@ describe('explain_job, when the report is over the size limit', () => {
 
   it.each([
     ['no failure found', 'high', undefined],
-    [
-      'could not determine',
-      'low',
-      [{ action: 'a'.repeat(30_000), reason: 'r' }],
-    ],
+    ['could not determine', 'low', [{ action: long, reason: 'r' }]],
   ])(
     'cuts the texts of a "%s" report too',
     async (status, confidence, nextSteps) => {
-      const summary = 'S'.repeat(30_000);
+      const sent = { status, summary: long, confidence };
       const model = createFakeModel([
-        {
-          answer: {
-            status,
-            summary,
-            confidence,
-            ...(nextSteps && { nextSteps }),
-          },
-        },
+        { answer: { ...sent, ...(nextSteps && { nextSteps }) } },
       ]);
       const { client } = await setup(model);
       const result = await client.callTool(explain());
-      const findings = findingsOf(result) as Findings & {
-        nextSteps?: { action: string; reason: string }[];
-      };
+      const findings = findingsOf(result);
 
       expect(result.isError).not.toBe(true);
       expect(cutOf(findings.summary)).toMatchObject({ kind: 'text', notes: 1 });
       if (nextSteps) {
-        expect(cutOf(findings.nextSteps?.[0]?.action ?? '').kind).toBe('text');
-        expect(findings.nextSteps?.[0]?.reason).toBe('r');
+        expect(cutOf(findings.nextSteps[0]?.action ?? '').kind).toBe('text');
+        expect(findings.nextSteps[0]?.reason).toBe('r');
       }
       expect(resultChars(result)).toBeLessThanOrEqual(20_000);
     },
@@ -677,4 +680,96 @@ describe('explain_job, when the report is over the size limit', () => {
       expect(resultChars(result)).toBeLessThanOrEqual(20_000);
     },
   );
+
+  it('fits every generated report, cutting only its free texts, each with one note, to about one size', async () => {
+    const random = seededRandom(20261224);
+    const pick = <T>(items: readonly T[]) => items[random(items.length)] as T;
+    const text = () =>
+      Array.from({ length: 1 + random(pick([10, 800, 4_000, 9_000])) }, () =>
+        pick(['a', ' ', 'é', '\u001f', '😀']),
+      ).join('');
+    for (let run = 0; run < 25; run += 1) {
+      const lines = Array.from({ length: 5 }, text);
+      const steps = Array.from({ length: random(4) }, () => ({
+        action: text(),
+        reason: text(),
+      }));
+      const status = pick([
+        'failure found',
+        'no failure found',
+        'could not determine',
+      ] as const);
+      const sent: Partial<Omit<Findings, 'evidence'>> & {
+        [key in 'status' | 'confidence' | 'category']?: string;
+      } & { summary: string; evidenceLines?: number[] } =
+        status === 'failure found'
+          ? {
+              ...answer,
+              summary: text(),
+              failedStep: text(),
+              cause: text(),
+              evidenceLines: [...new Set([1, 2, 3].map(() => 1 + random(5)))],
+              nextSteps: steps.length > 0 ? steps : answer.nextSteps,
+            }
+          : { status, summary: text(), confidence: 'low', nextSteps: steps };
+      if (status === 'no failure found') delete sent.nextSteps;
+      const model = createFakeModel([{ answer: sent }]);
+      const { client } = await setup(model, {
+        log: `${lines.map((l, i) => (i % 2 ? TIMESTAMP : '') + l).join('\n')}\ndone`,
+      });
+      const result = await client.callTool(explain());
+      const { untrusted: found, ...facts } = result.structuredContent as {
+        untrusted: Partial<Findings> & Record<string, unknown>;
+      };
+
+      expect(result.isError).not.toBe(true);
+      expect(resultChars(result)).toBeLessThanOrEqual(20_000);
+      expect(model.requests).toHaveLength(1);
+      expect(facts).toEqual({
+        formatVersion: 1,
+        repository: 'acme/widgets',
+        jobId: 42,
+        reportFormatVersion: 1,
+        contextNotes: { linesSeen: [{ from: 1, to: 6 }], redacted: {} },
+      });
+      for (const key of ['status', 'category', 'confidence'] as const) {
+        expect(found[key]).toBe(sent[key]);
+      }
+      expect(found.evidence?.map((e) => e.line)).toEqual(sent.evidenceLines);
+      expect(found.nextSteps?.length).toBe(sent.nextSteps?.length);
+      const pairs = [
+        [sent.summary, found.summary],
+        [sent.failedStep, found.failedStep],
+        [sent.cause, found.cause],
+        ...(sent.nextSteps ?? []).flatMap((step, i) => [
+          [step.action, found.nextSteps?.[i]?.action],
+          [step.reason, found.nextSteps?.[i]?.reason],
+        ]),
+        ...(sent.evidenceLines ?? []).map((n, i) => [
+          lines[n - 1],
+          found.evidence?.[i]?.text,
+          'line',
+        ]),
+      ].filter(([whole]) => whole !== undefined) as [string, string, string?][];
+      const largest = Math.max(...pairs.map(([, out]) => jsonChars(out)));
+      let cutForSize = 0;
+      for (const [whole, out, kind = 'text'] of pairs) {
+        const cut = cutOf(out);
+        expect(cut.notes).toBe(out === whole ? 0 : 1);
+        if (out === whole) continue;
+        expect(cut.kind).toBe(kind);
+        expect(cut.kept.isWellFormed()).toBe(true);
+        expect(whole.startsWith(cut.kept)).toBe(true);
+        expect(cut.kept.length + cut.missing).toBe(whole.length);
+        // A line kept at 2,000 characters, or 1,999 before an emoji, had only the cut of a page.
+        if (kind === 'text' || cut.kept.length < 1_999) {
+          cutForSize += 1;
+          expect(jsonChars(out)).toBeGreaterThanOrEqual(largest - 6);
+        }
+      }
+      if (cutForSize > 0) {
+        expect(resultChars(result)).toBeGreaterThan(20_000 - 7 * pairs.length);
+      }
+    }
+  });
 });
