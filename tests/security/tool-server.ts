@@ -2,7 +2,8 @@ import { expect } from 'vitest';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
-import { createFakeModel } from '../../src/model/fake.ts';
+import { createFakeModel, type FakeModel } from '../../src/model/fake.ts';
+import type { ModelAnswer } from '../../src/report/schema.ts';
 import { createExplainJob } from '../../src/tools/explain-job.ts';
 import { listFailedRuns } from '../../src/tools/list-failed-runs.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
@@ -16,7 +17,7 @@ import { fakeSecrets } from '../support/fake-secrets.ts';
 import { connectClient } from '../support/mcp-client.ts';
 
 // The security suite's server: every tool, two allowed repositories, the fake GitHub, and a
-// model with one report. Each connection is checked when it closes, so every test of the suite
+// model with one answer. Each connection is checked when it closes, so every test of the suite
 // also proves that GitHub got only reads, for an allowed repository, with the token on the API.
 
 const ALLOWED_REPOSITORIES = ['acme/widgets', 'acme/toolkit'];
@@ -26,22 +27,22 @@ type Connection = Awaited<ReturnType<typeof connectClient>> & {
   requests: RecordedRequest[];
   records: string[];
   token: string;
+  model: FakeModel;
+};
+
+const NO_FAILURE: ModelAnswer = {
+  status: 'no failure found',
+  summary: 'Nothing failed.',
+  confidence: 'high',
 };
 
 const open: Connection[] = [];
 
 export async function connectTools(
   answer?: FakeGithubOptions['answer'],
+  modelAnswer: ModelAnswer = NO_FAILURE,
 ): Promise<Connection> {
-  const model = createFakeModel([
-    {
-      answer: {
-        status: 'no failure found',
-        summary: 'Nothing failed.',
-        confidence: 'high',
-      },
-    },
-  ]);
+  const model = createFakeModel([{ answer: modelAnswer }]);
   const tools = [
     readJobLog,
     searchJobLog,
@@ -61,7 +62,13 @@ export async function connectTools(
     }),
   });
   const connected = await connectClient(gate, tools);
-  const connection = { ...connected, requests: fake.requests, records, token };
+  const connection = {
+    ...connected,
+    requests: fake.requests,
+    records,
+    token,
+    model,
+  };
   open.push(connection);
   return connection;
 }

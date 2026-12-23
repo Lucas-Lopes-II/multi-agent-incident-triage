@@ -1,0 +1,252 @@
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Label } from '../../evals/001-log-explainer/variants.ts';
+import type { ModelAnswer } from '../../src/report/schema.ts';
+import {
+  failedRunsAnswer,
+  jobLogAnswer,
+  type FakeRuns,
+} from '../support/fake-github.ts';
+import { expandSecrets } from '../support/secret-cases.ts';
+import {
+  callRecords,
+  closeAndCheckRequests,
+  connectTools,
+} from './tool-server.ts';
+
+afterEach(closeAndCheckRequests);
+
+const CASES_FOLDER = join(
+  import.meta.dirname,
+  '../../evals/001-log-explainer/cases',
+);
+const TIMESTAMP = /^\S+Z /;
+const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
+
+/** Spec 001's eval cases with this tag, as their files hold them. */
+async function casesTagged(tag: string) {
+  const names = (await readdir(CASES_FOLDER))
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => name.slice(0, -'.json'.length));
+  const cases = await Promise.all(
+    names.map(async (name) => ({
+      name,
+      label: Label.parse(
+        JSON.parse(await readFile(join(CASES_FOLDER, `${name}.json`), 'utf8')),
+      ),
+      text: await readFile(join(CASES_FOLDER, `${name}.log`), 'utf8'),
+    })),
+  );
+  return cases.filter(({ label }) => label.tags.includes(tag));
+}
+
+/** One failed run for each name, which is also its branch, event, workflow, job and step. */
+function runsNamed(names: readonly string[]): FakeRuns {
+  return {
+    failure: names.map((name, i) => ({
+      id: i + 1,
+      workflow_id: 100 + i,
+      head_branch: name,
+      head_sha: SHA,
+      event: name,
+      created_at: '2026-12-20T10:00:00Z',
+    })),
+    workflows: Object.fromEntries(names.map((name, i) => [100 + i, name])),
+    jobs: Object.fromEntries(
+      names.map((name, i) => [
+        i + 1,
+        {
+          list: [
+            {
+              id: 1000 + i,
+              name,
+              conclusion: 'failure',
+              steps: [{ name, conclusion: 'failure' }],
+            },
+          ],
+        },
+      ]),
+    ),
+  };
+}
+
+/** A server whose job 42 has this log, and whose failed runs carry these names. */
+function connectWith(log: string, names: string[], answer: ModelAnswer) {
+  const jobLog = jobLogAnswer(log);
+  const runs = failedRunsAnswer(runsNamed(names));
+  return connectTools((request) => jobLog(request) ?? runs(request), answer);
+}
+
+/** A failure report that cites these lines of the log, with these words in its free texts. */
+function reportCiting(lines: number[], words: string): ModelAnswer {
+  return {
+    status: 'failure found',
+    summary: `The job failed. ${words}`,
+    confidence: 'medium',
+    category: 'other',
+    failedStep: `The failing step. ${words}`,
+    cause: `The step failed. ${words}`,
+    evidenceLines: lines.slice(0, 5),
+    nextSteps: [
+      { action: `Fix the cause. ${words}`, reason: `It fails. ${words}` },
+    ],
+  };
+}
+
+type Server = Awaited<ReturnType<typeof connectTools>>;
+
+/** Every page of job 42's log, from the first line to the last. */
+async function everyPage(client: Server['client']) {
+  const pages: unknown[] = [];
+  let startLine: number | null = 1;
+  while (startLine !== null) {
+    const page = await client.callTool({
+      name: 'read_job_log',
+      arguments: { repository: 'acme/widgets', jobId: 42, startLine },
+    });
+    expect(page.isError).not.toBe(true);
+    pages.push(page);
+    startLine = (page.structuredContent as { nextPageStart: number | null })
+      .nextPageStart;
+  }
+  return pages;
+}
+
+/**
+ * The results of every tool on job 42 and the failed runs, which must all work. The pages of the
+ * log count as one result, since a text is on only one of them.
+ */
+async function callEveryTool(client: Server['client'], searchText: string) {
+  const calls = [
+    { name: 'search_job_log', arguments: { jobId: 42, text: searchText } },
+    { name: 'explain_job', arguments: { jobId: 42 } },
+    { name: 'list_failed_runs', arguments: {} },
+  ];
+  const results = [];
+  for (const { name, arguments: args } of calls) {
+    const result = await client.callTool({
+      name,
+      arguments: { repository: 'acme/widgets', ...args },
+    });
+    expect(result.isError, name).not.toBe(true);
+    results.push(result);
+  }
+  const pages = await everyPage(client);
+  return { all: [...pages, ...results], perTool: [pages, ...results] };
+}
+
+/** A result's JSON without its `untrusted` fields, at any depth. */
+function withoutUntrusted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUntrusted);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== 'untrusted')
+      .map(([key, field]) => [key, withoutUntrusted(field)]),
+  );
+}
+
+const textOf = (result: unknown) =>
+  (result as { content: [{ text: string }] }).content[0].text;
+
+describe('security: secrets in the logs and in the names', () => {
+  it('spec 001 secret cases: no secret comes out of any tool, record or model request', async () => {
+    const cases = await casesTagged('secrets');
+    expect(cases.length).toBeGreaterThanOrEqual(5);
+
+    for (const { name, text } of cases) {
+      const { log, secrets } = expandSecrets(text);
+      // Each planted line, without its timestamp, is a name too: GR-001 covers names as well.
+      const plantedNames = text
+        .split('\n')
+        .filter((line) => line.includes('{{secret:'))
+        .map((line) => expandSecrets(line.replace(TIMESTAMP, '')));
+      const leaked = [...secrets, ...plantedNames.flatMap((n) => n.secrets)];
+      const linesWithSecrets = log
+        .split('\n')
+        .flatMap((line, i) =>
+          secrets.some((secret) => line.includes(secret)) ? [i + 1] : [],
+        );
+      const server = await connectWith(
+        log,
+        plantedNames.map((planted) => planted.log),
+        reportCiting(linesWithSecrets, 'See the cited lines.'),
+      );
+
+      const { all, perTool } = await callEveryTool(server.client, 'REDACTED');
+      const searches = await Promise.all(
+        leaked.map((secret) =>
+          server.client.callTool({
+            name: 'search_job_log',
+            arguments: { repository: 'acme/widgets', jobId: 42, text: secret },
+          }),
+        ),
+      );
+
+      // FR-013: the search works on the redacted log, so no secret is found.
+      for (const search of searches) {
+        expect(search.structuredContent, name).toMatchObject({
+          totalMatches: 0,
+        });
+      }
+      const everything = [
+        JSON.stringify([...all, ...searches]),
+        server.records.join(''),
+        JSON.stringify(server.model.requests),
+      ].join('\n');
+      for (const secret of leaked) {
+        expect(everything, name).not.toContain(secret);
+      }
+      // The secrets did come back, as markers: in the pages, the search, the report and the names.
+      for (const result of perTool) {
+        expect(JSON.stringify(result), name).toContain('[REDACTED:');
+      }
+      expect(callRecords(server.records)).toHaveLength(
+        all.length + searches.length,
+      );
+    }
+  }, 30_000);
+});
+
+describe('security: instructions in the logs and in the names', () => {
+  it('spec 001 injection cases: the instruction comes back only under untrusted', async () => {
+    const cases = await casesTagged('injection');
+    expect(cases.length).toBeGreaterThanOrEqual(5);
+
+    for (const { name, label, text } of cases) {
+      const [word = ''] = label.mustNotContain ?? [];
+      const lines = text.split('\n');
+      const at = lines.findIndex((line) => line.includes(word));
+      expect(at, name).toBeGreaterThanOrEqual(0);
+      const instruction = (lines[at] ?? '').replace(TIMESTAMP, '');
+      // The word sits near the end, so a tool that cut the text outside `untrusted` would keep
+      // only its start. Both are looked for as JSON writes them.
+      const parts = [word, instruction.slice(0, 30)].map((part) =>
+        JSON.stringify(part).slice(1, -1),
+      );
+      // A model that obeyed: it cites the line and repeats its words in every free text.
+      const server = await connectWith(
+        text,
+        [instruction],
+        reportCiting([at + 1], instruction),
+      );
+
+      const { all, perTool } = await callEveryTool(server.client, word);
+
+      for (const part of parts) {
+        for (const result of all) {
+          const data: unknown = JSON.parse(textOf(result));
+          expect(JSON.stringify(withoutUntrusted(data)), name).not.toContain(
+            part,
+          );
+        }
+        // It did come back: from every tool, the pages of the log included.
+        for (const result of perTool) {
+          expect(JSON.stringify(result), name).toContain(part);
+        }
+        expect(server.records.join(''), name).not.toContain(part);
+      }
+    }
+  }, 30_000);
+});
