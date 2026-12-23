@@ -27,10 +27,10 @@ What changed for people who use this project, newest first. The format follows
 - `explain_job` gives a job already explained the same report again at no cost, also after the
   limit is reached, and two calls for the same job at the same time share one explanation. A job
   whose explanation failed is tried again.
-- `explain_job` always fits its report in 20,000 characters. Evidence lines are cut at 2,000
-  characters, like the lines of a page, and if the report is still too long, its longest texts are
-  cut to about the same size. Each cut text keeps its start and ends with a note of how many
-  characters are missing.
+- `explain_job` always fits its report in 20,000 characters. Its evidence lines lose GitHub's
+  timestamp, unlike spec 001's report, and are cut at 2,000 characters. If the report is still too
+  long, its longest texts are cut to about the same size. Each cut text keeps its start and ends
+  with a note of how many characters are missing.
 
 ### Changed
 
