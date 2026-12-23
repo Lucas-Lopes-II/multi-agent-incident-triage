@@ -522,24 +522,27 @@ describe('explain_job, when the report is over the size limit', () => {
 
   const long = 'S'.repeat(30_000);
   it.each([
-    ['summary', { summary: long }, (f: Findings) => f.summary],
-    ['failedStep', { failedStep: long }, (f: Findings) => f.failedStep],
+    ['summary', (t: string) => ({ summary: t })],
+    ['failedStep', (t: string) => ({ failedStep: t })],
     [
       "next step's reason",
-      { nextSteps: [{ action: 'Act.', reason: long }] },
-      (f: Findings) => f.nextSteps[0]?.reason ?? '',
+      (t: string) => ({ nextSteps: [{ action: 'Act.', reason: t }] }),
     ],
   ])(
     'cuts a long %s just enough to fit, keeping its start with one note, and keeps the cut report',
-    async (_, fields, textOf) => {
-      const model = createFakeModel([{ answer: { ...answer, ...fields } }]);
+    async (_, fields) => {
+      const sent = { ...answer, ...fields(long) };
+      const model = createFakeModel([{ answer: sent }]);
       const { client, costs } = await setup(model);
       const first = await client.callTool(explain());
       const again = await client.callTool(
         explain({ repository: 'ACME/Widgets' }),
       );
       const findings = findingsOf(first);
-      const cut = cutOf(textOf(findings));
+      const { summary: s, failedStep: f } = findings;
+      const [step] = findings.nextSteps;
+      const text = [s, f, step?.reason ?? ''].find((t) => t.length > 1e3) ?? '';
+      const cut = cutOf(text);
 
       expect(first.isError).not.toBe(true);
       expect(cut).toMatchObject({ kind: 'text', notes: 1 });
@@ -547,7 +550,11 @@ describe('explain_job, when the report is over the size limit', () => {
       expect(cut.kept.length + cut.missing).toBe(long.length);
       expect(resultChars(first)).toBeLessThanOrEqual(20_000);
       expect(resultChars(first)).toBeGreaterThan(19_990);
-      expect(findings.cause).toBe(answer.cause);
+      expect({ ...findings, evidenceLines: [2] }).toEqual({
+        ...answer,
+        ...fields(text),
+        evidence: [{ line: 2, text: `npm ERR! code E404 ${LOG_LINE}` }],
+      });
       expect(again.structuredContent).toEqual(first.structuredContent);
       expect(model.requests).toHaveLength(1);
       expect(costs()).toEqual([FAKE_USAGE.costUsd, 0]);
