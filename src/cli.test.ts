@@ -92,6 +92,20 @@ describe('the explain-log command', () => {
     expect(events.at(-1)).toBe('run.finished');
   });
 
+  it('FR-005: quotes an evidence line whole, timestamp included, even with 20,000 characters', async () => {
+    reply = { status: 200, body: message };
+    const line = `2026-12-23T10:15:42.1234567Z ${'x'.repeat(20_000)}`;
+    const longLog = failedLog.replace(/failed\.log$/, 'long.log');
+    await writeFile(longLog, `##[group]Run npm ci\n${line}\n`);
+
+    const { status, stdout } = await runCli([longLog], apiEnv());
+
+    expect(status).toBe(0);
+    expect(Report.parse(JSON.parse(stdout))).toMatchObject({
+      evidence: [{ line: 2, text: line }],
+    });
+  });
+
   it('FR-010: exits with 1 and prints nothing on stdout when no report is made', async () => {
     reply = {
       status: 401,

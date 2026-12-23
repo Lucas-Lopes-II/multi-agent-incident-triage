@@ -1,5 +1,11 @@
 import { z } from 'zod';
+import {
+  MAX_LINE_CHARS,
+  keepStart,
+  stripTimestamp,
+} from '../context/select.ts';
 import { explainRedactedLog } from '../explain.ts';
+import { MAX_RESULT_CHARS } from '../job-log/page.ts';
 import { defineTool, type ToolContext } from '../mcp/gate.ts';
 import { FORMAT_VERSION, ToolError } from '../mcp/result.ts';
 import type { ModelClient } from '../model/client.ts';
@@ -40,6 +46,122 @@ const resultSchema = z.object({
   untrusted: Findings,
 });
 
+type ExplainResult = z.output<typeof resultSchema>;
+
+/** The result of a report, with everything that the model chose under `untrusted` (FR-009). */
+function toResult(
+  report: Report,
+  repository: string,
+  jobId: number,
+): ExplainResult {
+  const { formatVersion, contextNotes, ...findings } = report;
+  return {
+    formatVersion: FORMAT_VERSION,
+    repository,
+    jobId,
+    reportFormatVersion: formatVersion,
+    contextNotes,
+    untrusted: findings,
+  };
+}
+
+/**
+ * A free text of the report, whole, and the most characters that it keeps before any cut for
+ * size. An evidence line is whole as in the log, without its timestamp, so the note of a line
+ * cut twice still counts every character missing from it.
+ */
+type FreeText = { whole: string; kind: 'line' | 'text'; max: number };
+
+/**
+ * The report with each free text in `untrusted` replaced. The status, the category and the
+ * confidence come from fixed lists, so cutting them would break the report's schema.
+ */
+function mapFreeTexts(
+  report: Report,
+  replace: (text: FreeText) => string,
+): Report {
+  const text = (whole: string) =>
+    replace({ whole, kind: 'text', max: Infinity });
+  const steps = (nextSteps: readonly { action: string; reason: string }[]) =>
+    nextSteps.map(({ action, reason }) => ({
+      action: text(action),
+      reason: text(reason),
+    }));
+  const summary = text(report.summary);
+  if (report.status === 'no failure found') return { ...report, summary };
+  if (report.status === 'could not determine') {
+    return report.nextSteps === undefined
+      ? { ...report, summary }
+      : { ...report, summary, nextSteps: steps(report.nextSteps) };
+  }
+  return {
+    ...report,
+    summary,
+    failedStep: text(report.failedStep),
+    cause: text(report.cause),
+    // FR-014, as on a page: spec 001 quotes the line whole, and one can pass the limit alone.
+    evidence: report.evidence.map(({ line, text: logLine }) => ({
+      line,
+      text: replace({
+        whole: stripTimestamp(logLine),
+        kind: 'line',
+        max: MAX_LINE_CHARS,
+      }),
+    })),
+    nextSteps: steps(report.nextSteps),
+  };
+}
+
+/** What a text takes in the result, escapes included, as the gate counts it (NFR-003). */
+const jsonChars = (text: string) => JSON.stringify(text).length;
+
+/** The longest cut of a text that takes at most `room` in the result, or its shortest one. */
+function cutToRoom(text: FreeText, room: number): string {
+  const first = keepStart(text.whole, text.max, text.kind);
+  if (jsonChars(first) <= room) return first;
+  // Below the whole text, every cut ends with a note, and one more character kept never takes
+  // less room, so the room grows with what is kept and halving finds the longest cut.
+  let [low, high] = [0, Math.min(text.max, text.whole.length - 1)];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (jsonChars(keepStart(text.whole, middle, text.kind)) <= room) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return keepStart(text.whole, low, text.kind);
+}
+
+/**
+ * FR-007: the report with its evidence lines cleaned, and, if its result is still too long,
+ * every free text above one level cut down to it. The level is the highest that fits, so the
+ * longest texts end at about the same size, and none loses more than it must. With every text
+ * cut to its note, a report takes a few thousand characters, so a level always fits.
+ */
+function fitSizeLimit(
+  report: Report,
+  resultChars: (report: Report) => number,
+): Report {
+  const cleaned = mapFreeTexts(report, ({ whole, max, kind }) =>
+    keepStart(whole, max, kind),
+  );
+  if (resultChars(cleaned) <= MAX_RESULT_CHARS) return cleaned;
+  const atLevel = (room: number) =>
+    mapFreeTexts(report, (text) => cutToRoom(text, room));
+  // No text takes more room than the whole result.
+  let [low, high] = [0, resultChars(cleaned)];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (resultChars(atLevel(middle)) <= MAX_RESULT_CHARS) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return atLevel(low);
+}
+
 /**
  * Loads the log and runs spec 001's pipeline, in a place that the caller has taken. The place
  * is given back only when the model was surely never called. If the pipeline throws, as when a
@@ -59,7 +181,13 @@ async function explain(
     });
   const outcome = await explainRedactedLog(redacted, { model, logger: log });
   addCost(outcome.spent.costUsd);
-  if (outcome.ok) return outcome.report;
+  // Cut here, so the session keeps the cut report and a job always gets the same text.
+  if (outcome.ok) {
+    return fitSizeLimit(
+      outcome.report,
+      (report) => JSON.stringify(toResult(report, repository, jobId)).length,
+    );
+  }
   if (outcome.spent.modelCalls > 0) throw new ToolError(FAILED);
   session.explanations.held -= 1;
   throw new Error('The explanation stopped before the model was called.', {
@@ -104,19 +232,8 @@ export function createExplainJob(model: ModelClient) {
     resultSchema,
     recordsCost: true,
     async run({ jobId }, context) {
-      const { formatVersion, contextNotes, ...findings } = await reportOf(
-        model,
-        context,
-        jobId,
-      );
-      return {
-        formatVersion: FORMAT_VERSION,
-        repository: context.repository,
-        jobId,
-        reportFormatVersion: formatVersion,
-        contextNotes,
-        untrusted: findings,
-      };
+      const report = await reportOf(model, context, jobId);
+      return toResult(report, context.repository, jobId);
     },
   });
 }
