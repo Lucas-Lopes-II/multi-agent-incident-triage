@@ -6,6 +6,7 @@ import {
 } from '../../tests/support/fake-github.ts';
 import { connectClient } from '../../tests/support/mcp-client.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { fairCut, seededRandom } from '../../tests/support/generated-runs.ts';
 import { createGate } from '../mcp/gate.ts';
 import { createSession } from '../mcp/session.ts';
 import { createLogger } from '../logging/logger.ts';
@@ -57,27 +58,6 @@ const failedJobs = (
 
 const ids = (jobs: { id: number }[]) => jobs.map((job) => job.id);
 const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
-
-/** The counts kept after `cut` jobs: each from the run that keeps the most, the oldest on a tie. */
-function fairCut(full: number[], cut: number) {
-  const kept = [...full];
-  for (let n = 0; n < cut; n++) {
-    const most = kept.lastIndexOf(Math.max(...kept));
-    kept[most] = (kept[most] ?? 0) - 1;
-  }
-  return kept;
-}
-
-/** The same numbers on every run of the tests, so that a failure can be repeated. */
-function seededRandom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * below);
-  };
-}
 
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -483,6 +463,65 @@ describe('list_failed_runs', () => {
         expectOneJobCut(freed.runs);
       },
     );
+
+    it('keeps every run of a result of exactly the limit with no room for a job, and one character more leaves out the oldest run', async () => {
+      const wide = '\u001c'.repeat(200);
+      const twoDigits = newestFirst.map((id) => id + 10);
+      // JSON writes `\u001c` with six characters, so each branch stays under 200 characters.
+      const branch = (extra: number) =>
+        'b'.repeat(1 + (extra % 6)) + '\u001c'.repeat(Math.floor(extra / 6));
+      const listWith = async (extra: number[]) => {
+        const { list, textOf } = await setup({
+          failure: twoDigits.map((id, i) =>
+            run(id, { head_branch: branch(extra[i] ?? 0) }),
+          ),
+          workflows: { 7: wide },
+          jobs: Object.fromEntries(
+            twoDigits.map((id) => [id, { list: failedJobs(id, 1) }]),
+          ),
+        });
+        const { result, data } = await list();
+        expect(result.isError).not.toBe(true);
+        return { chars: textOf(result).length, data };
+      };
+
+      // Grow the branches until the runs, with no job, take exactly the limit.
+      const { data } = await listWith([]);
+      const bare = (listed: ListedRun) => ({
+        ...listed,
+        jobsLeftOut: true,
+        failedJobs: [],
+      });
+      let missing =
+        LIMIT - JSON.stringify({ ...data, runs: data.runs?.map(bare) }).length;
+      const extra = twoDigits.map(() => {
+        const grow = Math.min(missing, 1000);
+        missing -= grow;
+        return grow;
+      });
+      expect(missing).toBe(0);
+
+      const exact = await listWith(extra);
+      expect(exact.chars).toBe(LIMIT);
+      expect(exact.data.runsLeftOut).toBe(false);
+      expect(exact.data.runs?.map(({ id }) => id)).toEqual(twoDigits);
+      for (const listed of exact.data.runs ?? []) {
+        expect(listed).toMatchObject({ jobsLeftOut: true, failedJobs: [] });
+      }
+
+      extra[0] = (extra[0] ?? 0) + 1;
+      const over = await listWith(extra);
+      expect(over.chars).toBeLessThanOrEqual(LIMIT);
+      expect(over.data.runsLeftOut).toBe(true);
+      expect(over.data.runs?.map(({ id }) => id)).toEqual(
+        twoDigits.slice(0, 9),
+      );
+      // The runs that are kept have room for their jobs again.
+      for (const listed of over.data.runs ?? []) {
+        expect(listed).toMatchObject({ jobsLeftOut: false });
+        expect(ids(listed.failedJobs)).toEqual(ids(failedJobs(listed.id, 1)));
+      }
+    });
 
     it('keeps the first failed jobs read, over many generated repositories, and says exactly when any were left out', async () => {
       const random = seededRandom(20261222);
