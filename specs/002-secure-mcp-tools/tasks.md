@@ -279,7 +279,7 @@ created: 2026-12-18
     timed-out lists, a job repeated in place of another, workflows that answer 404, and names full
     of quotes and backslashes.
   - Refs: FR-004, FR-010, NFR-003.
-- [ ] **T19 · Secrets and instructions in the logs** —
+- [x] **T19 · Secrets and instructions in the logs** —
       `test(002): attack the tools with secrets and injections`
   - Spec 001's secret cases, through every tool and in the records, and secrets planted in the
     names of branches, workflows, jobs and steps. A search for each secret finds nothing.
