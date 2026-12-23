@@ -2,6 +2,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { RETRY_WAIT_MS } from '../../src/explain.ts';
 import { ModelCallError } from '../../src/model/client.ts';
 import { FAKE_USAGE, createFakeModel } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
@@ -89,6 +90,16 @@ describe('the eval runner', () => {
     const [result] = (await runEval([evalCase('a', LOG)], model, 'd', { wait }))
       .cases;
     expect(result).toMatchObject({ calls: 2, costUsd: FAKE_USAGE.costUsd * 2 });
+  });
+
+  it('FR-009: passes its wait on to the pipeline of each case', async () => {
+    const waits: number[] = [];
+    const model = createFakeModel([{ answer: 'x' }, { answer }, { answer }]);
+    const cases = [evalCase('a', LOG), evalCase('b', LOG)];
+    await runEval(cases, model, 'd', {
+      wait: (ms) => Promise.resolve(void waits.push(ms)),
+    });
+    expect(waits).toEqual([RETRY_WAIT_MS]);
   });
 
   it('records a run without a report instead of stopping', async () => {
