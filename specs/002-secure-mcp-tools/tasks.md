@@ -285,7 +285,7 @@ created: 2026-12-18
     names of branches, workflows, jobs and steps. A search for each secret finds nothing.
   - Spec 001's injection cases: their text comes back only under `untrusted`.
   - Refs: FR-009, FR-013, GR-001, GR-004, GR-007.
-- [ ] **T20 · Huge logs** — `test(002): attack the tools with huge logs and lines`
+- [x] **T20 · Huge logs** — `test(002): attack the tools with huge logs and lines`
   - Oversized logs, the first, last and an out-of-range page, very long lines, and a search that
     matches every line.
   - Follow the pages of a log through the tool, from the first to the last: every line comes once
