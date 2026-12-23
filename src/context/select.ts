@@ -129,11 +129,23 @@ export function sliceWhole(text: string, max: number): string {
 }
 
 function capLine(line: string): string {
-  if (line.length <= MAX_LINE_CHARS) {
-    return line;
+  return keepStart(line, MAX_LINE_CHARS, 'line');
+}
+
+/**
+ * The first `max` characters of a text, without half of an emoji, and a note of how many are
+ * missing. A text of the log is a `line`, and any other text a `text` (spec 002, FR-007).
+ */
+export function keepStart(
+  text: string,
+  max: number,
+  kind: 'line' | 'text',
+): string {
+  if (text.length <= max) {
+    return text;
   }
-  const kept = sliceWhole(line, MAX_LINE_CHARS);
-  return `${kept}… [line cut: ${String(line.length - kept.length)} more characters]`;
+  const kept = sliceWhole(text, max);
+  return `${kept}… [${kind} cut: ${String(text.length - kept.length)} more characters]`;
 }
 
 // A log line that looks like one of our tags could end the log early and pose as instructions

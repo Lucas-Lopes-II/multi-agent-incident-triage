@@ -234,14 +234,16 @@ created: 2026-12-18
   - The limit's error and the tool's description add that a job already explained still answers,
     at no cost. Before this task it would not be true.
   - Refs: GR-007, NFR-002.
-- [ ] **T17c · A paid report always fits** —
+- [x] **T17c · A paid report always fits** —
       `feat(002): cut an explain_job report to fit the size limit`
   - `src/tools/explain-job.ts`: evidence lines are cleaned and cut like the lines of a page. If the
-    report is still too long, its longest texts are cut, one at a time, until it fits. Each one
-    keeps its start and ends with a note that says how much was cut. The session keeps the cut
-    report.
+    report is still too long, its free texts are cut, the longest first, each down to the size of
+    the next longest, as the gate counts it, until it fits. Each one keeps its start and ends with
+    one note of how much was cut: `line cut` on an evidence line, counted from the whole line in the
+    log, and `text cut` on a text from the model. The session keeps the cut report.
   - Tests: an evidence line of 20,000 characters, and long texts from the model, give a report
-    that fits, after one model call. The size is counted as the gate counts it.
+    that fits, after one model call. A line cut twice has one note, and shorter texts stay whole.
+    The size is counted as the gate counts it.
   - Refs: FR-007, FR-014, NFR-003.
 - [ ] **T17d · No retry after a refusal** — `feat(001): wait before a retry, and never retry a refusal`
   - Before the code: the length of the wait, from the model API's documentation, goes into
