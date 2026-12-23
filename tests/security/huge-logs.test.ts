@@ -5,6 +5,7 @@ import {
   type FakeAnswer,
   type RecordedRequest,
 } from '../support/fake-github.ts';
+import { fakeSecrets } from '../support/fake-secrets.ts';
 import { seededRandom } from '../support/generated-runs.ts';
 import {
   closeAndCheckRequests,
@@ -251,6 +252,58 @@ describe('security: very long lines', () => {
     expect(report.untrusted.evidence).toEqual([
       { line: 2, text: shown('\u001c'.repeat(MB)) },
     ]);
+  });
+});
+
+describe('security: a secret across a cut', () => {
+  /** Every piece of 8 characters of each text, which must come out nowhere. */
+  const piecesOf = (texts: string[]) =>
+    texts.flatMap((text) =>
+      Array.from({ length: text.length - 7 }, (_, i) => text.slice(i, i + 8)),
+    );
+
+  it('FR-014, GR-001: a token across the 2,000-character cut comes out of no page or search', async () => {
+    const token = fakeSecrets.githubToken();
+    const line = `${'a'.repeat(MAX_LINE_CHARS - 20)}${token}${'b'.repeat(MAX_LINE_CHARS)} end`;
+    const { client } = await connectTools(jobLogAnswer(`start\n${line}\ndone`));
+
+    const results = [
+      await readPage(client, 1),
+      await search(client, 'aaaa'),
+      await search(client, 'bbbb'),
+      await search(client, ' end'),
+      await search(client, 'REDACTED'),
+    ];
+
+    const out = JSON.stringify(results);
+    for (const piece of piecesOf([token])) expect(out).not.toContain(piece);
+    expect(out).toContain('[REDACTED:github-token]');
+  });
+
+  it('FR-005, GR-001: a private key across the end of a page comes out of no page or search', async () => {
+    const key = fakeSecrets.privateKeyLines();
+    const steps = (from: number, count: number) =>
+      Array.from({ length: count }, (_, i) => `step ${String(from + i)}`);
+    // The key takes lines 198 to 203, and the first page ends at line 200.
+    const log = [...steps(1, 197), ...key, ...steps(204, 100)].join('\n');
+    const { client } = await connectTools(jobLogAnswer(log));
+
+    const first = await readPage(client, 1);
+    const results = [
+      first,
+      await readPage(client, 201),
+      await readPage(client, 199),
+      await search(client, 'step 197'),
+      await search(client, 'step 204'),
+      ...(await Promise.all(
+        key.map((part) => search(client, part.slice(5, 60))),
+      )),
+    ];
+
+    expect(first.nextPageStart).toBe(MAX_PAGE_LINES + 1);
+    const out = JSON.stringify(results);
+    for (const piece of piecesOf(key)) expect(out).not.toContain(piece);
+    expect(out).toContain('[REDACTED:private-key]');
   });
 });
 
