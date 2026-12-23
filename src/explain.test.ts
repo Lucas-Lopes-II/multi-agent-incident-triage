@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_MODEL_CALLS,
   MAX_RETRY_AFTER_SECONDS,
@@ -115,6 +115,28 @@ describe('explainLog', () => {
 
     expect(RETRY_WAIT_MS).toBe(500);
     expect(waits).toEqual([500]);
+  });
+
+  it('FR-009: without a wait given, as the CLI runs, sleeps 0.5 seconds before the retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const model = createFakeModel([{ answer: 'x' }, { answer: validAnswer }]);
+      const retrying = Promise.withResolvers<undefined>();
+      const write = (line: string) => {
+        if (line.includes('model.call.retrying')) retrying.resolve(undefined);
+      };
+      const logger = createLogger({ destination: { write } });
+
+      const report = explainLog(log, { model, logger });
+      await retrying.promise;
+      await vi.advanceTimersByTimeAsync(RETRY_WAIT_MS - 1);
+      expect(model.requests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(report).resolves.toMatchObject({ status: 'failure found' });
+      expect(model.requests).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([true, false])(

@@ -1,4 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
 import { selectContext, type LineRange } from './context/select.ts';
 import type { RunLogger } from './logging/logger.ts';
 import {
@@ -91,7 +90,7 @@ export function explainRedactedLog(
 
 async function run(
   source: () => RedactedLog,
-  { model, logger, wait = (ms) => sleep(ms) }: ExplainOptions,
+  { model, logger, wait = sleep }: ExplainOptions,
 ): Promise<ExplainOutcome> {
   const startedAt = performance.now();
   const spent: Spent = { modelCalls: 0, costUsd: 0 };
@@ -308,6 +307,12 @@ async function tryOnce(
     }
     return invalid(error);
   }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function since(startedAt: number): number {
