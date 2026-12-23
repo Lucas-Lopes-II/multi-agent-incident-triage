@@ -270,7 +270,7 @@ created: 2026-12-18
     error as a job that doesn't exist.
   - A connection that breaks with an error that quotes the token and the URL shows neither of them,
     in the result or in the records.
-  - Refs: FR-003, FR-004, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007, NFR-003.
+  - Refs: FR-003, FR-004, FR-008, FR-010, GR-002, GR-003, GR-005, GR-007.
 - [ ] **T18b · Failed runs over generated repositories** —
       `test(002): attack list_failed_runs with generated repositories`
   - `list_failed_runs` over generated repositories, with a fixed seed: putting back the last job
