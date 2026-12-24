@@ -304,7 +304,7 @@ created: 2026-12-18
     reach the retry rule as the API sends them, in `src/model/anthropic.test.ts`.
   - Left out of T17d because of its size.
   - Refs: spec 001 FR-009; spec 002 FR-007.
-- [ ] **(maintainer)** Use the server on a real repository, from Claude Code or Claude Desktop, with
+- [x] **(maintainer)** Use the server on a real repository, from Claude Code or Claude Desktop, with
       a fine-grained token. Make at least 20 calls to the free tools, and check their times in the
       records against NFR-001. One explanation costs about US$0.002.
 
