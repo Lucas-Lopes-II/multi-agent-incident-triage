@@ -147,14 +147,21 @@ type GeneratedTry = {
   wait: number;
   /** What stops the second call of a try that is worth one: a header of the API. */
   stop?: 'x-should-retry: false' | 'a retry-after over 10 s';
+  /** The `retry-after`, as `RETRY_AFTERS` spells it, when it decides the wait or the stop. */
+  decidedBy?: string;
 };
+
+/** How `RETRY_AFTERS` spells a header in the test's checks: JSON, or `missing`. */
+const spelling = (retryAfter: string | undefined) =>
+  retryAfter === undefined ? 'missing' : JSON.stringify(retryAfter);
 
 function generatedTry(random: (below: number) => number): GeneratedTry {
   const costUsd = TRY_COSTS[random(TRY_COSTS.length)] ?? 0;
   const usage = { ...FAKE_USAGE, costUsd };
   const failed = (error: ModelCallError) => ({ error });
   const retryable = { ending: 'retryable', wait: RETRY_WAIT_MS } as const;
-  switch (random(6)) {
+  // Four draws in nine are API errors, so that every `retry-after` decides some runs.
+  switch (random(9)) {
     case 0:
       return { reply: { answer, usage }, ending: 'report', costUsd, wait: 0 };
     case 1:
@@ -186,7 +193,7 @@ function generatedTry(random: (below: number) => number): GeneratedTry {
         RETRY_AFTERS[random(RETRY_AFTERS.length)] ?? [];
       const shouldRetry = [undefined, 'true', 'false'][random(3)];
       const error = new ModelCallError('api-error', 'busy', {
-        retryable: random(2) === 0,
+        retryable: random(4) !== 0,
         retryAfter,
         shouldRetry,
       });
@@ -202,6 +209,8 @@ function generatedTry(random: (below: number) => number): GeneratedTry {
         costUsd: 0,
         wait: typeof wait === 'number' ? wait : 0,
         ...(stop && { stop }),
+        ...(error.retryable &&
+          shouldRetry !== 'false' && { decidedBy: spelling(retryAfter) }),
       };
     }
   }
@@ -640,7 +649,8 @@ describe('explain_job', () => {
   it('FR-009: over generated runs of failed answers and their headers, makes the calls and waits that the retry rule allows, at their cost, and ends a failed run without a report', async () => {
     const random = seededRandom(20261225);
     const paths = new Set<string>();
-    for (let session = 0; session < 30; session += 1) {
+    const deciding = new Set<string>();
+    for (let session = 0; session < 50; session += 1) {
       let current = createFakeModel([]);
       const model: ModelClient = {
         model: 'fake',
@@ -671,6 +681,7 @@ describe('explain_job', () => {
           expect(result.structuredContent, run).not.toHaveProperty('untrusted');
         }
         paths.add(expected.why);
+        if (first.decidedBy !== undefined) deciding.add(first.decidedBy);
       }
     }
     expect([...paths].sort()).toEqual([
@@ -685,6 +696,10 @@ describe('explain_job', () => {
       'stopped by the cost',
       'stopped by x-should-retry: false',
     ]);
+    // Every `retry-after` decided the wait or the stop of some run, not only came with one.
+    expect([...deciding].sort()).toEqual(
+      RETRY_AFTERS.map(([retryAfter]) => spelling(retryAfter)).sort(),
+    );
   });
 });
 
