@@ -296,7 +296,7 @@ created: 2026-12-18
   - Compare `search_job_log` with a plain count over generated logs, with a fixed seed. It was
     left out of T14 because of its size.
   - Refs: FR-005, FR-006, FR-011, FR-012, FR-014, NFR-001, NFR-003.
-- [ ] **T20b · Retries over generated runs** — `test(001): check the retry rules over generated runs`
+- [x] **T20b · Retries over generated runs** — `test(001): check the retry rules over generated runs`
   - Generated runs of failed model answers and their headers, with a fixed seed: the number of
     calls, each wait and the final error follow FR-009. `seededRandom` is in
     `src/tools/explain-job.test.ts`.

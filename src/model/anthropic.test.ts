@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NoReportError, explainLog } from '../explain.ts';
+import { createLogger } from '../logging/logger.ts';
 import { createAnthropicModel } from './anthropic.ts';
 import { ModelCallError, type ModelRequest } from './client.ts';
 
@@ -387,6 +389,129 @@ describe('createAnthropicModel', () => {
       const error = await failure(model.explain(request));
 
       expect(error.message).toBe(expected);
+    },
+  );
+});
+
+describe('createAnthropicModel in the pipeline', () => {
+  const ERROR_TYPES: Partial<Record<number, string>> = {
+    400: 'invalid_request_error',
+    429: 'rate_limit_error',
+    529: 'overloaded_error',
+  };
+  type FailedAnswer = {
+    answer: string;
+    status: number;
+    headers: Record<string, string>;
+  };
+  const refused = () =>
+    messageResponse({
+      text: '',
+      stopReason: 'refusal',
+      stopDetails: { type: 'refusal', category: 'cyber', explanation: null },
+    });
+
+  /** Spec 001's pipeline with the real client, on these HTTP answers in turn. */
+  async function explainOn(responses: (() => Response)[]) {
+    const replies = [...responses];
+    const { model, calls } = modelWith(() => {
+      const next = replies.shift();
+      if (next === undefined) throw new Error('No HTTP answer is left.');
+      return next();
+    });
+    // Every wait, in order, instead of a real sleep.
+    const waits: number[] = [];
+    const outcome = await explainLog('npm ERR! code E404', {
+      model,
+      logger: createLogger({ destination: { write: () => undefined } }),
+      wait: (ms) => Promise.resolve(void waits.push(ms)),
+    }).then(
+      (report) => ({ report, error: undefined }),
+      (error: unknown) => ({ report: undefined, error }),
+    );
+    return { ...outcome, calls: calls.length, waits };
+  }
+
+  it('FR-009: a refusal as the API sends it is never sent again, and its error keeps the category', async () => {
+    const { error, calls, waits } = await explainOn([refused, messageResponse]);
+
+    expect(calls).toBe(1);
+    expect(waits).toEqual([]);
+    expect(error).toBeInstanceOf(NoReportError);
+    expect((error as Error).message).toMatch(/not sent again/);
+    expect((error as Error).message).toMatch(/category: cyber/);
+  });
+
+  it.each<FailedAnswer & { waitMs: number }>([
+    {
+      answer: '429 with Retry-After: 3',
+      status: 429,
+      headers: { 'Retry-After': '3' },
+      waitMs: 3_000,
+    },
+    {
+      answer: '529 with retry-after: 10',
+      status: 529,
+      headers: { 'retry-after': '10' },
+      waitMs: 10_000,
+    },
+    {
+      answer: '529 with only retry-after-ms',
+      status: 529,
+      headers: { 'retry-after-ms': '2000' },
+      waitMs: 500,
+    },
+    {
+      answer: '429 with neither header',
+      status: 429,
+      headers: {},
+      waitMs: 500,
+    },
+  ])(
+    'FR-009: after a $answer, waits $waitMs ms and gives the report of the second call',
+    async ({ status, headers, waitMs }) => {
+      const { report, calls, waits } = await explainOn([
+        () => errorResponse(status, ERROR_TYPES[status] ?? '', headers),
+        messageResponse,
+      ]);
+
+      expect(calls).toBe(2);
+      expect(waits).toEqual([waitMs]);
+      expect(report?.status).toBe('no failure found');
+    },
+  );
+
+  it.each<FailedAnswer & { message: RegExp }>([
+    {
+      answer: '529 with retry-after: 30',
+      status: 529,
+      headers: { 'retry-after': '30' },
+      message: /try again in 30 seconds/i,
+    },
+    {
+      answer: '429 with x-should-retry: false',
+      status: 429,
+      headers: { 'x-should-retry': 'false' },
+      message: /not to send this request again/,
+    },
+    {
+      answer: '400 with x-should-retry: true',
+      status: 400,
+      headers: { 'x-should-retry': 'true' },
+      message: /refused the request \(HTTP 400\)/,
+    },
+  ])(
+    'FR-009: after a $answer, ends with no wait, no second call and no report',
+    async ({ status, headers, message }) => {
+      const { report, error, calls, waits } = await explainOn([
+        () => errorResponse(status, ERROR_TYPES[status] ?? '', headers),
+        messageResponse,
+      ]);
+
+      expect(calls).toBe(1);
+      expect(waits).toEqual([]);
+      expect(report).toBeUndefined();
+      expect((error as Error).message).toMatch(message);
     },
   );
 });
