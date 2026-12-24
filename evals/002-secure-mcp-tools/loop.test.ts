@@ -150,14 +150,9 @@ describe('the loop of the tool-use eval', () => {
     expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 1]);
     expect(result.end).toBe('call-limit');
     expect(result.answer).toBe('Two more.');
-    expect(result.calls.map((c) => c.answer !== undefined)).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-      false,
-    ]);
+    // The sixth call is kept, for the grades, but it never ran.
+    expect(result.calls).toHaveLength(MAX_TOOL_CALLS + 1);
+    expect(result.calls.at(-1)?.answer).toBeUndefined();
     expect(finished(result.records)).toHaveLength(MAX_TOOL_CALLS);
   });
 
