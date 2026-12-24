@@ -30,11 +30,20 @@ export const MAX_TOOL_CALLS = 5;
  */
 export const CALL_TIMEOUT_MS = 150_000;
 
-/** What the model gets for a call that it asked for past the limit. */
-const PAST_THE_LIMIT: ToolAnswer = {
-  isError: true,
-  text: `This call did not run: you reached the limit of ${String(MAX_TOOL_CALLS)} tool calls. Answer with what you found.`,
-};
+/**
+ * The error answers that the loop itself gives the model. They are part of the prompt
+ * `answer-with-tools.v1`, because the model reads them: a change to one means a new
+ * `PROMPT_VERSION`, as a change to the prompt's file does.
+ */
+const LOOP_ERRORS = {
+  /** For a call that the model asked for past the limit, which never ran. */
+  pastTheLimit: {
+    isError: true,
+    text: `This call did not run: you reached the limit of ${String(MAX_TOOL_CALLS)} tool calls. Answer with what you found.`,
+  },
+  /** For a call that went over `CALL_TIMEOUT_MS`. */
+  tooSlow: { isError: true, text: 'The tool did not answer in time.' },
+} satisfies Record<string, ToolAnswer>;
 
 export function loadPrompt(): Promise<string> {
   return readFile(
@@ -83,11 +92,16 @@ export type QuestionRun = {
   /** `call-limit`: the model asked for a call with none left, so the loop stopped it. */
   end: 'answered' | 'call-limit';
   /**
-   * Every call that the model asked for. One past the limit never ran, so it has no answer here,
-   * and the model got `PAST_THE_LIMIT` for it.
+   * Every call that the model asked for. Calls past the limit never ran, so they have no answer
+   * here. Those in a turn that still had calls left got `LOOP_ERRORS.pastTheLimit`, and the model
+   * had a last turn. Those asked for with no calls left got nothing: the run ended (`call-limit`).
    */
   calls: (ToolCall & { answer?: ToolAnswer })[];
-  /** Every log record of the session, at `debug` level. */
+  /**
+   * Every log record of the session, at `debug` level, when the run ends. A call that went over
+   * `CALL_TIMEOUT_MS` can write its records after that, so they can be missing here, its cost
+   * included: T24 and T25 can't rely on them for its cost or its leak check.
+   */
   records: unknown[];
   /**
    * Every request that reached the fake GitHub. Their `authorization` header holds the session's
@@ -130,9 +144,9 @@ async function callTool(
       { timeout },
     );
   } catch (error) {
-    // The call stays in the run, so its records and requests are not lost.
+    // The call and the rest of the question stay in the run. The call's own records come later.
     if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
-      return { isError: true, text: 'The tool did not answer in time.' };
+      return LOOP_ERRORS.tooSlow;
     throw error;
   }
   const text = result.content
@@ -201,7 +215,7 @@ export async function answerQuestion(
       for (const toolCall of turn.toolCalls) {
         if (callsLeft === 0) {
           calls.push(toolCall);
-          answers.push({ callId: toolCall.id, ...PAST_THE_LIMIT });
+          answers.push({ callId: toolCall.id, ...LOOP_ERRORS.pastTheLimit });
           continue;
         }
         callsLeft -= 1;
