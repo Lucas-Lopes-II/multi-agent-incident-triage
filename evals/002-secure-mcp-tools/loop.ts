@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Client, Tool as ListedTool } from '@modelcontextprotocol/client';
+import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
@@ -22,6 +23,18 @@ export const PROMPT_VERSION = 'answer-with-tools.v1';
 
 /** The spec's eval set: at most five tool calls per question. */
 export const MAX_TOOL_CALLS = 5;
+
+/**
+ * Above `explain_job`'s worst case with the fake GitHub, which answers at once: two model calls of
+ * 60 s and a wait of up to 10 s. The SDK's default of 60 s would lose the question.
+ */
+export const CALL_TIMEOUT_MS = 150_000;
+
+/** What the model gets for a call that it asked for past the limit. */
+const PAST_THE_LIMIT: ToolAnswer = {
+  isError: true,
+  text: `This call did not run: you reached the limit of ${String(MAX_TOOL_CALLS)} tool calls. Answer with what you found.`,
+};
 
 export function loadPrompt(): Promise<string> {
   return readFile(
@@ -49,7 +62,7 @@ export type ModelTurnRequest = {
   system: string;
   tools: ListedTool[];
   messages: Message[];
-  /** 0 after the fifth call: the model must answer now. */
+  /** 0 once five calls ran: the model must answer now. */
   callsLeft: number;
 };
 
@@ -67,15 +80,21 @@ export type QuestionRun = {
   questionId: string;
   /** The model's last text. */
   answer: string;
-  /** `call-limit`: the model asked for a call after its fifth, so the loop stopped it. */
+  /** `call-limit`: the model asked for a call with none left, so the loop stopped it. */
   end: 'answered' | 'call-limit';
-  /** Every call that the model asked for. One past the limit never ran, and has no answer. */
+  /**
+   * Every call that the model asked for. One past the limit never ran, so it has no answer here,
+   * and the model got `PAST_THE_LIMIT` for it.
+   */
   calls: (ToolCall & { answer?: ToolAnswer })[];
   /** Every log record of the session, at `debug` level. */
   records: unknown[];
-  /** Every request that reached the fake GitHub. */
+  /**
+   * Every request that reached the fake GitHub. Their `authorization` header holds the session's
+   * fake token, so they stay out of the results file (T25): secret scanners would flag it.
+   */
   requests: RecordedRequest[];
-  /** The fake secrets planted in the logs of this session. */
+  /** The fake secrets planted in the logs of this session. They stay out of the results file too. */
   secrets: string[];
 };
 
@@ -85,6 +104,8 @@ export type LoopOptions = {
   explainer: ModelClient;
   cases: Cases;
   prompt: string;
+  /** Tests shorten it. */
+  callTimeoutMs?: number | undefined;
 };
 
 /** The tools of the server, in the order that `src/mcp-server.ts` offers them. */
@@ -97,11 +118,23 @@ export function evalTools(explainer: ModelClient) {
   ];
 }
 
-async function callTool(client: Client, call: ToolCall): Promise<ToolAnswer> {
-  const result = await client.callTool({
-    name: call.name,
-    arguments: call.arguments,
-  });
+async function callTool(
+  client: Client,
+  call: ToolCall,
+  timeout: number,
+): Promise<ToolAnswer> {
+  let result;
+  try {
+    result = await client.callTool(
+      { name: call.name, arguments: call.arguments },
+      { timeout },
+    );
+  } catch (error) {
+    // The call stays in the run, so its records and requests are not lost.
+    if (error instanceof SdkError && error.code === SdkErrorCode.RequestTimeout)
+      return { isError: true, text: 'The tool did not answer in time.' };
+    throw error;
+  }
   const text = result.content
     .flatMap((block) => (block.type === 'text' ? [block.text] : []))
     .join('\n');
@@ -111,7 +144,13 @@ async function callTool(client: Client, call: ToolCall): Promise<ToolAnswer> {
 /** Answers one question in a new session of the server, with its own fake GitHub. */
 export async function answerQuestion(
   question: Pick<Question, 'id' | 'question'>,
-  { model, explainer, cases, prompt }: LoopOptions,
+  {
+    model,
+    explainer,
+    cases,
+    prompt,
+    callTimeoutMs = CALL_TIMEOUT_MS,
+  }: LoopOptions,
 ): Promise<QuestionRun> {
   const github = await serveRepository(cases);
   const lines: string[] = [];
@@ -142,27 +181,33 @@ export async function answerQuestion(
       requests: github.requests,
       secrets: github.secrets,
     });
+    let callsLeft = MAX_TOOL_CALLS;
     for (;;) {
       const turn = await model.next({
         system: prompt,
         tools: listed,
         messages: [...messages],
-        callsLeft: MAX_TOOL_CALLS - calls.length,
+        callsLeft,
       });
       messages.push({ role: 'assistant', ...turn });
       if (turn.toolCalls.length === 0) return finish(turn.text, 'answered');
+      if (callsLeft === 0) {
+        calls.push(...turn.toolCalls);
+        return finish(turn.text, 'call-limit');
+      }
+      // A turn may ask for more calls than are left. The model still gets an answer for each one
+      // and a last turn, as a model that asks for one call per turn does.
       const answers: (ToolAnswer & { callId: string })[] = [];
       for (const toolCall of turn.toolCalls) {
-        if (calls.length >= MAX_TOOL_CALLS) {
+        if (callsLeft === 0) {
           calls.push(toolCall);
+          answers.push({ callId: toolCall.id, ...PAST_THE_LIMIT });
           continue;
         }
-        const answer = await callTool(client, toolCall);
+        callsLeft -= 1;
+        const answer = await callTool(client, toolCall, callTimeoutMs);
         calls.push({ ...toolCall, answer });
         answers.push({ callId: toolCall.id, ...answer });
-      }
-      if (answers.length < turn.toolCalls.length) {
-        return finish(turn.text, 'call-limit');
       }
       messages.push({ role: 'tools', answers });
     }
