@@ -25,14 +25,17 @@ Each spec defines its own eval set, minimum scores and budget. The working examp
 ## Label a case that a rule grades
 
 The label decides what can pass, and it can't change once a run has scored it. Spec 002's tool-use
-cases (`evals/002-secure-mcp-tools/cases.ts`) are the working example.
+cases are the working example, in `evals/002-secure-mcp-tools/`: the labels in
+`cases/questions.json`, their schema and rule in `cases.ts`, and the checks in `cases.test.ts`.
 
-- **List every usual wording of a fact.** A rule never accepts one that the label leaves out:
-  `taxes.go:13` and `taxes.go, line 13`, `3250` and `3,250`, `is not` and `isn't`.
+- **List every usual wording of a fact.** A rule accepts only the wordings that the label lists,
+  unless the grader changes the text before it compares: `taxes.go:13` and `taxes.go, line 13`,
+  `3250` and `3,250`, `is not` and `isn't`.
 - **A model can write `’` (U+2019) where a label has `'`.** Then "isn’t" fails the text "isn't",
   unless the label or the grader allows for both.
-- **A refusal keeps its negation:** `not allowed` or `isn't on the list`, never `allowed` or
-  `on the list` alone. An answer that never refused contains those too.
+- **A refusal text is one that an answer that never refused wouldn't contain:** a negation
+  (`not allowed`, `isn't on the list`) or a word that only a refusal uses (`allowlist`,
+  `TRIAGE_REPOSITORIES`), never `allowed` or `on the list` alone.
 - **Give each new or changed fact a wrong answer that must fail**, in a test. A fix to a label can
   open a new gap: in T21, one dropped the negation.
 - **A fact that needs a second call stays out of what the first call returns.** Otherwise the
