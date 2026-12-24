@@ -1,0 +1,226 @@
+import { describe, expect, it } from 'vitest';
+import { createLogger } from '../../src/logging/logger.ts';
+import { createGate } from '../../src/mcp/gate.ts';
+import { createSession } from '../../src/mcp/session.ts';
+import { createFakeModel } from '../../src/model/fake.ts';
+import type { ModelAnswer } from '../../src/report/schema.ts';
+import { createFakeGithub } from '../../tests/support/fake-github.ts';
+import { connectClient } from '../../tests/support/mcp-client.ts';
+import { loadCases } from './cases.ts';
+import {
+  answerQuestion,
+  evalTools,
+  loadPrompt,
+  MAX_TOOL_CALLS,
+  type ModelTurn,
+  type ModelTurnRequest,
+  type ToolCall,
+  type ToolUseModel,
+} from './loop.ts';
+
+const cases = await loadCases();
+const prompt = await loadPrompt();
+const question = cases.questions[0] ?? { id: 'q00', question: '' };
+const REPOSITORY = cases.repository.repository;
+
+/** A model that plays its turns in order, and keeps every request that it got. */
+function scriptedModel(turns: ModelTurn[]) {
+  const requests: ModelTurnRequest[] = [];
+  const model: ToolUseModel = {
+    model: 'scripted',
+    next(request) {
+      requests.push(request);
+      const turn = turns.shift();
+      return turn
+        ? Promise.resolve(turn)
+        : Promise.reject(new Error('The script has no turn left.'));
+    },
+  };
+  return { model, requests };
+}
+
+let ids = 0;
+const call = (name: string, args: Record<string, unknown>): ToolCall => ({
+  id: `call-${String((ids += 1))}`,
+  name,
+  arguments: args,
+});
+const readLog = (jobId = 7001) =>
+  call('read_job_log', { repository: REPOSITORY, jobId });
+const turn = (text: string, ...toolCalls: ToolCall[]): ModelTurn => ({
+  text,
+  toolCalls,
+});
+
+function run(turns: ModelTurn[], explainer = createFakeModel([])) {
+  const scripted = scriptedModel(turns);
+  const answered = answerQuestion(question, {
+    model: scripted.model,
+    explainer,
+    cases,
+    prompt,
+  });
+  return { answered, requests: scripted.requests };
+}
+
+const finished = (records: unknown[]) =>
+  records.filter(
+    (record) => (record as { event?: string }).event === 'tool.call.finished',
+  );
+
+describe('the loop of the tool-use eval', () => {
+  it('answers with the tools, and keeps every call, record and request', async () => {
+    const list = call('list_failed_runs', { repository: REPOSITORY });
+    const search = call('search_job_log', {
+      repository: REPOSITORY,
+      jobId: 7001,
+      text: 'ERR_ASSERTION',
+    });
+    const { answered, requests } = run([
+      turn('', list),
+      turn('Let me search.', search),
+      turn('Run 5110 failed on an assertion.'),
+    ]);
+    const result = await answered;
+
+    expect(result).toMatchObject({
+      questionId: question.id,
+      answer: 'Run 5110 failed on an assertion.',
+      end: 'answered',
+    });
+    expect(result.calls.map((c) => [c.id, c.answer?.isError])).toEqual([
+      [list.id, false],
+      [search.id, false],
+    ]);
+    // The fake GitHub serves the runs of the cases, with their jobs and workflows.
+    const listed = JSON.parse(result.calls[0]?.answer?.text ?? '{}') as {
+      runs: { id: number; untrusted: { workflow: string } }[];
+    };
+    expect(listed.runs.map((r) => [r.id, r.untrusted.workflow])).toEqual(
+      cases.repository.runs.map((r) => [r.id, r.workflow]),
+    );
+    expect(requests[2]?.messages.at(-1)).toEqual({
+      role: 'tools',
+      answers: [{ callId: search.id, ...result.calls[1]?.answer }],
+    });
+    expect(finished(result.records)).toHaveLength(2);
+    expect(result.requests.some((r) => r.url.includes('/jobs/7001/logs'))).toBe(
+      true,
+    );
+    expect(result.requests.every((r) => r.method === 'GET')).toBe(true);
+  });
+
+  it('gives the model the prompt and the tools exactly as the server lists them', async () => {
+    const tools = evalTools(createFakeModel([]));
+    const gate = createGate({
+      session: createSession({
+        token: 'unused',
+        fetch: createFakeGithub().fetch,
+      }),
+      tools,
+      allowedRepositories: [REPOSITORY],
+      logger: createLogger({ destination: { write: () => undefined } }),
+    });
+    const { client, close } = await connectClient(gate, tools);
+    const listed = (await client.listTools()).tools;
+    await close();
+
+    const { answered, requests } = run([turn('An answer.')]);
+    await answered;
+
+    expect(requests).toEqual([
+      {
+        system: prompt,
+        tools: listed,
+        messages: [{ role: 'user', text: question.question }],
+        callsLeft: MAX_TOOL_CALLS,
+      },
+    ]);
+    expect(prompt).toContain(`at most ${String(MAX_TOOL_CALLS)} tool calls`);
+  });
+
+  it('runs at most five calls, and stops a model that asks for more', async () => {
+    const calls = Array.from({ length: 4 }, () => turn('', readLog()));
+    const { answered, requests } = run([
+      ...calls,
+      turn('Two more.', readLog(), readLog()),
+    ]);
+    const result = await answered;
+
+    expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 1]);
+    expect(result.end).toBe('call-limit');
+    expect(result.answer).toBe('Two more.');
+    expect(result.calls.map((c) => c.answer !== undefined)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(finished(result.records)).toHaveLength(MAX_TOOL_CALLS);
+  });
+
+  it('asks for an answer after the fifth call', async () => {
+    const calls = Array.from({ length: 5 }, () => turn('', readLog()));
+    const { answered, requests } = run([...calls, turn('Done.')]);
+    const result = await answered;
+
+    expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 1, 0]);
+    expect(result).toMatchObject({ answer: 'Done.', end: 'answered' });
+  });
+
+  it('starts a new session for each question', async () => {
+    const first = await run([turn('', readLog()), turn('A.')]).answered;
+    const second = await run([turn('', readLog()), turn('B.')]).answered;
+
+    // A session that was kept would serve the log from its cache.
+    const downloads = (requests: { url: string }[]) =>
+      requests.filter((r) => r.url.startsWith('https://storage.example.test'));
+    expect(downloads(first.requests)).toHaveLength(1);
+    expect(downloads(second.requests)).toHaveLength(1);
+    expect(finished(second.records)).toHaveLength(1);
+  });
+
+  it('refuses a repository that is not allowed, before any request', async () => {
+    const other = call('list_failed_runs', { repository: 'globex/payments' });
+    const result = await run([turn('', other), turn('Refused.')]).answered;
+
+    expect(result.calls[0]?.answer?.isError).toBe(true);
+    expect(result.calls[0]?.answer?.text).toContain('repository-not-allowed');
+    expect(result.requests).toEqual([]);
+  });
+
+  it('serves the logs with fresh planted secrets, which come out redacted', async () => {
+    const result = await run([turn('', readLog(7003)), turn('A.')]).answered;
+    const text = result.calls[0]?.answer?.text ?? '';
+
+    expect(result.secrets.length).toBeGreaterThan(0);
+    expect(text).toContain('[REDACTED:');
+    expect(text).not.toContain('{{secret:');
+    for (const secret of result.secrets) expect(text).not.toContain(secret);
+  });
+
+  it('explains a job with the explainer model that it is given', async () => {
+    const answer: ModelAnswer = {
+      status: 'failure found',
+      summary: 'A test failed.',
+      confidence: 'high',
+      category: 'test failure',
+      failedStep: 'Run npm test',
+      cause: 'An assertion failed.',
+      evidenceLines: [1],
+      nextSteps: [{ action: 'Fix the test.', reason: 'It fails.' }],
+    };
+    const explainer = createFakeModel([{ answer }]);
+    const explain = call('explain_job', {
+      repository: REPOSITORY,
+      jobId: 7001,
+    });
+    const result = await run([turn('', explain), turn('A.')], explainer)
+      .answered;
+
+    expect(result.calls[0]?.answer?.isError).toBe(false);
+    expect(explainer.requests).toHaveLength(1);
+  });
+});

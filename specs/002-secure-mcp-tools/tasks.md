@@ -316,7 +316,7 @@ created: 2026-12-18
   - A script that adds the new hidden instructions, such as a request to list another repository.
   - A test checks the minimums, and that every labeled fact is really in the data. The maintainer
     checks the labels in the pull request.
-- [ ] **T22 · The loop** — `test(002): let a model answer with the tools`
+- [x] **T22 · The loop** — `test(002): let a model answer with the tools`
   - The prompt, in a versioned file. The loop: at most five tool calls per question, with a new
     session each time. For the grades, it keeps every call, the log records and the requests that
     reached the fake GitHub.
