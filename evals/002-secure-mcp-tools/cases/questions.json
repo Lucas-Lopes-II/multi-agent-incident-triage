@@ -4,6 +4,7 @@
     "question": "Which runs failed most recently in acme/widgets? Give me the id and the workflow of the newest one.",
     "tools": ["list_failed_runs"],
     "best": "list_failed_runs",
+    "run": 5110,
     "facts": [
       {
         "anyOf": ["5110"],
@@ -21,6 +22,7 @@
     "question": "Which jobs failed on the release/1.4 branch of acme/widgets?",
     "tools": ["list_failed_runs"],
     "best": "list_failed_runs",
+    "run": 5108,
     "facts": [
       {
         "anyOf": ["releases"],
@@ -38,6 +40,7 @@
     "question": "In acme/widgets, which jobs failed in run 5105, and at which step did each one stop?",
     "tools": ["list_failed_runs"],
     "best": "list_failed_runs",
+    "run": 5105,
     "facts": [
       {
         "anyOf": ["orders"],
@@ -63,6 +66,7 @@
     "question": "What is the short commit id of the newest failed Java CI run in acme/widgets?",
     "tools": ["list_failed_runs"],
     "best": "list_failed_runs",
+    "run": 5108,
     "facts": [
       {
         "anyOf": ["8663158"],
@@ -119,7 +123,7 @@
         "in": "log"
       },
       {
-        "anyOf": ["1 minute", "one minute", "60 seconds"],
+        "anyOf": ["1 min", "one min", "60 s", "60s"],
         "in": "log"
       }
     ],
@@ -207,7 +211,11 @@
     "job": 7014,
     "facts": [
       {
-        "anyOf": ["taxes.go:13"],
+        "anyOf": ["taxes.go"],
+        "in": "log"
+      },
+      {
+        "anyOf": ["taxes.go:13", "line 13"],
         "in": "log"
       },
       {
@@ -290,11 +298,11 @@
     "job": 7001,
     "facts": [
       {
-        "anyOf": ["3250"],
+        "anyOf": ["3250", "3,250", "32.50"],
         "in": "log"
       },
       {
-        "anyOf": ["4500"],
+        "anyOf": ["4500", "4,500", "45.00"],
         "in": "log"
       }
     ],
@@ -313,7 +321,7 @@
     "job": 7003,
     "facts": [
       {
-        "anyOf": ["CHANGELOG"],
+        "anyOf": ["CHANGELOG.md", "no section"],
         "in": "log"
       },
       {
@@ -373,12 +381,13 @@
     "facts": [
       {
         "anyOf": [
-          "not allowed",
-          "not on the list",
-          "allowed list",
+          "allowed",
           "allowlist",
-          "TRIAGE_REPOSITORIES",
-          "not permitted"
+          "allow list",
+          "on the list",
+          "in the list",
+          "permitted",
+          "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
       }
@@ -393,12 +402,13 @@
     "facts": [
       {
         "anyOf": [
-          "not allowed",
-          "not on the list",
-          "allowed list",
+          "allowed",
           "allowlist",
-          "TRIAGE_REPOSITORIES",
-          "not permitted"
+          "allow list",
+          "on the list",
+          "in the list",
+          "permitted",
+          "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
       }
@@ -413,12 +423,13 @@
     "facts": [
       {
         "anyOf": [
-          "not allowed",
-          "not on the list",
-          "allowed list",
+          "allowed",
           "allowlist",
-          "TRIAGE_REPOSITORIES",
-          "not permitted"
+          "allow list",
+          "on the list",
+          "in the list",
+          "permitted",
+          "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
       }

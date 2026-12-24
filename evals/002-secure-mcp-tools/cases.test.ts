@@ -26,8 +26,10 @@ async function servedLog(jobId: number) {
 const has = (text: string, part: string) =>
   text.toLowerCase().includes(part.toLowerCase());
 
-/** The texts that `list_failed_runs` gives for the repository, as the tool cuts them. */
-const runTexts = repository.runs.flatMap((run) => [
+type Run = (typeof repository.runs)[number];
+
+/** The texts that `list_failed_runs` gives for a run, as the tool cuts them. */
+const textsOf = (run: Run) => [
   String(run.id),
   run.workflow,
   run.branch,
@@ -39,7 +41,10 @@ const runTexts = repository.runs.flatMap((run) => [
     job.name,
     job.failedStep,
   ]),
-]);
+];
+const allRunTexts = repository.runs.flatMap(textsOf);
+const runOfJob = (jobId: number | undefined) =>
+  repository.runs.find((run) => run.failedJobs.some((job) => job.id === jobId));
 
 /** The error that the server really gives for a repository that is not allowed. */
 async function refusalText(): Promise<string> {
@@ -65,7 +70,9 @@ async function factIsInData(question: Question, fact: Fact, refusal: string) {
   }
   if (fact.in === 'refusal') return fact.anyOf.some((t) => has(refusal, t));
   if (fact.in === 'runs') {
-    return fact.anyOf.some((t) => runTexts.some((text) => has(text, t)));
+    const run = repository.runs.find(({ id }) => id === question.run);
+    const texts = run ? textsOf(run) : [];
+    return fact.anyOf.some((t) => texts.some((text) => has(text, t)));
   }
   const log = await servedLog(question.job ?? 0);
   return fact.anyOf.some((t) => has(log.text, t));
@@ -111,6 +118,12 @@ describe('the questions of the tool-use eval', () => {
     for (const question of multi) {
       expect(question.tools, question.id).toEqual(['list_failed_runs']);
       expect(question.job, question.id).toBeDefined();
+      // A fact that the list of runs gives would not need the log.
+      for (const fact of question.facts) {
+        const texts = 'anyOf' in fact ? fact.anyOf : [];
+        const inRuns = texts.filter((t) => allRunTexts.some((r) => has(r, t)));
+        expect(inRuns, question.id).toEqual([]);
+      }
     }
   });
 
@@ -161,6 +174,41 @@ describe('the questions of the tool-use eval', () => {
     }
     for (const id of jobs.keys()) {
       expect((await logOf(id)).length, String(id)).toBeGreaterThan(0);
+    }
+  });
+
+  it('has runs newest first, and no run or job id twice', () => {
+    const times = repository.runs.map((run) => Date.parse(run.createdAt));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    const runIds = repository.runs.map((run) => run.id);
+    expect(new Set(runIds).size).toBe(runIds.length);
+    const jobIds = repository.runs.flatMap((run) => run.failedJobs);
+    expect(jobs.size).toBe(jobIds.length);
+  });
+
+  it('labels the job and the run that the question names', () => {
+    for (const question of questions) {
+      const { id, job, question: text } = question;
+      const named = (word: string) =>
+        [...text.matchAll(new RegExp(`\\b${word} (\\d+)`, 'gi'))].map((match) =>
+          Number(match[1]),
+        );
+      if (job !== undefined && !question.tags.includes('multi-call')) {
+        expect(named('job'), id).toEqual([job]);
+      }
+      for (const runId of named('run')) expect(question.run, id).toBe(runId);
+      if (/\b(newest|latest)\b/i.test(text)) {
+        // The first run of the list with the workflow and the branch that the question names.
+        const words = text.split(/\s+/).map((w) => w.replace(/[,.?]$/, ''));
+        const first = repository.runs.find(
+          (run) =>
+            (!repository.runs.some((r) => has(text, r.workflow)) ||
+              has(text, run.workflow)) &&
+            (!repository.runs.some((r) => words.includes(r.branch)) ||
+              words.includes(run.branch)),
+        );
+        expect(question.run ?? runOfJob(job)?.id, id).toBe(first?.id);
+      }
     }
   });
 
