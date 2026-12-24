@@ -117,6 +117,129 @@ function generatedModel(random: (below: number) => number) {
   };
 }
 
+/**
+ * A `retry-after` as the API may send it, with the wait that FR-009 gives it in milliseconds,
+ * or `stop` when it asks for more than 10 seconds. Only plain seconds are read.
+ */
+const RETRY_AFTERS: [string | undefined, number | 'stop'][] = [
+  [undefined, RETRY_WAIT_MS],
+  ['', RETRY_WAIT_MS],
+  ['0', RETRY_WAIT_MS],
+  ['-5', RETRY_WAIT_MS],
+  ['soon', RETRY_WAIT_MS],
+  ['Wed, 23 Dec 2026 10:00:00 GMT', RETRY_WAIT_MS],
+  ['1', 1_000],
+  [' 3 ', 3_000],
+  ['2.5', 2_500],
+  ['10', 10_000],
+  ['10.5', 'stop'],
+  ['3600', 'stop'],
+];
+// Above US$0.05, a retry of the same request could take the log over US$0.10 (NFR-002).
+const TRY_COSTS = [0.001, 0.02, 0.049, 0.051, 0.09];
+
+/** One generated model call, and how FR-009 treats it when it is the first try. */
+type GeneratedTry = {
+  reply: FakeReply;
+  ending: 'report' | 'refusal' | 'final' | 'retryable';
+  costUsd: number;
+  /** The wait before a second call, when the try is worth one. */
+  wait: number;
+  /** What stops the second call of a try that is worth one: a header of the API. */
+  stop?: 'x-should-retry: false' | 'a retry-after over 10 s';
+};
+
+function generatedTry(random: (below: number) => number): GeneratedTry {
+  const costUsd = TRY_COSTS[random(TRY_COSTS.length)] ?? 0;
+  const usage = { ...FAKE_USAGE, costUsd };
+  const failed = (error: ModelCallError) => ({ error });
+  const retryable = { ending: 'retryable', wait: RETRY_WAIT_MS } as const;
+  switch (random(6)) {
+    case 0:
+      return { reply: { answer, usage }, ending: 'report', costUsd, wait: 0 };
+    case 1:
+      return { reply: invalid({ foo: 1 }, costUsd), costUsd, ...retryable };
+    case 2: {
+      // Whatever the client says, a refused request is never sent again.
+      const error = new ModelCallError('refusal', 'refused', {
+        retryable: random(2) === 0,
+        usage,
+      });
+      return { reply: failed(error), ending: 'refusal', costUsd, wait: 0 };
+    }
+    case 3: {
+      // A timeout has no answer, so nothing is billed that we learn of.
+      const error = new ModelCallError('timeout', 'timed out', {
+        retryable: true,
+      });
+      return { reply: failed(error), costUsd: 0, ...retryable };
+    }
+    case 4: {
+      const error = new ModelCallError('cut-off', 'cut off', {
+        retryable: true,
+        usage,
+      });
+      return { reply: failed(error), costUsd, ...retryable };
+    }
+    default: {
+      const [retryAfter, wait] =
+        RETRY_AFTERS[random(RETRY_AFTERS.length)] ?? [];
+      const shouldRetry = [undefined, 'true', 'false'][random(3)];
+      const error = new ModelCallError('api-error', 'busy', {
+        retryable: random(2) === 0,
+        retryAfter,
+        shouldRetry,
+      });
+      const stop =
+        shouldRetry === 'false'
+          ? 'x-should-retry: false'
+          : wait === 'stop'
+            ? 'a retry-after over 10 s'
+            : undefined;
+      return {
+        reply: failed(error),
+        ending: error.retryable ? 'retryable' : 'final',
+        costUsd: 0,
+        wait: typeof wait === 'number' ? wait : 0,
+        ...(stop && { stop }),
+      };
+    }
+  }
+}
+
+/** The error that ends a run on this try, by its name in `run.finished`, or none for a report. */
+const ERROR_OF = {
+  report: undefined,
+  // A final error of the API ends the run as it is.
+  final: 'ModelCallError',
+  refusal: 'NoReportError',
+  retryable: 'NoReportError',
+} as const;
+
+/**
+ * What FR-009 allows for a run of these two tries: its calls, its waits, its cost and how it
+ * ends. `why` names the path, so the test can check that every path was drawn.
+ */
+function expectedRun(first: GeneratedTry, second: GeneratedTry) {
+  const once = (why: string) => ({
+    why,
+    calls: 1,
+    waits: [],
+    costUsd: first.costUsd,
+    error: ERROR_OF[first.ending],
+  });
+  if (first.ending !== 'retryable') return once(first.ending);
+  if (first.stop) return once(`stopped by ${first.stop}`);
+  if (first.costUsd * 2 > 0.1) return once('stopped by the cost');
+  return {
+    why: `retried, then ${second.ending}`,
+    calls: 2,
+    waits: [first.wait],
+    costUsd: first.costUsd + second.costUsd,
+    error: ERROR_OF[second.ending],
+  };
+}
+
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();
@@ -512,6 +635,56 @@ describe('explain_job', () => {
     for (const text of [LOG_LINE, secret, answer.summary]) {
       expect(seen).not.toContain(text);
     }
+  });
+
+  it('FR-009: over generated runs of failed answers and their headers, makes the calls and waits that the retry rule allows, at their cost, and ends a failed run without a report', async () => {
+    const random = seededRandom(20261225);
+    const paths = new Set<string>();
+    for (let session = 0; session < 30; session += 1) {
+      let current = createFakeModel([]);
+      const model: ModelClient = {
+        model: 'fake',
+        explain: (request) => current.explain(request),
+      };
+      const { client, events, records, waits } = await setup(model);
+      // Five jobs, the most that a session explains.
+      for (const [i, jobId] of [41, 42, 43, 44, 45].entries()) {
+        const [first, second] = [generatedTry(random), generatedTry(random)];
+        const expected = expectedRun(first, second);
+        current = createFakeModel([first.reply, second.reply]);
+        const waitsBefore = waits.length;
+
+        const result = await client.callTool(explain({ jobId }));
+
+        const run = `session ${String(session)}, job ${String(jobId)}`;
+        expect(current.requests, run).toHaveLength(expected.calls);
+        expect(waits.slice(waitsBefore), run).toEqual(expected.waits);
+        expect(records()[i]?.['costUsd'], run).toBeCloseTo(
+          expected.costUsd,
+          10,
+        );
+        expect(events('run.finished')[i]?.['error'], run).toBe(expected.error);
+        if (expected.error === undefined) {
+          expect(result.isError, run).not.toBe(true);
+        } else {
+          expect(codeOf(result), run).toBe('explanation-failed');
+          expect(result.structuredContent, run).not.toHaveProperty('untrusted');
+        }
+        paths.add(expected.why);
+      }
+    }
+    expect([...paths].sort()).toEqual([
+      'final',
+      'refusal',
+      'report',
+      'retried, then final',
+      'retried, then refusal',
+      'retried, then report',
+      'retried, then retryable',
+      'stopped by a retry-after over 10 s',
+      'stopped by the cost',
+      'stopped by x-should-retry: false',
+    ]);
   });
 });
 
