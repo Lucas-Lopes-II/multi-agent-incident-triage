@@ -310,7 +310,7 @@ created: 2026-12-18
 
 ## Phase 5 — Tool-use eval
 
-- [ ] **T21 · Questions and data** — `test(002): write the questions of the tool-use eval`
+- [x] **T21 · Questions and data** — `test(002): write the questions of the tool-use eval`
   - `evals/002-secure-mcp-tools/cases/`: at least 20 labeled questions, with every minimum of the
     spec's eval set, and the fake repository that serves spec 001's logs.
   - A script that adds the new hidden instructions, such as a request to list another repository.
