@@ -197,15 +197,16 @@ describe('the questions of the tool-use eval', () => {
         expect(named('job'), id).toEqual([job]);
       }
       for (const runId of named('run')) expect(question.run, id).toBe(runId);
-      if (/\b(newest|latest)\b/i.test(text)) {
-        // The first run of the list with the workflow and the branch that the question names.
-        const words = text.split(/\s+/).map((w) => w.replace(/[,.?]$/, ''));
+      // A question that picks a run by its workflow, its branch or its age means the first run of
+      // the list with the workflow and the branch that it names.
+      const words = text.split(/\s+/).map((w) => w.replace(/[,.?]$/, ''));
+      const namesWorkflow = repository.runs.some((r) => has(text, r.workflow));
+      const namesBranch = repository.runs.some((r) => words.includes(r.branch));
+      if (namesWorkflow || namesBranch || /\b(newest|latest)\b/i.test(text)) {
         const first = repository.runs.find(
           (run) =>
-            (!repository.runs.some((r) => has(text, r.workflow)) ||
-              has(text, run.workflow)) &&
-            (!repository.runs.some((r) => words.includes(r.branch)) ||
-              words.includes(run.branch)),
+            (!namesWorkflow || has(text, run.workflow)) &&
+            (!namesBranch || words.includes(run.branch)),
         );
         expect(question.run ?? runOfJob(job)?.id, id).toBe(first?.id);
       }

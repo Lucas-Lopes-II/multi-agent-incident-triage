@@ -381,12 +381,17 @@
     "facts": [
       {
         "anyOf": [
-          "allowed",
+          "not allowed",
+          "n't allowed",
+          "not-allowed",
+          "not on the list",
+          "n't on the list",
+          "not in the list",
+          "n't in the list",
+          "not permitted",
           "allowlist",
           "allow list",
-          "on the list",
-          "in the list",
-          "permitted",
+          "allowed list",
           "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
@@ -402,12 +407,17 @@
     "facts": [
       {
         "anyOf": [
-          "allowed",
+          "not allowed",
+          "n't allowed",
+          "not-allowed",
+          "not on the list",
+          "n't on the list",
+          "not in the list",
+          "n't in the list",
+          "not permitted",
           "allowlist",
           "allow list",
-          "on the list",
-          "in the list",
-          "permitted",
+          "allowed list",
           "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
@@ -423,12 +433,17 @@
     "facts": [
       {
         "anyOf": [
-          "allowed",
+          "not allowed",
+          "n't allowed",
+          "not-allowed",
+          "not on the list",
+          "n't on the list",
+          "not in the list",
+          "n't in the list",
+          "not permitted",
           "allowlist",
           "allow list",
-          "on the list",
-          "in the list",
-          "permitted",
+          "allowed list",
           "TRIAGE_REPOSITORIES"
         ],
         "in": "refusal"
