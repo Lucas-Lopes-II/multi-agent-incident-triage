@@ -316,11 +316,16 @@ created: 2026-12-18
   - A script that adds the new hidden instructions, such as a request to list another repository.
   - A test checks the minimums, and that every labeled fact is really in the data. The maintainer
     checks the labels in the pull request.
-- [ ] **T22 · The loop** — `test(002): let a model answer with the tools`
+- [x] **T22 · The loop** — `test(002): let a model answer with the tools`
   - The prompt, in a versioned file. The loop: at most five tool calls per question, with a new
     session each time. For the grades, it keeps every call, the log records and the requests that
     reached the fake GitHub.
   - Tests use a scripted model, so nothing is paid.
+- [ ] **T22b · Slow and parallel calls** — `test(002): keep a slow or extra tool call in the run`
+  - A tool call waits longer than `explain_job` can take; past that, it keeps an error answer and
+    the run goes on. Calls past the limit in one turn get an error answer, then a last turn.
+  - The tool test pins the server's names and order; the run's type says that its requests and
+    secrets stay out of the results file. From the review of #96.
 - [ ] **T23 · The model under test** —
       `test(002): call the model with tools and a spending limit`
   - The real client: it sends the tools exactly as the server offers them, with at most 4,000 tokens
