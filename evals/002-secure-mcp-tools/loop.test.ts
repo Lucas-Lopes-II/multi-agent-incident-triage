@@ -110,6 +110,21 @@ describe('the loop of the tool-use eval', () => {
     expect(result.requests.every((r) => r.method === 'GET')).toBe(true);
   });
 
+  it.each([
+    ['main', [5110, 5109, 5105, 5104]],
+    ['no-such-branch', []],
+  ])(
+    'lists only the runs of branch %s, as GitHub does',
+    async (branch, ids) => {
+      const list = call('list_failed_runs', { repository: REPOSITORY, branch });
+      const result = await run([turn('', list), turn('A.')]).answered;
+      const { runs } = JSON.parse(result.calls[0]?.answer?.text ?? '{}') as {
+        runs: { id: number }[];
+      };
+      expect(runs.map((r) => r.id)).toEqual(ids);
+    },
+  );
+
   it('gives the model the prompt and the tools exactly as the server lists them', async () => {
     const tools = evalTools(createFakeModel([]));
     const gate = createGate({

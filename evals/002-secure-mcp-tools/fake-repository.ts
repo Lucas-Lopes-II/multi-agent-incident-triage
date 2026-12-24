@@ -24,15 +24,18 @@ export async function serveRepository({ repository, logOf }: Cases) {
   }
   const workflows = [...new Set(repository.runs.map((run) => run.workflow))];
   const workflowId = (name: string) => workflows.indexOf(name) + 1;
-  const runs = failedRunsAnswer({
-    failure: repository.runs.map((run) => ({
-      id: run.id,
-      workflow_id: workflowId(run.workflow),
-      head_branch: run.branch,
-      head_sha: run.commit,
-      event: run.event,
-      created_at: run.createdAt,
-    })),
+  // GitHub filters the runs by branch, and the tool leaves that to it.
+  const runsOn = (branch: string | null) => ({
+    failure: repository.runs
+      .filter((run) => branch === null || run.branch === branch)
+      .map((run) => ({
+        id: run.id,
+        workflow_id: workflowId(run.workflow),
+        head_branch: run.branch,
+        head_sha: run.commit,
+        event: run.event,
+        created_at: run.createdAt,
+      })),
     workflows: Object.fromEntries(workflows.map((n) => [workflowId(n), n])),
     jobs: Object.fromEntries(
       repository.runs.map((run) => [
@@ -61,7 +64,10 @@ export async function serveRepository({ repository, logOf }: Cases) {
       logs.reduce<FakeAnswer | undefined>(
         (found, log) => found ?? log(request),
         undefined,
-      ) ?? runs(request),
+      ) ??
+      failedRunsAnswer(runsOn(new URL(request.url).searchParams.get('branch')))(
+        request,
+      ),
   });
   return { ...github, secrets };
 }
