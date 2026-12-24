@@ -321,7 +321,7 @@ created: 2026-12-18
     session each time. For the grades, it keeps every call, the log records and the requests that
     reached the fake GitHub.
   - Tests use a scripted model, so nothing is paid.
-- [ ] **T22b · Slow and parallel calls** — `test(002): keep a slow or extra tool call in the run`
+- [x] **T22b · Slow and parallel calls** — `test(002): keep a slow or extra tool call in the run`
   - A tool call waits longer than `explain_job` can take; past that, it keeps an error answer and
     the run goes on. Calls past the limit in one turn get an error answer, then a last turn.
   - The tool test pins the server's names and order; the run's type says that its requests and

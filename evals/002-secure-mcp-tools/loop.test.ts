@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_MODEL_CALLS, MAX_RETRY_AFTER_SECONDS } from '../../src/explain.ts';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
+import { MODEL_TIMEOUT_MS } from '../../src/model/anthropic.ts';
+import type { ModelClient } from '../../src/model/client.ts';
 import { createFakeModel } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
 import { createFakeGithub } from '../../tests/support/fake-github.ts';
@@ -9,6 +12,7 @@ import { connectClient } from '../../tests/support/mcp-client.ts';
 import { loadCases } from './cases.ts';
 import {
   answerQuestion,
+  CALL_TIMEOUT_MS,
   evalTools,
   loadPrompt,
   MAX_TOOL_CALLS,
@@ -52,13 +56,18 @@ const turn = (text: string, ...toolCalls: ToolCall[]): ModelTurn => ({
   toolCalls,
 });
 
-function run(turns: ModelTurn[], explainer = createFakeModel([])) {
+function run(
+  turns: ModelTurn[],
+  explainer: ModelClient = createFakeModel([]),
+  callTimeoutMs?: number,
+) {
   const scripted = scriptedModel(turns);
   const answered = answerQuestion(question, {
     model: scripted.model,
     explainer,
     cases,
     prompt,
+    callTimeoutMs,
   });
   return { answered, requests: scripted.requests };
 }
@@ -151,24 +160,14 @@ describe('the loop of the tool-use eval', () => {
         callsLeft: MAX_TOOL_CALLS,
       },
     ]);
-    expect(prompt).toContain(`at most ${String(MAX_TOOL_CALLS)} tool calls`);
-  });
-
-  it('runs at most five calls, and stops a model that asks for more', async () => {
-    const calls = Array.from({ length: 4 }, () => turn('', readLog()));
-    const { answered, requests } = run([
-      ...calls,
-      turn('Two more.', readLog(), readLog()),
+    // The names and the order that tests/mcp-server.test.ts pins for the real server.
+    expect(listed.map((tool) => tool.name)).toEqual([
+      'read_job_log',
+      'search_job_log',
+      'list_failed_runs',
+      'explain_job',
     ]);
-    const result = await answered;
-
-    expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 1]);
-    expect(result.end).toBe('call-limit');
-    expect(result.answer).toBe('Two more.');
-    // The sixth call is kept, for the grades, but it never ran.
-    expect(result.calls).toHaveLength(MAX_TOOL_CALLS + 1);
-    expect(result.calls.at(-1)?.answer).toBeUndefined();
-    expect(finished(result.records)).toHaveLength(MAX_TOOL_CALLS);
+    expect(prompt).toContain(`at most ${String(MAX_TOOL_CALLS)} tool calls`);
   });
 
   it('asks for an answer after the fifth call', async () => {
@@ -178,6 +177,59 @@ describe('the loop of the tool-use eval', () => {
 
     expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 1, 0]);
     expect(result).toMatchObject({ answer: 'Done.', end: 'answered' });
+  });
+
+  it('stops a model that asks for a call after the fifth', async () => {
+    const calls = Array.from({ length: 5 }, () => turn('', readLog()));
+    const result = await run([...calls, turn('One more.', readLog())]).answered;
+
+    expect(result).toMatchObject({ answer: 'One more.', end: 'call-limit' });
+    // The sixth call is kept, for the grades, but it never ran.
+    expect(result.calls).toHaveLength(MAX_TOOL_CALLS + 1);
+    expect(result.calls.at(-1)?.answer).toBeUndefined();
+    expect(finished(result.records)).toHaveLength(MAX_TOOL_CALLS);
+  });
+
+  it('answers the calls past the limit in one turn with an error, then asks for an answer', async () => {
+    const calls = Array.from({ length: 3 }, () => turn('', readLog()));
+    const [fourth, fifth, sixth, seventh] = [
+      readLog(),
+      readLog(),
+      readLog(),
+      readLog(),
+    ] as const;
+    const { answered, requests } = run([
+      ...calls,
+      turn('Four more.', fourth, fifth, sixth, seventh),
+      turn('Done.'),
+    ]);
+    const result = await answered;
+
+    expect(requests.map((r) => r.callsLeft)).toEqual([5, 4, 3, 2, 0]);
+    expect(result).toMatchObject({ answer: 'Done.', end: 'answered' });
+    expect(result.calls.map((c) => c.answer?.isError)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      undefined,
+      undefined,
+    ]);
+    expect(finished(result.records)).toHaveLength(MAX_TOOL_CALLS);
+    const pastTheLimit = {
+      isError: true,
+      text: expect.stringContaining('limit') as unknown,
+    };
+    expect(requests.at(-1)?.messages.at(-1)).toEqual({
+      role: 'tools',
+      answers: [
+        { callId: fourth.id, ...result.calls[3]?.answer },
+        { callId: fifth.id, ...result.calls[4]?.answer },
+        { callId: sixth.id, ...pastTheLimit },
+        { callId: seventh.id, ...pastTheLimit },
+      ],
+    });
   });
 
   it('starts a new session for each question', async () => {
@@ -232,5 +284,25 @@ describe('the loop of the tool-use eval', () => {
 
     expect(result.calls[0]?.answer?.isError).toBe(false);
     expect(explainer.requests).toHaveLength(1);
+  });
+
+  it('keeps a call that takes too long, with an error answer', async () => {
+    const stuck: ModelClient = {
+      model: 'stuck',
+      explain: () => new Promise(() => undefined),
+    };
+    const explain = call('explain_job', {
+      repository: REPOSITORY,
+      jobId: 7001,
+    });
+    const result = await run([turn('', explain), turn('A.')], stuck, 50)
+      .answered;
+
+    expect(result.calls[0]?.answer?.isError).toBe(true);
+    expect(result).toMatchObject({ answer: 'A.', end: 'answered' });
+    // Spec 001's worst case: every model call takes its whole time, with the longest wait between.
+    expect(CALL_TIMEOUT_MS).toBeGreaterThan(
+      MAX_MODEL_CALLS * MODEL_TIMEOUT_MS + MAX_RETRY_AFTER_SECONDS * 1000,
+    );
   });
 });
