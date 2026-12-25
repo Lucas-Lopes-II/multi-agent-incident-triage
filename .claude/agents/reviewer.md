@@ -46,9 +46,10 @@ pull request changes and the code it touches. The rest of that file is for the r
 - A finding needs a test that fails today, or an official page and the line that breaks its promise.
   Run the test in a throwaway folder outside the repository, with a fake network. It then gets a
   severity like any other finding.
-- What you can't prove is a suspicion, three at most. It never changes the verdict.
-- A weakness that is already on `main` stays out of GitHub, because the repository is public. Put it
-  only in your answer, and say that it is on `main`.
+- What you can't prove is a suspicion, three at most.
+- A suspicion, and a weakness that is already on `main`, go only in your answer and never on GitHub,
+  because the repository is public. Neither changes the verdict, unless the pull request makes the
+  weakness worse: then it is a normal finding.
 - Add one line per pass to the summary comment: what you tried that held, or why the pull request
   didn't need the pass.
 
@@ -62,5 +63,6 @@ VERDICT: Ready to merge | Changes needed
 <severity> · <file>:<line> · <what must change>
 ```
 
-One finding per line. "Ready to merge" means no Blocker, no Important finding and no open
+One finding per line. If a risk pass found it, start `<what must change>` with `(contracts)` or
+`(attacker)`. "Ready to merge" means no Blocker, no Important finding and no open
 Question. Minor findings may remain.
