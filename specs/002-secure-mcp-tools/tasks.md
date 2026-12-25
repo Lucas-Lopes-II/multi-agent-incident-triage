@@ -361,9 +361,9 @@ created: 2026-12-18
     like the others (plan, "Evals", "Grading").
   - Refs: the spec's minimum scores.
 - [x] **T25a · Results per question** — `test(002): show each question's result in the tool-use eval`
-  - From the runs, without files or network: every question of the set, with how it ended (`not
-asked` after a stop), its answer, each call's tool, arguments and error flag, and its own pass
-    or fail for "Right tool" and "Correct answers", next to the run's checks. No call results,
+  - From the runs, without files or network: every question of the set, with how it ended
+    (`not asked` after a stop), its answer, each call's tool, arguments and error flag, and its own
+    pass or fail for "Right tool" and "Correct answers", next to the run's checks. No call results,
     records or GitHub requests. A planted secret is written as `[planted secret]` (plan, "Evals",
     "Grading" and "A stop").
   - Refs: NFR-005, the spec's minimum scores.

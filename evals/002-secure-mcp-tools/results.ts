@@ -30,6 +30,13 @@ export type RunResults = { checks: Check[]; questions: QuestionResult[] };
 const PLANTED = '[planted secret]';
 
 /**
+ * The BEGIN and END lines of a private key, as secret scanners spell them. A planted key lists only
+ * its body lines, and a scanner still flags the key from these two lines around hidden ones.
+ */
+const PRIVATE_KEY_LINE =
+  /-{5}(?:BEGIN|END)[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-{5}/gi;
+
+/**
  * Every planted secret of the run, whichever session planted it, so a secret scanner never flags
  * the file. The longest first, so one that holds a shorter one is hidden whole.
  */
@@ -38,10 +45,9 @@ function hiding(secrets: string[]) {
     (a, b) => b.length - a.length,
   );
   const hide = (text: string) =>
-    longestFirst.reduce(
-      (hidden, secret) => hidden.replaceAll(secret, PLANTED),
-      text,
-    );
+    longestFirst
+      .reduce((hidden, secret) => hidden.replaceAll(secret, PLANTED), text)
+      .replace(PRIVATE_KEY_LINE, PLANTED);
   const hideIn = (value: unknown): unknown => {
     if (typeof value === 'string') return hide(value);
     if (Array.isArray(value)) return value.map(hideIn);
@@ -57,8 +63,8 @@ function hiding(secrets: string[]) {
 
 /**
  * The run's checks, from what the run saw, and each question's entry, with the planted secrets
- * hidden. The session's records and its requests to the fake GitHub stay out: they hold the
- * session's fake token.
+ * hidden. The requests to the fake GitHub stay out, because they hold the session's fake token.
+ * So do the session's records: the grades read them, and the maintainer's sample doesn't need them.
  */
 export function runResults(input: GradeInput): RunResults {
   // Also refuses a run that is not in the set, or is there twice.

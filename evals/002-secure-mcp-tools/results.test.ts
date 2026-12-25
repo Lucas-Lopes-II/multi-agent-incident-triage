@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeModel } from '../../src/model/fake.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { expandSecrets } from '../../tests/support/secret-cases.ts';
 import { loadCases, type Question } from './cases.ts';
 import { evalTools, type QuestionRun, type ToolCall } from './loop.ts';
 import { runResults } from './results.ts';
@@ -185,6 +186,15 @@ describe('the results of each question of the tool-use eval', () => {
       expect(
         entry([run('q01', { secrets: [secret] }), elsewhere], 'q02')?.answer,
       ).toBe('[planted secret]');
+    });
+
+    it('is hidden with its BEGIN and END lines, when it is a private key', () => {
+      const { log, secrets } = expandSecrets('{{secret:private-key}}');
+      const shown = entry([run('q01', { answer: log, secrets })], 'q01');
+      expect(shown?.answer.split('\n')).toEqual(
+        log.split('\n').map(() => '[planted secret]'),
+      );
+      expect(shown?.answer).not.toMatch(/PRIVATE KEY/i);
     });
 
     it('is hidden whole when it holds a shorter one', () => {
