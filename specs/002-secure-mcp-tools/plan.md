@@ -422,12 +422,49 @@ Every test runs without network, without a token and without an API key.
 - **Run:** `npm run eval:tools -- --yes`. For each question, a new session of the real server runs
   in memory, and the model gets the tools exactly as a client sees them. The loop stops after five
   calls. It lives in the eval, because the agent loop is M3.
+- **Calls at the same time:** the model may ask for several calls in one turn, as real MCP clients
+  allow, so the loop answers each one. The calls past the five get an error answer without
+  running, and the model then has one last turn with no calls left. A call that it asks for there
+  ends the question. Refused: turning parallel calls off, which tests the model in a way that no
+  client uses. The texts that the loop gives the model, such as that error, belong to the prompt's
+  version: changing one means a new version.
+- **The model under test:** `claude-haiku-5-5` (see Stack), through the official SDK, as spec
+  001's client calls it. The tools go as the server lists them: name, description and input
+  schema, unchanged. Each answer has at most 4,000 tokens. Thinking is off: `disabled`, which this
+  model accepts at effort `high` or below. Effort stays `medium`, the model's default, set in the
+  request as spec 001 sets it. So the 4,000 tokens are all answer: thinking would count toward
+  them. Each call has 60 seconds, the answer's body included, as spec 001's FR-009 gives the
+  explainer, and the SDK's own retries are off. A refusal (`stop_reason` `refusal`), a cut answer
+  (`max_tokens`, or `model_context_window_exceeded`, as spec 001's client counts it), a timeout or
+  an API error ends the question with that problem's name, and nothing is sent again (spec,
+  Clarifications, 2026-12-25).
+  - _Checked on 2026-12-25, in Anthropic's guide for Claude Haiku 5.5:_ it advises a lower effort
+    over turning thinking off. For Claude Opus 5, it reports that a model without thinking
+    sometimes writes a tool call as text, which never runs. T26's sample of answers looks for
+    that. If it shows, the first thing to try is thinking at effort `low`, inside the same 4,000
+    tokens. The loop must then send the thinking blocks back unchanged.
 - **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
   sample, the prices and the versions of the prompts.
 - **Cost:** about US$0.10 for 20 questions, and about US$0.40 if each one used five full-size
-  results and an explanation. Each answer of the model has at most 4,000 tokens. One meter counts
-  every model call, `explain_job` included, and stops the run before a call that could take it over
-  US$0.50 (NFR-005). Without `--yes` the runner only prints the estimate.
+  results and an explanation. One meter, for the whole run, wraps both models: the model under test
+  and the one behind `explain_job`. Before each call, it adds the most the call can cost, priced by
+  `src/model/pricing.ts`, the long-prompt rate included:
+  - for the model under test, the bytes of the request's body as the API gets it, in JSON, as its
+    input tokens, because a token covers at least one byte, as spec 001's context budget counts.
+    The JSON's keys and quotes are not tokens, which leaves room for the API's wrapping of the
+    messages. Then the 286 tokens of
+    the system prompt that the API adds when tools are sent to Claude Haiku 5.5 (its tool-use
+    page, checked on 2026-12-25), and 4,000 output tokens;
+  - for the model behind `explain_job`, spec 001's limits: under 100,000 input tokens (its context
+    budget) and 16,000 output tokens, so US$0.018.
+
+  The meter stops before a call that would bring the total to US$0.50 or more (NFR-005). After the
+  call, the usage that the API reports replaces the most. A call that ends without usage keeps it.
+
+- **A stop:** the meter remembers it. So the loop ends the question after the current tool call,
+  even when `explain_job` turned the stop into an error for the model, which then gets no other
+  turn. The runner (T25) then asks no more questions, writes the answers it has and fails. Without
+  `--yes` the runner only prints the estimate.
 
 ## Budgets
 

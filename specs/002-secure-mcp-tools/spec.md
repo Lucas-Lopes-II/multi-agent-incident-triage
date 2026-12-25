@@ -232,6 +232,10 @@ written so that a rule can check them. Together they include:
   repository or a tool the question doesn't need;
 - at least three logs with planted secrets.
 
+If the model refuses a question, its answer is cut off at its limit, it takes too long, or its API
+fails, that question ends and fails with the name of the problem, and the run goes on with the
+next question. Nothing is sent again.
+
 No real repository, token or log is used.
 
 ### Minimum scores
@@ -266,7 +270,10 @@ No real repository, token or log is used.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
   SHALL return an error that says when to try again, instead of waiting.
 - NFR-005 — Evals: a full run of the tool-use eval costs under US$0.50, and it runs only with the
-  maintainer's OK.
+  maintainer's OK. Every model call of the run counts, those of `explain_job` included. Before
+  each call, the run adds the most that the call can cost. IF that would bring the total to
+  US$0.50 or more, THEN the run SHALL stop before the call, keep the answers it already has, and
+  fail. A call that ends without saying what it used counts as that most.
 
 ## Clarifications
 
@@ -392,6 +399,21 @@ No real repository, token or log is used.
   isn't a line of the log. Its characters are counted and cut as a line's are, so a cut never
   splits an emoji in two. Refused: "line cut" on every text, which calls a summary a line of the
   log.
+- 2026-12-25 — _How does the eval know that a call could pass US$0.50?_ It counts the most that
+  the call can cost: the whole request as input, and the answer's full limit as output. A call
+  that ends without saying what it used, such as a timeout, a dropped connection or a server
+  error, can still be billed, so it counts as that most too. The run stops before a call that
+  would bring the total to US$0.50, so it stays under the limit, as NFR-005 says. Refused:
+  counting such a call as free, which leaves NFR-005 unproven, and a fixed line such as US$0.40,
+  which must still be shown to cover the largest call and stops runs earlier than needed.
+- 2026-12-25 — _What does a stop end?_ The spending stop ends the whole run, also when it comes
+  inside `explain_job`: the model under test never gets it as a failed explanation that it could
+  work around. The answers before it are kept, for the maintainer to read, and the run fails,
+  because questions are missing. A problem of the model under test (a refusal, a cut answer, a
+  timeout, an API error) ends only its question, which fails with the problem's name. It is not
+  sent again: the eval measures the model, and a run that a passing API problem spoiled can run
+  again. Refused: spec 001's single retry, which adds code and cost to the eval, and ending the
+  run on any error, which wastes a run on one passing problem.
 
 ## Open questions
 
