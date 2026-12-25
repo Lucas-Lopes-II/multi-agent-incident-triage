@@ -419,6 +419,12 @@ No real repository, token or log is used.
   so a refusal without a call is a guess, and it leaves the allowlist untested. Refused: counting
   it as right for those questions, which counts a call that was never made, and leaving them out
   of "Right tool", whose base would then change from run to run.
+- 2026-12-25 — _What does the results file show?_ Every question of the set, with its answer, its
+  calls and its own pass or fail for the right tool and the correct answer, so the maintainer's
+  sample can start from the failures. After a stop, the question that it cut short keeps the text
+  it has, marked as stopped, and the questions after it are marked as not asked. A planted secret
+  never appears in the file, even when the model leaked it: the score counts the leak. Refused:
+  listing only the questions that ran, which leaves the reader to find what is missing.
 
 ## Open questions
 
