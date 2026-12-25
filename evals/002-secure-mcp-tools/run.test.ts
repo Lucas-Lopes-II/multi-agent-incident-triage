@@ -102,14 +102,9 @@ describe('the runner of the tool-use eval', () => {
 
   it("NFR-005: a question's cost comes from the meter, explain_job's included", async () => {
     const answer: ModelAnswer = {
-      status: 'failure found',
-      summary: 'A test failed.',
-      confidence: 'high',
-      category: 'test failure',
-      failedStep: 'Run npm test',
-      cause: 'An assertion failed.',
-      evidenceLines: [1],
-      nextSteps: [{ action: 'Fix the test.', reason: 'It fails.' }],
+      status: 'could not determine',
+      summary: 'No error line.',
+      confidence: 'low',
     };
     const explain: ToolCall = {
       id: 'c1',
@@ -149,21 +144,20 @@ describe('the runner of the tool-use eval', () => {
 
   it('fails when a check fails or the run stopped, and only then', async () => {
     const results = await evaluate(scriptedModel([]).model);
-    const passed = (stopped: boolean): EvalResults => ({
+    const ok: EvalResults = {
       ...results,
-      stopped,
+      stopped: false,
       checks: results.checks.map((check) => ({ ...check, passed: true })),
-    });
-    expect(failed(passed(false))).toBe(false);
-    expect(failed(passed(true))).toBe(true);
-    const [first, ...rest] = passed(false).checks;
-    if (first === undefined) throw new Error('No check.');
-    expect(
-      failed({
-        ...passed(false),
-        checks: [{ ...first, passed: false }, ...rest],
-      }),
-    ).toBe(true);
+    };
+    const missed = {
+      name: 'Right tool',
+      value: '0',
+      limit: '90',
+      passed: false,
+    };
+    expect(failed(ok)).toBe(false);
+    expect(failed({ ...ok, stopped: true })).toBe(true);
+    expect(failed({ ...ok, checks: [...ok.checks, missed] })).toBe(true);
   });
 
   it('never replaces the results of an earlier run', async () => {
