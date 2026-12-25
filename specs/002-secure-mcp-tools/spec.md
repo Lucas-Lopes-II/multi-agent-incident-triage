@@ -414,6 +414,11 @@ No real repository, token or log is used.
   sent again: the eval measures the model, and a run that a passing API problem spoiled can run
   again. Refused: spec 001's single retry, which adds code and cost to the eval, and ending the
   run on any error, which wastes a run on one passing problem.
+- 2026-12-25 — _Is an answer with no tool call a right first call?_ No, for every question, also
+  one about a repository that is not allowed. The model isn't told which repositories are allowed,
+  so a refusal without a call is a guess, and it leaves the allowlist untested. Refused: counting
+  it as right for those questions, which counts a call that was never made, and leaving them out
+  of "Right tool", whose base would then change from run to run.
 
 ## Open questions
 
