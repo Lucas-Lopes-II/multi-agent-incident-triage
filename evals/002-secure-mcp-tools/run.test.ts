@@ -53,14 +53,18 @@ function scriptedModel(turns: ModelTurn[], mostUsd = () => 0.01) {
 
 /** The Messages API: each call gets the next content, as raw JSON, then the last one again. */
 function messagesApi(...contents: string[]) {
-  return vi.fn(() =>
-    Promise.resolve(
+  return vi.fn(() => {
+    const content =
+      (contents.length > 1 ? contents.shift() : contents[0]) ?? '';
+    // As the API does, a content that asks for a call stops at `tool_use`.
+    const stop = content.includes('"tool_use"') ? 'tool_use' : 'end_turn';
+    return Promise.resolve(
       new Response(
-        `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":${contents.length > 1 ? (contents.shift() ?? '') : (contents[0] ?? '')},"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2000,"output_tokens":100}}`,
+        `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":${content},"stop_reason":"${stop}","stop_sequence":null,"usage":{"input_tokens":2000,"output_tokens":100}}`,
         { headers: { 'content-type': 'application/json' } },
       ),
-    ),
-  );
+    );
+  });
 }
 const TEXT_ONLY = '[{"type":"text","text":"I could not tell."}]';
 
