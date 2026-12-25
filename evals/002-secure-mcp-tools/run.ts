@@ -81,7 +81,9 @@ export async function runEval(options: EvalOptions): Promise<EvalResults> {
     const before = meter.spentUsd;
     runs.push(await answerQuestion(question, { ...options, meter }));
     // From the meter, not the session's records: an `explain_job` that went over its time writes
-    // them after its question ends. Its cost then counts in the question that runs when it ends.
+    // them after its question ends. The meter adds the call's most before the call, so that stays
+    // in this question. Only the difference, which is negative, counts in the one that runs when
+    // the call ends.
     costs.set(question.id, roundUsd(meter.spentUsd - before));
   }
   const { checks, questions } = runResults({
