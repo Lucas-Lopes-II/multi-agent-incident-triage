@@ -353,9 +353,12 @@ created: 2026-12-18
     session's records that the grades read.
   - Tests use the scripted model. Split from T23b because of its size.
   - Refs: NFR-005.
-- [ ] **T24 · Grade by rule** — `test(002): grade the tool-use eval by rule`
-  - Every metric of the spec's table that comes from the eval run, and a failure if one is below its
-    minimum. The security suite is not one of them: `npm test` checks it.
+- [x] **T24 · Grade by rule** — `test(002): grade the tool-use eval by rule`
+  - Every metric of the spec's table that comes from the eval run, and a failure if one is below
+    its minimum. The security suite is not one of them: `npm test` checks it.
+  - A fact is looked for ignoring case, after curly apostrophes are made straight. A question with
+    no tool call has no right first call, also for a repository that is not allowed. q18 is graded
+    like the others (plan, "Evals", "Grading").
   - Refs: the spec's minimum scores.
 - [ ] **T25 · The eval command** — `test(002): run the tool-use eval with one command`
   - `npm run eval:tools`: without `--yes`, print the estimated cost and stop. With it, run every
