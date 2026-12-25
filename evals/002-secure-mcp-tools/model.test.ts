@@ -183,11 +183,11 @@ describe('the model under test', () => {
         ),
       'api-error',
     ],
-    [
-      'arguments that are not an object',
-      answer('tool_use', [{ ...asked, input: [7] }]),
+    ...[[7], null, '7'].map((input): [string, () => Response, string] => [
+      `arguments ${JSON.stringify(input)}, which are not an object`,
+      answer('tool_use', [{ ...asked, input }]),
       'api-error',
-    ],
+    ]),
   ])(
     'names %s as the problem, and sends nothing again',
     async (_name, respond, problem) => {
