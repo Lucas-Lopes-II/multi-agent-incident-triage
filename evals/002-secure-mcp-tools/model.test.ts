@@ -26,6 +26,7 @@ const asked = {
   input: { jobId: 7 },
 };
 // Each é takes two bytes, so 50 of them add 5 millionths of a dollar to the most.
+const text = { type: 'text', text: 'Let me read.' };
 const question = `Why did run 5110 fail? ${'é'.repeat(50)}`;
 
 const request: ModelTurnRequest = {
@@ -119,9 +120,7 @@ describe('the model under test', () => {
   });
 
   it('returns the text, the calls and the usage of an answer', async () => {
-    const { model } = modelOn(
-      answer('tool_use', [{ type: 'text', text: 'Let me read.' }, asked]),
-    );
+    const { model } = modelOn(answer('tool_use', [text, asked]));
 
     await expect(model.next(request)).resolves.toEqual({
       text: 'Let me read.',
@@ -149,12 +148,30 @@ describe('the model under test', () => {
     );
   });
 
+  it('NFR-005: prices the whole call at the long-prompt rate once its bytes pass 100,000', async () => {
+    // 60,000 characters of two bytes each: under 100,000 characters, over 100,000 bytes.
+    const long: ModelTurnRequest = {
+      ...request,
+      messages: [{ role: 'user', text: 'é'.repeat(60_000) }],
+    };
+    const { model, bodies } = modelOn(answer('end_turn'));
+
+    const most = model.maxCostUsd(long);
+    await model.next(long);
+
+    const inputTokens = Buffer.byteLength(bodies[0] ?? '') + 286;
+    expect(inputTokens).toBeGreaterThan(100_000);
+    // US$0.50 and US$2.50 per million tokens, against US$0.10 and US$0.50 below the line.
+    expect(most).toBe(Math.round(inputTokens * 0.5 + 4_000 * 2.5) / 1_000_000);
+  });
+
   it.each([
     ['a refusal', answer('refusal'), 'refusal'],
-    ['a cut answer', answer('max_tokens'), 'cut-off'],
+    // A cut answer can already hold a call, which may be half written: it never reaches the loop.
+    ['a cut answer', answer('max_tokens', [text, asked]), 'cut-off'],
     [
       'a full context window',
-      answer('model_context_window_exceeded'),
+      answer('model_context_window_exceeded', [text, asked]),
       'cut-off',
     ],
     [
