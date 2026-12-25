@@ -1,6 +1,6 @@
 ---
 name: auditor
-description: Looks for a wrong assumption that the tests, the reviews and the evals of a finished spec could not see, from one angle, and proves it. Used by the /implement workflow before a release.
+description: Looks for a wrong assumption that the tests, the reviews and the evals of a finished spec could not see, from one angle, and proves it. Used by the /implement workflow before a release or a paid eval.
 model: opus
 effort: xhigh
 ---

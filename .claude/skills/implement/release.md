@@ -1,7 +1,28 @@
 # Audit the spec before its release
 
 The tests say that the code does what we thought of. This step looks for what nobody thought of. It is the most
-expensive step of a spec, and it runs once, when only the task that raises the version is open.
+expensive step of a spec, and it runs once, when only the task that raises the version is open. A spec with a
+paid eval runs two of its angles early.
+
+## The early part, before a paid eval
+
+With `release early`, when the next task is an eval run that costs money. _Why:_ a fix in the code or the prompts
+after the eval makes its scores old, and a new run costs money again.
+
+1. Run `git fetch origin`, or the audit misses what was just merged. Do step 1.2, then step 2 with only
+   the `contracts` and `attacker` auditors, and no integrator.
+2. Do steps 3 and 4. The fixes are merged before the eval runs. Don't run the angles again here: the release does.
+3. For each angle, add one line to `.handoff/caught-<spec id>.md`, also when nothing was found:
+   `release early · <angle> · <audited commit> · <number> findings`.
+4. Copy the proofs of what is still open to `.handoff/audit-<spec id>-early/`, because the throwaway folder goes
+   away. Name them `early-<name>.test.ts.txt`: without the `.txt`, `npm test` in the main folder would run them.
+5. Remove the throwaway folder with `git worktree remove --force <temporary folder>`, after the copy.
+
+At the release, run `git fetch origin` and then
+`git diff --name-only <audited commit> origin/<feature branch> -- src prompts package-lock.json`.
+If it is empty, skip these two angles. If not, start them again with new auditors, as step 2 says. That is the
+second audit of these angles, and the last. After the auditors finish, or if you skipped them, copy the
+early proofs to `tests/audit/` without the `.txt`, and run them too.
 
 ## 1. The cheap part
 

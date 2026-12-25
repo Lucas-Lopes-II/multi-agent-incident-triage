@@ -124,8 +124,9 @@ This is a public portfolio project: recruiters and engineers read every file and
    build at the same time, each on the model that its kind of work needs. A record of what the gates,
    the reviews and the maintainer find in each part takes a model off the work it does badly.
 2. The **reviewer**, which never sees the developer's context, reviews the pull request against
-   the spec and these rules. It posts one summary comment, inline comments only for Blockers,
-   and signs them as Claude.
+   the spec and these rules. When the task talks to a service or reads untrusted text, it also checks
+   the official documentation and tries attacks. It posts one summary comment, inline comments only
+   for Blockers, and signs them as Claude.
 3. The developer fixes the findings, and the reviewer checks again, until the verdict is
    "Ready to merge" and no cheap Minor finding is left. After three rounds, the workflow stops
    and tells the maintainer what is still open.
@@ -138,7 +139,8 @@ at most three at once. Each one gets its own folder and window.
 
 `/implement <spec id> release` runs once, before the task that raises the version. A script checks the
 documents, the links and the age of the eval scores. Then four **auditors** look for a wrong
-assumption, each from its own angle, and prove it with a test that fails.
+assumption, each from its own angle, and prove it with a test that fails. Before an eval that costs
+money, `/implement <spec id> release early` runs two of them, so that a fix doesn't make paid scores old.
 
 `/autopilot <spec id>` is a practice run of the same work with nobody in the middle. It stays on a
 local branch, where a script and hidden scenarios judge the code before the reviewer does. It
