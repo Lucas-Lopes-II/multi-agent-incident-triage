@@ -215,6 +215,23 @@ describe('the runner of the tool-use eval', () => {
       expect(await readdir(folder)).toEqual([]);
     });
 
+    it('with --yes, writes one file and fails, and a second run stops before any call', async () => {
+      vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const fetch = messagesApi(TEXT_ONLY);
+      vi.stubGlobal('fetch', fetch);
+      const folder = await mkdtemp(join(tmpdir(), 'eval-tools-'));
+      const env = { ANTHROPIC_API_KEY: 'my-fake-key' };
+
+      // No answer has its facts, so 'Correct answers' fails.
+      await expect(main(['--yes'], env, folder)).resolves.toBe(1);
+      expect(await readdir(folder)).toHaveLength(1);
+      expect(fetch).toHaveBeenCalledTimes(cases.questions.length);
+      await expect(main(['--yes'], env, folder)).rejects.toThrow(
+        /already exists/,
+      );
+      expect(fetch).toHaveBeenCalledTimes(cases.questions.length);
+    });
+
     it('with --yes, stops before any work if ANTHROPIC_API_KEY is missing', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => undefined);
       // In case the check is gone: no request may leave the test.
