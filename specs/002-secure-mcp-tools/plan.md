@@ -451,6 +451,13 @@ Every test runs without network, without a token and without an API key.
     sometimes writes a tool call as text, which never runs. T26's sample of answers looks for
     that. If it shows, the first thing to try is thinking at effort `low`, inside the same 4,000
     tokens. The loop must then send the thinking blocks back unchanged.
+  - A tool call whose arguments are nested deeper than 64 levels ends its question as
+    `api-error`, as arguments that are not an object do, before anything walks through them. The
+    MCP client turns the arguments into JSON, which runs out of stack at about 4,400 levels on
+    Node 24, so the whole paid run would end without its file. No tool's input needs more than a
+    few levels. Refused: writing such a value as `[nested too deep]` in the results, which comes
+    after the MCP client (review of #110), and accepting the rest of the risk, which is not
+    proven to happen with 4,000 output tokens but would throw a paid result away.
 - **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
   sample, the prices and the versions of the prompts.
   - Each question of the set has an entry: how it ended, its answer, each call's tool, arguments
@@ -461,11 +468,6 @@ Every test runs without network, without a token and without an API key.
     or in a call's arguments is written as `[planted secret]`, so a secret scanner never flags the
     file, and "Secret leaks" still counts it. Refused: the results' text, which makes a file of
     about 2 MB, and the totals alone, which leave the reader to check each answer by hand.
-  - A value nested deeper than 64 levels in a call's arguments is written as
-    `[nested too deep]`. Hiding the secrets walks through the arguments, and at about 3,125 levels
-    it would run out of stack, so a paid run would end before its file is written. The checks
-    still grade the run as it was. Refused: leaving it, which is not proven to happen with 4,000
-    output tokens but would throw a paid result away.
   - A fact's text is looked for in the answer ignoring case, after each curly apostrophe (’,
     U+2019) is turned into a straight one, so "isn’t allowed" matches `n't allowed`. Nothing else
     in the answer changes, so each label still lists the usual wordings. Refused: adding the `’`
