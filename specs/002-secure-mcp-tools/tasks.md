@@ -326,13 +326,26 @@ created: 2026-12-18
     the run goes on. Calls past the limit in one turn get an error answer, then a last turn.
   - The tool test pins the server's names and order; the run's type says that its requests and
     secrets stay out of the results file. From the review of #96.
-- [ ] **T23 · The model under test** —
-      `test(002): call the model with tools and a spending limit`
+- [x] **T23a · The model under test** —
+      `test(002): call the model under test through the API`
   - The real client: it sends the tools exactly as the server offers them, with at most 4,000 tokens
-    per answer, one time limit per call, and a clear error for a refusal, a cut answer or an API
-    error.
-  - One meter for every model call, `explain_job` included, which stops the run before US$0.50.
+    per answer and no thinking, and 60 seconds per call with the answer's body included. A refusal,
+    a cut answer, a timeout or an API error is a clear error that names the problem, and nothing is
+    sent again. Each turn says what it used, and the client says the most that a turn can cost.
+  - Spec 001's client shares the code that sends a request, so both treat time limits and errors the
+    same way.
   - Tests replace the network with a stub.
+  - Refs: NFR-005.
+- [ ] **T23b · The spending limit** — `test(002): stop the tool-use eval before US$0.50`
+  - One meter for every model call, `explain_job` included. Before each call, it adds the most the
+    call can cost, and it stops before a call that would bring the total to US$0.50 or more. A call
+    that reports no usage counts as that most. A stop ends the question, also from inside
+    `explain_job`, and tells the runner to ask no more questions.
+  - A problem of the model under test ends only its question, with the problem's name.
+  - Each call of the model under test logs `model.call.finished` to stderr, with the model, the
+    tokens, the cost, the latency and the attempt, and never any text. These lines stay out of the
+    session's records that the grades read.
+  - Tests use the scripted model. Split from T23 because of its size.
   - Refs: NFR-005.
 - [ ] **T24 · Grade by rule** — `test(002): grade the tool-use eval by rule`
   - Every metric of the spec's table that comes from the eval run, and a failure if one is below its
