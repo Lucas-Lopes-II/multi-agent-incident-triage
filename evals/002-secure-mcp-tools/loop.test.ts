@@ -4,8 +4,12 @@ import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
 import { MODEL_TIMEOUT_MS } from '../../src/model/anthropic.ts';
-import type { ModelClient } from '../../src/model/client.ts';
-import { createFakeModel } from '../../src/model/fake.ts';
+import {
+  ModelCallError,
+  type ModelCallProblem,
+  type ModelClient,
+} from '../../src/model/client.ts';
+import { createFakeModel, FAKE_USAGE } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
 import { createFakeGithub } from '../../tests/support/fake-github.ts';
 import { connectClient } from '../../tests/support/mcp-client.ts';
@@ -21,6 +25,7 @@ import {
   type ToolCall,
   type ToolUseModel,
 } from './loop.ts';
+import { createSpendingMeter, type SpendingMeter } from './meter.ts';
 
 const cases = await loadCases();
 const prompt = await loadPrompt();
@@ -28,17 +33,17 @@ const question = cases.questions[0] ?? { id: 'q00', question: '' };
 const REPOSITORY = cases.repository.repository;
 
 /** A model that plays its turns in order, and keeps every request that it got. */
-function scriptedModel(turns: ModelTurn[]) {
+function scriptedModel(turns: (ModelTurn | Error)[], mostUsd: number) {
   const requests: ModelTurnRequest[] = [];
   const model: ToolUseModel = {
     model: 'scripted',
-    maxCostUsd: () => 0.01,
+    maxCostUsd: () => mostUsd,
     next(request) {
       requests.push(request);
-      const turn = turns.shift();
-      return turn
-        ? Promise.resolve(turn)
-        : Promise.reject(new Error('The script has no turn left.'));
+      const turn = turns.shift() ?? new Error('The script has no turn left.');
+      return turn instanceof Error
+        ? Promise.reject(turn)
+        : Promise.resolve(turn);
     },
   };
   return { model, requests };
@@ -52,26 +57,36 @@ const call = (name: string, args: Record<string, unknown>): ToolCall => ({
 });
 const readLog = (jobId = 7001) =>
   call('read_job_log', { repository: REPOSITORY, jobId });
+const TURN_USAGE = { inputTokens: 2_000, outputTokens: 100, costUsd: 0.002 };
 const turn = (text: string, ...toolCalls: ToolCall[]): ModelTurn => ({
   text,
   toolCalls,
-  usage: { inputTokens: 2_000, outputTokens: 100, costUsd: 0.002 },
+  usage: TURN_USAGE,
 });
 
 function run(
-  turns: ModelTurn[],
+  turns: (ModelTurn | Error)[],
   explainer: ModelClient = createFakeModel([]),
-  callTimeoutMs?: number,
+  {
+    callTimeoutMs,
+    mostUsd = 0.01,
+    meter = createSpendingMeter(),
+  }: { callTimeoutMs?: number; mostUsd?: number; meter?: SpendingMeter } = {},
 ) {
-  const scripted = scriptedModel(turns);
+  const scripted = scriptedModel(turns, mostUsd);
+  const events: string[] = [];
   const answered = answerQuestion(question, {
     model: scripted.model,
     explainer,
     cases,
     prompt,
     callTimeoutMs,
+    meter,
+    logger: createLogger({
+      destination: { write: (line: string) => void events.push(line) },
+    }),
   });
-  return { answered, requests: scripted.requests };
+  return { answered, requests: scripted.requests, meter, events };
 }
 
 const finished = (records: unknown[]) =>
@@ -287,11 +302,102 @@ describe('the loop of the tool-use eval', () => {
       repository: REPOSITORY,
       jobId: 7001,
     });
-    const result = await run([turn('', explain), turn('A.')], explainer)
-      .answered;
+    const { answered, meter } = run([turn('', explain), turn('A.')], explainer);
+    const result = await answered;
 
     expect(result.calls[0]?.answer?.isError).toBe(false);
     expect(explainer.requests).toHaveLength(1);
+    // NFR-005: the meter counts the explainer's call too.
+    expect(meter.spentUsd).toBe(2 * TURN_USAGE.costUsd + FAKE_USAGE.costUsd);
+  });
+
+  it.each<ModelCallProblem>(['refusal', 'cut-off', 'timeout', 'api-error'])(
+    'ends only the question on a %s of the model under test, and sends nothing again',
+    async (problem) => {
+      const failed = new ModelCallError(problem, 'It failed.', {
+        retryable: true,
+      });
+      const { answered, requests, meter } = run([turn('', readLog()), failed]);
+      const result = await answered;
+
+      expect(result).toMatchObject({ answer: '', end: problem });
+      expect(requests).toHaveLength(2);
+      expect(meter.stopped).toBe(false);
+    },
+  );
+
+  it('logs each call of the model under test apart from the records, with no text', async () => {
+    const refused = new ModelCallError('refusal', 'It refused.', {
+      retryable: false,
+      usage: TURN_USAGE,
+    });
+    const { answered, events } = run([
+      turn('Let me read.', readLog()),
+      refused,
+    ]);
+    const result = await answered;
+
+    const logged = {
+      event: 'model.call.finished',
+      runId: expect.any(String) as unknown,
+      time: expect.any(String) as unknown,
+      model: 'scripted',
+      questionId: question.id,
+      attempt: 1,
+      ...TURN_USAGE,
+      durationMs: expect.any(Number) as unknown,
+    };
+    expect(events.map((line): unknown => JSON.parse(line))).toEqual([
+      { ...logged, level: 'info', outcome: 'ok' },
+      { ...logged, level: 'warn', outcome: 'refusal' },
+    ]);
+    for (const text of ['Let me read.', 'It refused.', question.question])
+      expect(events.join('')).not.toContain(text);
+    // The grades read the session's records, which hold only the server's own events.
+    expect(
+      result.records.filter(
+        (record) => (record as { model?: string }).model === 'scripted',
+      ),
+    ).toEqual([]);
+  });
+
+  it('NFR-005: ends the question when the meter refuses the next turn', async () => {
+    const { answered, requests, events } = run([turn('A.')], undefined, {
+      mostUsd: 0.5,
+    });
+
+    await expect(answered).resolves.toMatchObject({ end: 'spending-limit' });
+    expect(requests).toEqual([]);
+    // The model was not called, so there is no model call to log.
+    expect(events).toEqual([]);
+  });
+
+  it('NFR-005: a stop inside explain_job ends the question after that call, with no other turn', async () => {
+    const explainer = createFakeModel([{ answer: {} }]);
+    const explain = call('explain_job', {
+      repository: REPOSITORY,
+      jobId: 7001,
+    });
+    const costly = { ...turn('Explaining.', explain, readLog()) };
+    costly.usage = { ...TURN_USAGE, costUsd: 0.49 };
+    const { answered, requests, meter } = run(
+      [costly, turn('Never asked.')],
+      explainer,
+      { mostUsd: 0.49 },
+    );
+    const result = await answered;
+
+    expect(result).toMatchObject({
+      answer: 'Explaining.',
+      end: 'spending-limit',
+    });
+    expect(result.calls.map((c) => c.answer?.isError)).toEqual([
+      true,
+      undefined,
+    ]);
+    expect(requests).toHaveLength(1);
+    expect(explainer.requests).toEqual([]);
+    expect(meter).toMatchObject({ spentUsd: 0.49, stopped: true });
   });
 
   it('keeps a call that takes too long, with an error answer', async () => {
@@ -303,8 +409,9 @@ describe('the loop of the tool-use eval', () => {
       repository: REPOSITORY,
       jobId: 7001,
     });
-    const result = await run([turn('', explain), turn('A.')], stuck, 50)
-      .answered;
+    const result = await run([turn('', explain), turn('A.')], stuck, {
+      callTimeoutMs: 50,
+    }).answered;
 
     expect(result.calls[0]?.answer?.isError).toBe(true);
     expect(result).toMatchObject({ answer: 'A.', end: 'answered' });

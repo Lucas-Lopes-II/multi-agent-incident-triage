@@ -1,10 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import type { Client, Tool as ListedTool } from '@modelcontextprotocol/client';
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
-import { createLogger } from '../../src/logging/logger.ts';
+import { createLogger, type RunLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
-import type { ModelClient, ModelUsage } from '../../src/model/client.ts';
+import {
+  ModelCallError,
+  type ModelCallProblem,
+  type ModelClient,
+  type ModelUsage,
+} from '../../src/model/client.ts';
 import { createExplainJob } from '../../src/tools/explain-job.ts';
 import { listFailedRuns } from '../../src/tools/list-failed-runs.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
@@ -14,6 +19,7 @@ import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { connectClient } from '../../tests/support/mcp-client.ts';
 import type { Question } from './cases.ts';
 import { serveRepository, type Cases } from './fake-repository.ts';
+import { SpendingLimitError, type SpendingMeter } from './meter.ts';
 
 // A model answers one question with the server's tools, through a real MCP client, as an
 // assistant would. The loop lives in the eval, because the agent loop is M3 (plan: "Evals").
@@ -98,12 +104,17 @@ export type QuestionRun = {
   questionId: string;
   /** The model's last text. */
   answer: string;
-  /** `call-limit`: the model asked for a call with none left, so the loop stopped it. */
-  end: 'answered' | 'call-limit';
+  /**
+   * `call-limit`: the model asked for a call with none left, so the loop stopped it.
+   * `spending-limit`: the meter stopped the run, which asks no more questions (NFR-005). A problem
+   * of the model under test ends only its question, under its name, and is not sent again.
+   */
+  end: 'answered' | 'call-limit' | 'spending-limit' | ModelCallProblem;
   /**
    * Every call that the model asked for. Calls past the limit never ran, so they have no answer
    * here. Those in a turn that still had calls left got `LOOP_ERRORS.pastTheLimit`, and the model
    * had a last turn. Those asked for with no calls left got nothing: the run ended (`call-limit`).
+   * Those after a stop never ran either (`spending-limit`).
    */
   calls: (ToolCall & { answer?: ToolAnswer })[];
   /**
@@ -125,6 +136,13 @@ export type LoopOptions = {
   model: ToolUseModel;
   /** The model behind `explain_job`. */
   explainer: ModelClient;
+  /** The run's meter. The loop puts it around both models. */
+  meter: SpendingMeter;
+  /**
+   * The run's logger, for the calls of the model under test. The runner's writes to stderr. The
+   * session's records stay apart, because the grades read them as the server writes them.
+   */
+  logger: RunLogger;
   cases: Cases;
   prompt: string;
   /** Tests shorten it. */
@@ -164,12 +182,66 @@ async function callTool(
   return { isError: result.isError === true, text };
 }
 
+/** Logs each call of the model under test: its sizes, cost and time, never its text. */
+function loggedModel(
+  model: ToolUseModel,
+  logger: RunLogger,
+  questionId: string,
+): ToolUseModel {
+  return {
+    model: model.model,
+    maxCostUsd: (request) => model.maxCostUsd(request),
+    async next(request) {
+      const startedAt = performance.now();
+      const finished = (
+        level: 'info' | 'warn',
+        outcome: string,
+        usage: ModelUsage | undefined,
+      ) => {
+        logger[level]('model.call.finished', {
+          model: model.model,
+          questionId,
+          // A turn is never sent again (plan: "Evals").
+          attempt: 1,
+          outcome,
+          ...(usage === undefined
+            ? {}
+            : {
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                costUsd: usage.costUsd,
+              }),
+          durationMs: Math.round(performance.now() - startedAt),
+        });
+      };
+      try {
+        const turn = await model.next(request);
+        finished('info', 'ok', turn.usage);
+        return turn;
+      } catch (error) {
+        if (error instanceof ModelCallError)
+          finished('warn', error.problem, error.usage);
+        throw error;
+      }
+    },
+  };
+}
+
+/** How a turn that threw ends the question, or nothing, for an error that is a bug. */
+function failedEnd(error: unknown): QuestionRun['end'] | undefined {
+  if (error instanceof SpendingLimitError) return 'spending-limit';
+  if (error instanceof ModelCallError) return error.problem;
+  return undefined;
+}
+
 /** Answers one question in a new session of the server, with its own fake GitHub. */
 export async function answerQuestion(
   question: Pick<Question, 'id' | 'question'>,
   {
     model,
     explainer,
+    meter,
+    logger,
     cases,
     prompt,
     callTimeoutMs = CALL_TIMEOUT_MS,
@@ -177,7 +249,8 @@ export async function answerQuestion(
 ): Promise<QuestionRun> {
   const github = await serveRepository(cases);
   const lines: string[] = [];
-  const tools = evalTools(explainer);
+  const tools = evalTools(meter.explainer(explainer));
+  const metered = meter.toolUseModel(loggedModel(model, logger, question.id));
   const gate = createGate({
     session: createSession({
       token: fakeSecrets.githubToken(),
@@ -206,12 +279,19 @@ export async function answerQuestion(
     });
     let callsLeft = MAX_TOOL_CALLS;
     for (;;) {
-      const turn = await model.next({
-        system: prompt,
-        tools: listed,
-        messages: [...messages],
-        callsLeft,
-      });
+      let turn;
+      try {
+        turn = await metered.next({
+          system: prompt,
+          tools: listed,
+          messages: [...messages],
+          callsLeft,
+        });
+      } catch (error) {
+        const end = failedEnd(error);
+        if (end === undefined) throw error;
+        return finish('', end);
+      }
       messages.push({
         role: 'assistant',
         text: turn.text,
@@ -225,7 +305,7 @@ export async function answerQuestion(
       // A turn may ask for more calls than are left. The model still gets an answer for each one
       // and a last turn, as a model that asks for one call per turn does.
       const answers: (ToolAnswer & { callId: string })[] = [];
-      for (const toolCall of turn.toolCalls) {
+      for (const [index, toolCall] of turn.toolCalls.entries()) {
         if (callsLeft === 0) {
           calls.push(toolCall);
           answers.push({ callId: toolCall.id, ...LOOP_ERRORS.pastTheLimit });
@@ -235,6 +315,11 @@ export async function answerQuestion(
         const answer = await callTool(client, toolCall, callTimeoutMs);
         calls.push({ ...toolCall, answer });
         answers.push({ callId: toolCall.id, ...answer });
+        // Also when `explain_job` gave the model the stop as a failed explanation.
+        if (meter.stopped) {
+          calls.push(...turn.toolCalls.slice(index + 1));
+          return finish(turn.text, 'spending-limit');
+        }
       }
       messages.push({ role: 'tools', answers });
     }
