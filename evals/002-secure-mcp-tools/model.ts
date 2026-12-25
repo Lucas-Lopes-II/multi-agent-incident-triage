@@ -21,6 +21,20 @@ export const MAX_ANSWER_TOKENS = 4_000;
  */
 export const TOOL_USE_SYSTEM_TOKENS = 286;
 
+/**
+ * How deep the arguments of a call may be nested. The MCP client turns them into JSON, which runs
+ * out of stack at about 4,400 levels, and the whole paid run would end without its file. No
+ * tool's input needs more than a few levels (plan, "Evals").
+ */
+const MAX_ARGUMENT_DEPTH = 64;
+
+/** Whether objects or arrays sit inside each other more than `levels` deep. It stops at the bound. */
+function deeperThan(value: unknown, levels: number): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if (levels === 0) return true;
+  return Object.values(value).some((inner) => deeperThan(inner, levels - 1));
+}
+
 function toApiMessage(message: Message): Anthropic.MessageParam {
   if (message.role === 'user') return { role: 'user', content: message.text };
   if (message.role === 'tools') {
@@ -101,11 +115,12 @@ export function createToolUseModel(
         if (
           typeof input !== 'object' ||
           input === null ||
-          Array.isArray(input)
+          Array.isArray(input) ||
+          deeperThan(input, MAX_ARGUMENT_DEPTH)
         ) {
           throw new ModelCallError(
             'api-error',
-            'The model asked for a tool call whose arguments are not an object.',
+            `The model asked for a tool call whose arguments are not an object, or are nested deeper than ${String(MAX_ARGUMENT_DEPTH)} levels.`,
             { retryable: false, usage },
           );
         }

@@ -9,6 +9,7 @@ import { PRICES_CHECKED_ON } from '../../src/model/pricing.ts';
 import { PROMPT_VERSION as EXPLAINER_PROMPT_VERSION } from '../../src/model/request.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
 import { loadCases } from './cases.ts';
+import { createToolUseModel } from './model.ts';
 import {
   loadPrompt,
   PROMPT_VERSION,
@@ -50,6 +51,19 @@ function scriptedModel(turns: ModelTurn[], mostUsd = () => 0.01) {
   };
   return { model, requests };
 }
+
+/** The Messages API: each call gets the next content, as raw JSON, then the last one again. */
+function messagesApi(...contents: string[]) {
+  return vi.fn((_url: unknown, _init?: unknown) =>
+    Promise.resolve(
+      new Response(
+        `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":${contents.length > 1 ? (contents.shift() ?? '') : (contents[0] ?? '')},"stop_reason":"end_turn","stop_sequence":null,"usage":{"input_tokens":2000,"output_tokens":100}}`,
+        { headers: { 'content-type': 'application/json' } },
+      ),
+    ),
+  );
+}
+const TEXT_ONLY = '[{"type":"text","text":"I could not tell."}]';
 
 const evaluate = (model: ToolUseModel, explainer = createFakeModel([])) =>
   runEval({
@@ -140,6 +154,22 @@ describe('the runner of the tool-use eval', () => {
       cases.questions.slice(2).map(() => 0),
     );
     expect(failed(results)).toBe(true);
+  });
+
+  it('NFR-005: a call nested 10,000 levels deep ends only its question, and every question is written', async () => {
+    // Too deep for the MCP client, which turns the arguments into JSON.
+    const deep = `{"jobId":${'['.repeat(10_000)}${']'.repeat(10_000)}}`;
+    const call = `[{"type":"tool_use","id":"toolu_1","name":"read_job_log","input":${deep}}]`;
+    const fetch = messagesApi(call, TEXT_ONLY);
+    const results = await evaluate(
+      createToolUseModel({ apiKey: 'my-fake-key', fetch }),
+    );
+
+    expect(results.questions.map(({ end }) => end)).toEqual([
+      'api-error',
+      ...cases.questions.slice(1).map(() => 'answered'),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(cases.questions.length);
   });
 
   it('fails when a check fails or the run stopped, and only then', async () => {
