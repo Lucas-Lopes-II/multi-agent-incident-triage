@@ -19,7 +19,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "eval": "node --env-file-if-exists=.env evals/001-log-explainer/run.ts",
-    "eval:grade": "node evals/001-log-explainer/grade.ts"
+    "eval:grade": "node evals/001-log-explainer/grade.ts",
+    "eval:tools": "node --env-file-if-exists=.env evals/002-secure-mcp-tools/run.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

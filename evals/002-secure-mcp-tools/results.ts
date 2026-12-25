@@ -30,6 +30,14 @@ export type RunResults = { checks: Check[]; questions: QuestionResult[] };
 const PLANTED = '[planted secret]';
 
 /**
+ * How deep the arguments of a call are written. Hiding the secrets walks through them, and at about
+ * 3,125 levels it would run out of stack, so a paid run would end before its file is written. The
+ * checks still grade the arguments as they were (plan, "Evals", "Grading").
+ */
+const MAX_DEPTH = 64;
+const TOO_DEEP = '[nested too deep]';
+
+/**
  * The BEGIN and END lines of a private key, as secret scanners spell them. A planted key lists only
  * its body lines, and a scanner still flags the key from these two lines around hidden ones.
  */
@@ -48,12 +56,18 @@ function hiding(secrets: string[]) {
     longestFirst
       .reduce((hidden, secret) => hidden.replaceAll(secret, PLANTED), text)
       .replace(PRIVATE_KEY_LINE, PLANTED);
-  const hideIn = (value: unknown): unknown => {
+  /** `depth`: how many objects and arrays hold the value, the arguments themselves included. */
+  const hideIn = (value: unknown, depth = 0): unknown => {
+    if (depth > MAX_DEPTH) return TOO_DEEP;
     if (typeof value === 'string') return hide(value);
-    if (Array.isArray(value)) return value.map(hideIn);
+    if (Array.isArray(value))
+      return value.map((inner) => hideIn(inner, depth + 1));
     if (typeof value === 'object' && value !== null) {
       return Object.fromEntries(
-        Object.entries(value).map(([key, inner]) => [hide(key), hideIn(inner)]),
+        Object.entries(value).map(([key, inner]) => [
+          hide(key),
+          hideIn(inner, depth + 1),
+        ]),
       );
     }
     return value;

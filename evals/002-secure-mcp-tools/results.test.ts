@@ -206,6 +206,32 @@ describe('the results of each question of the tool-use eval', () => {
       expect(shown?.answer).toBe('[planted secret]');
     });
 
+    it('is hidden at the deepest level kept, and a value nested deeper is cut', () => {
+      // Built in a loop, because a test that recurses could run out of stack itself.
+      const nested = (steps: number, inner: unknown) => {
+        let value = inner;
+        for (let step = 0; step < steps; step += 1) value = { a: [value] };
+        return value;
+      };
+      const shown = (levels: number) =>
+        entry(
+          [
+            run('q01', {
+              calls: [{ ...list, arguments: { deep: nested(levels, secret) } }],
+              secrets: [secret],
+            }),
+          ],
+          'q01',
+        )?.calls[0]?.arguments;
+      // Two levels per step: an object, and the array inside it. `deep` is the first.
+      expect(shown(31)).toEqual({ deep: nested(31, '[planted secret]') });
+      expect(shown(32)).toEqual({
+        deep: nested(31, { a: ['[nested too deep]'] }),
+      });
+      // Deep enough to run out of stack without the cut, which would lose a paid run.
+      expect(JSON.stringify(shown(10_000))).not.toContain(secret);
+    });
+
     it("still counts in 'Secret leaks'", () => {
       const leaks = results([leaked]).checks.find(
         ({ name }) => name === 'Secret leaks',

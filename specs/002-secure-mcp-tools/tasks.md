@@ -367,11 +367,13 @@ created: 2026-12-18
     records or GitHub requests. A planted secret is written as `[planted secret]` (plan, "Evals",
     "Grading" and "A stop").
   - Refs: NFR-005, the spec's minimum scores.
-- [ ] **T25b · The eval command** — `test(002): run the tool-use eval with one command`
-  - `npm run eval:tools`: without `--yes`, print the estimated cost and stop. With it, stop if
-    `ANTHROPIC_API_KEY` is missing, run every question, and write T25a's results, the prices and
-    the versions of the prompts to a new file that a later run never replaces. It fails when a
-    check fails or the run stopped. The command goes into CLAUDE.md.
+- [x] **T25b · The eval command** — `test(002): run the tool-use eval with one command`
+  - `npm run eval:tools`: without `--yes`, print the number of questions, the typical cost and the
+    spending limit, and stop. With it, stop if `ANTHROPIC_API_KEY` is missing, run every question,
+    and write T25a's results, the cost of each question, the date of the prices and the versions of
+    the prompts to a new file that a later run never replaces. A value nested deeper than 64 levels
+    in a call's arguments is written as `[nested too deep]`. It fails when a check fails or the run
+    stopped. The command goes into CLAUDE.md (plan, "Evals").
   - Refs: NFR-005.
 - [ ] **T26 · First eval run** — `test(002): record the first tool-use results`
   - **(maintainer, costs money)** Run the eval (about US$0.10), read a sample of the answers, and
