@@ -102,7 +102,10 @@ export type ToolUseModel = {
 /** What the grades need from one question (T24). */
 export type QuestionRun = {
   questionId: string;
-  /** The model's last text. */
+  /**
+   * The text of the model's last turn. Empty when the question ended at a turn that the model never
+   * gave, refused by the meter or failed: the text of an earlier turn was not meant as an answer.
+   */
   answer: string;
   /**
    * `call-limit`: the model asked for a call with none left, so the loop stopped it.
