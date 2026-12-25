@@ -49,6 +49,10 @@ const request: ModelTurnRequest = {
   callsLeft: 4,
 };
 
+/** `levels` arrays around a number, one inside the other. */
+const nested = (levels: number): unknown =>
+  JSON.parse(`${'['.repeat(levels)}7${']'.repeat(levels)}`);
+
 const answer =
   (stop_reason: string, content: unknown[] = []) =>
   () =>
@@ -188,6 +192,11 @@ describe('the model under test', () => {
       answer('tool_use', [{ ...asked, input }]),
       'api-error',
     ]),
+    [
+      'arguments nested 65 levels deep',
+      answer('tool_use', [{ ...asked, input: { jobId: nested(64) } }]),
+      'api-error',
+    ],
   ])(
     'names %s as the problem, and sends nothing again',
     async (_name, respond, problem) => {
@@ -200,6 +209,13 @@ describe('the model under test', () => {
       expect(bodies).toHaveLength(1);
     },
   );
+
+  it('takes a call whose arguments are nested 64 levels deep', async () => {
+    const input = { jobId: nested(63) };
+    const { model } = modelOn(answer('tool_use', [{ ...asked, input }]));
+    const turn = await model.next(request);
+    expect(turn.toolCalls[0]?.arguments).toEqual(input);
+  });
 
   it('names a call over its time limit a timeout', async () => {
     const model = createToolUseModel({

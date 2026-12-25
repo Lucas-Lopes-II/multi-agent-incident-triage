@@ -31,6 +31,10 @@ What changed for people who use this project, newest first. The format follows
   timestamp, unlike spec 001's report, and are cut at 2,000 characters. If the report is still too
   long, its longest texts are cut to about the same size. Each cut text keeps its start and ends
   with a note of how many characters are missing.
+- `npm run eval:tools` prints what the tool-use eval of the MCP server would cost: the number of
+  questions, a typical cost and the spending limit. With `--yes`, it asks each question and writes
+  every answer, call and cost to a new file in `evals/002-secure-mcp-tools/results/`, and it fails
+  when a score misses its minimum or the run stopped at the spending limit.
 
 ### Changed
 

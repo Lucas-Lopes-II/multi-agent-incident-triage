@@ -180,3 +180,6 @@ Use Node 24: run `nvm use` in the repository root (it reads `.nvmrc`).
 - `node --env-file-if-exists=.env src/cli.ts <log file>`: explain a job log; the report goes
   to stdout. It calls the model, so it costs money: never run it without the maintainer's OK.
   Settings are in `.env.example`.
+- `npm run eval:tools`: print what the tool-use eval (spec 002) would cost, and stop. Free.
+  `npm run eval:tools -- --yes` runs it with the real models and writes a new file in
+  `evals/002-secure-mcp-tools/results/`. It costs money: never run it without the maintainer's OK.
