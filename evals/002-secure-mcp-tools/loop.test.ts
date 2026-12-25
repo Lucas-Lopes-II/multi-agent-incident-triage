@@ -361,6 +361,13 @@ describe('the loop of the tool-use eval', () => {
     ).toEqual([]);
   });
 
+  it('throws an error of the model under test that is a bug, instead of ending the question', async () => {
+    const bug = new TypeError('A bug in the client.');
+    const { answered } = run([turn('', readLog()), bug]);
+
+    await expect(answered).rejects.toBe(bug);
+  });
+
   it('NFR-005: ends the question when the meter refuses the next turn', async () => {
     const { answered, requests, events } = run([turn('A.')], undefined, {
       mostUsd: 0.5,
