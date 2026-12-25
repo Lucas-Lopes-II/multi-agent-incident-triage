@@ -114,6 +114,30 @@ describe('the spending meter (NFR-005)', () => {
     expect(calls()).toBe(2);
   });
 
+  it('counts a call that is still running, so that calls at the same time stay under US$0.50', async () => {
+    const { meter, model, calls } = metered(0.02, [0.47]);
+    await model.next(request);
+    let finish = () => undefined as unknown;
+    const explainer = meter.explainer({
+      model: 'slow',
+      explain: () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ answer: {}, usage: usage(0.01) });
+        }),
+    });
+
+    // US$0.47 spent, US$0.018 for the running explanation, and US$0.02 more would pass the limit.
+    const running = explainer.explain({ system: '', user: '' });
+    await expect(model.next(request)).rejects.toBeInstanceOf(
+      SpendingLimitError,
+    );
+    finish();
+    await running;
+
+    expect(calls()).toBe(1);
+    expect(meter.spentUsd).toBe(0.48);
+  });
+
   it("counts an explanation's call as US$0.018, which covers spec 001's largest request", async () => {
     const bodies: string[] = [];
     const explainer = createAnthropicModel({
