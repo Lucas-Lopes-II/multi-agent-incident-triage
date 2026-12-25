@@ -127,7 +127,9 @@ the task's id, such as `feature/002-secure-mcp-tools-t16a`, as the parallel form
 by that name. Start the **developer** agent with the spec folder, the task id, the branch and the feature
 branch as its base. Tell it to follow [parts.md](parts.md), with the path of `.handoff/models.md` in the
 repository's main folder: it may split the task into parts that other agents build at the same time. Never
-tell it about the exam. It reports the pull request number, and its parts.
+tell it about the exam. It reports the pull request number, and its parts. If a part-developer's report
+reaches you instead, send it to the developer with SendMessage and wait for the developer's own report.
+_Why:_ where a background agent outlives the one that started it, its report goes to the main window.
 
 ## 4. Prove it before the review, at most three times
 

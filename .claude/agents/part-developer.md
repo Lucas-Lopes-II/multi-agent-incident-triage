@@ -24,7 +24,8 @@ request, it is the spec of this task until it is merged: read it with `gh pr dif
 3. Run `npm test -- <your test files>`, `npm run lint` and `npm run typecheck`. Fix only the problems in
    your files, because the other parts are half written.
 
-A docs part has no steps 1 and 2.
+A docs part has no tests to write or prove, and runs no check: with no test files, `npm test --` would run
+every test while the other parts are half written. The developer checks it when it joins the parts.
 
 Other agents share this folder, so:
 

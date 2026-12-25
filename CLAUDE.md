@@ -120,8 +120,8 @@ This is a public portfolio project: recruiters and engineers read every file and
 1. The **developer** builds one task on a branch and opens a pull request into the feature's
    branch. Before that, the **examiner** prepared hidden scenarios from the spec. It runs them now,
    and a script breaks the protections of the new code, to see a test fail for each one. The
-   developer may split the task into parts with no file in common, which **part-developers** build
-   at the same time, each on the model that its kind of work needs. A record of what the gates,
+   developer may split the task into parts with no file in common, which it and **part-developers**
+   build at the same time, each on the model that its kind of work needs. A record of what the gates,
    the reviews and the maintainer find in each part takes a model off the work it does badly.
 2. The **reviewer**, which never sees the developer's context, reviews the pull request against
    the spec and these rules. It posts one summary comment, inline comments only for Blockers,

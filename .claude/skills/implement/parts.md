@@ -23,9 +23,9 @@ Count the lines as the size check in `developer.md` does. If the parts add up to
 report before any code. _Why:_ T23 came to 758 lines, and a first guess of its size would have found that
 before the build.
 
-Pick each part's model as section 2 says. You build a part on your own model, and a new **part-developer**
-agent builds a part on a smaller one. Most tasks are one part. In a task of two or three parts, build one
-yourself: the guard, or else the hardest.
+Pick each part's model as section 2 says. Most tasks are one part: you build it, unless its model is a
+smaller one. In a task of two or three parts, build one yourself, the guard or else the hardest. A new
+**part-developer** agent builds each other part, on the model you picked, Opus included.
 
 ## 2. Pick a model for each part
 
@@ -40,6 +40,7 @@ The kinds, from the strictest, with the models each one allows:
 
 A part of two kinds takes the stricter one. Give it the smallest model of its kind that its work suits, and
 Opus when you are not sure. A line `off: <model> · <kind>` in the record takes that model off that kind.
+Read only those lines, with `grep '^- off:'`: the others name scenarios of past exams.
 _Why:_ #67 moved the developer from Sonnet to Opus, because its mistakes are the ones the review rounds spend
 the most time on. So a smaller model starts on the work that is easiest to check, and earns the rest.
 
@@ -79,10 +80,10 @@ In your report, add one line per part: its number, kind, model and why, files, i
 
 ## 5. The record (the orchestrator, in step 6)
 
-Add one line per part to `.handoff/models.md`, in the repository's main folder, each with one `echo … >>`,
-because windows that build at the same time write to it too. The developer's own part takes the tokens and
-minutes of the developer's first notification, the one with the pull request: they include the plan and the
-join.
+Add one line per part to `.handoff/models.md`, in the repository's main folder, with a quoted heredoc,
+`cat >> <path> <<'EOF'`, so that the backticks of a finding don't run as commands. Append, because windows
+that build at the same time write to it too. The developer's own part takes the tokens and minutes of the
+developer's first notification, the one with the pull request: they include the plan and the join.
 
 `- <date> · <spec id> <task> (#<pull request>) · part <n> · <kind> · <model> · <lines> lines · <tokens> tokens · <minutes> min · counts: <findings, or none> · other: <findings, or none>`
 
