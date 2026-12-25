@@ -50,11 +50,8 @@ const request: ModelTurnRequest = {
 };
 
 /** `levels` arrays around a number, one inside the other. */
-function nested(levels: number): unknown {
-  let value: unknown = 7;
-  for (let level = 0; level < levels; level += 1) value = [value];
-  return value;
-}
+const nested = (levels: number): unknown =>
+  JSON.parse(`${'['.repeat(levels)}7${']'.repeat(levels)}`);
 
 const answer =
   (stop_reason: string, content: unknown[] = []) =>

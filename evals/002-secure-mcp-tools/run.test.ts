@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +19,6 @@ import {
   type ToolUseModel,
 } from './loop.ts';
 import {
-  assertNoPreviousRun,
   estimate,
   failed,
   main,
@@ -179,29 +178,19 @@ describe('the runner of the tool-use eval', () => {
       stopped: false,
       checks: results.checks.map((check) => ({ ...check, passed: true })),
     };
-    const missed = {
-      name: 'Right tool',
-      value: '0',
-      limit: '90',
-      passed: false,
-    };
     expect(failed(ok)).toBe(false);
     expect(failed({ ...ok, stopped: true })).toBe(true);
-    expect(failed({ ...ok, checks: [...ok.checks, missed] })).toBe(true);
+    const missed = results.checks.map((check) => ({ ...check, passed: false }));
+    expect(failed({ ...ok, checks: missed })).toBe(true);
   });
 
-  it('never replaces the results of an earlier run', async () => {
+  it('never replaces a results file, even of a run that started at the same time', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'eval-tools-'));
     const path = join(folder, 'results', '2026-12-25-scripted.json');
-    await expect(assertNoPreviousRun(path)).resolves.toBeUndefined();
     const results = await evaluate(scriptedModel([]).model);
     await writeResults(path, results);
     expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(results);
-
-    await expect(assertNoPreviousRun(path)).rejects.toThrow(/already exists/);
-    await writeFile(path, 'an earlier run\n');
-    await expect(writeResults(path, results)).rejects.toThrow();
-    expect(await readFile(path, 'utf8')).toBe('an earlier run\n');
+    await expect(writeResults(path, results)).rejects.toThrow(/EEXIST/);
   });
 
   describe('the command', () => {

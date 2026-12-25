@@ -1,22 +1,20 @@
 import { access, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { createLogger, type RunLogger } from '../../src/logging/logger.ts';
+import { createLogger } from '../../src/logging/logger.ts';
 import { DESCRIPTIONS_VERSION } from '../../src/mcp/descriptions.ts';
 import { createAnthropicModel } from '../../src/model/anthropic.ts';
-import type { ModelClient } from '../../src/model/client.ts';
 import { PRICES_CHECKED_ON } from '../../src/model/pricing.ts';
 import { PROMPT_VERSION as EXPLAINER_PROMPT_VERSION } from '../../src/model/request.ts';
 import { loadCases } from './cases.ts';
-import type { Cases } from './fake-repository.ts';
 import type { Check } from './grade.ts';
 import {
   answerQuestion,
   evalTools,
   loadPrompt,
   PROMPT_VERSION,
+  type LoopOptions,
   type QuestionRun,
-  type ToolUseModel,
 } from './loop.ts';
 import { createSpendingMeter, SPENDING_LIMIT_USD } from './meter.ts';
 import { createToolUseModel } from './model.ts';
@@ -57,13 +55,8 @@ export type EvalResults = {
   questions: (QuestionResult & { costUsd: number })[];
 };
 
-export type EvalOptions = {
-  cases: Cases;
-  model: ToolUseModel;
-  /** The model behind `explain_job`. */
-  explainer: ModelClient;
-  logger: RunLogger;
-  prompt: string;
+/** The loop's options, but the meter, which the run makes, and the time limit, which tests set. */
+export type EvalOptions = Omit<LoopOptions, 'meter' | 'callTimeoutMs'> & {
   date: string;
 };
 
@@ -116,7 +109,7 @@ export const failed = ({ checks, stopped }: EvalResults) =>
   stopped || checks.some(({ passed }) => !passed);
 
 /** Stops before any paid call if a run of the same day and model already left its file. */
-export async function assertNoPreviousRun(path: string): Promise<void> {
+async function assertNoPreviousRun(path: string): Promise<void> {
   const exists = await access(path).then(
     () => true,
     () => false,
