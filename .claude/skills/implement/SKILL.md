@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Runs the agent workflow for an approved spec. Picks the next task, has the developer agent build it and open a pull request, and loops with the reviewer agent until the verdict is "Ready to merge" and no cheap Minor finding is left. Then it tells the maintainer, who merges. Use when the maintainer types /implement <spec id>.
-argument-hint: <spec id, such as 001> [parallel, release, or a task id in the folder made for it]
+argument-hint: <spec id, such as 001> [parallel, release, release early, or a task id in the folder made for it]
 disable-model-invocation: true
 ---
 
@@ -20,7 +20,7 @@ pull request of this workflow goes into it, never into `main` (CLAUDE.md, "Git")
 be built at the same time, and prepares one folder for each.
 
 **With `release`,** follow [release.md](release.md) and not the steps below. It looks for what the tests, the
-reviews and the evals of the whole spec could not see.
+reviews and the evals of the whole spec could not see. With `release early`, follow only its early part.
 
 **With a task id,** you are in one of those folders, already on the task's branch, while other tasks are
 built in other folders. Take that task, and don't switch or create a branch. Skip the rule about waiting
@@ -96,6 +96,9 @@ Take the task this run builds, which you found before step 1 in `tasks.md` on th
 before a task marked **(maintainer)**, a task that costs money, or a task the plan doesn't make clear. One
 task is one pull request, of about 200 changed lines. If you expect it to pass 500, stop and suggest to the
 maintainer how to split it.
+
+When you stop before an eval run that costs money, look for `release early` in `.handoff/caught-<spec id>.md`, in
+the repository's main folder. If it isn't there, suggest `/implement <spec id> release early` before the eval.
 
 ## 3. Build
 
@@ -173,10 +176,13 @@ message in the maintainer's language: the pull request link, its task, the revie
 result, and what is left for the maintainer, which is the merge or the open findings. Never
 merge.
 
+Add the reviewer's suspicions, and any weakness that it found on `main`. These are only for the maintainer:
+never write them on GitHub, and don't send them to the developer without the maintainer's OK.
+
 Then add one line per problem to `.handoff/caught-<spec id>.md`, in the repository's main folder: the task,
-who found it (diff, exam, breaks, CI, reviewer or maintainer) and the problem. When the maintainer finds
-something in the pull request, add it too, and propose the test, the lint rule or the fact in a skill that
-would have found it. _Why:_ this shows which gate is worth its price, and what all of them miss.
+who found it (diff, exam, breaks, CI, reviewer, reviewer's contracts or attacker pass, or maintainer) and the
+problem. When the maintainer finds something in the pull request, add it too, and propose the test, the lint
+rule or the fact in a skill that would have found it. _Why:_ this shows which gate is worth its price, and what all of them miss.
 
 Then add the developer's parts to `.handoff/models.md`, and tell the maintainer about them, as section 5 of
 [parts.md](parts.md) says. _Why:_ this shows which model may build which kind of work.

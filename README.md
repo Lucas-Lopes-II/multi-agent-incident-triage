@@ -232,7 +232,8 @@ tests/     one acceptance test per spec scenario, plus the leak, cost, size and 
   parts that other agents build at the same time, on a smaller model where the work allows it, and a
   record of what the gates find in each part takes a model off the work it does badly. Then the
   scenarios run, and a script breaks the protections of the new code one by one, to see a test fail
-  for each. Last, a reviewer agent, with no shared context, reviews it against the spec. They loop
+  for each. Last, a reviewer agent, with no shared context, reviews it against the spec, and
+  for risky code also against the official documentation and with new attacks. They loop
   until the reviewer says it is ready and no cheap finding is left, at most three rounds. Only the
   maintainer merges. A hook blocks merges, pushes to `main`, history rewrites, AI attribution and any
   `gh api` write that the workflow doesn't need, before they run.
