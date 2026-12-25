@@ -52,8 +52,17 @@ export function createSpendingMeter(): SpendingMeter {
     usageOf: (reply: Reply) => ModelUsage,
   ): Promise<Reply> {
     const most = micro(mostUsd);
+    // The usage comes from the API's answer: a cost that isn't a number of 0 or more counts as
+    // none, so the call keeps its most.
+    const costOf = (usage: ModelUsage | undefined) =>
+      usage !== undefined &&
+      Number.isFinite(usage.costUsd) &&
+      usage.costUsd >= 0
+        ? micro(usage.costUsd)
+        : most;
     // Added before the call, so calls that run at the same time can't pass the limit together.
-    if (stopped || spent + most >= limit) {
+    // Written to refuse a sum that is not a number too.
+    if (stopped || !(spent + most < limit)) {
       stopped = true;
       throw new SpendingLimitError();
     }
@@ -63,12 +72,10 @@ export function createSpendingMeter(): SpendingMeter {
       reply = await call();
     } catch (error) {
       // A call that ends without saying what it used can still be billed, so it keeps the most.
-      if (error instanceof ModelCallError && error.usage !== undefined) {
-        spent += micro(error.usage.costUsd) - most;
-      }
+      if (error instanceof ModelCallError) spent += costOf(error.usage) - most;
       throw error;
     }
-    spent += micro(usageOf(reply).costUsd) - most;
+    spent += costOf(usageOf(reply)) - most;
     return reply;
   }
 

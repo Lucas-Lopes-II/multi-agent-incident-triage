@@ -87,6 +87,52 @@ describe('the spending meter (NFR-005)', () => {
     expect(meter.spentUsd).toBe(spentUsd);
   });
 
+  // The usage comes from the API's answer, which the meter doesn't trust: it fails closed.
+  it.each([
+    ['no tokens', {}],
+    ['a negative count', { input_tokens: -1_000_000, output_tokens: 10 }],
+  ])(
+    'counts an answer that reports %s as its most',
+    async (_name, reported) => {
+      const meter = createSpendingMeter();
+      const answer = { content: [], stop_reason: 'end_turn', usage: reported };
+      const model = createToolUseModel({
+        apiKey: 'test-key',
+        fetch: () => Promise.resolve(Response.json(answer)),
+      });
+
+      await meter.toolUseModel(model).next(request);
+
+      expect(meter.spentUsd).toBe(model.maxCostUsd(request));
+    },
+  );
+
+  it.each([Number.NaN, Infinity])(
+    'counts a refusal that costs %s as its most',
+    async (costUsd) => {
+      const refused = new ModelCallError('refusal', 'No.', {
+        retryable: false,
+        usage: usage(costUsd),
+      });
+      const { meter, model } = metered(0.2, [refused]);
+
+      await expect(model.next(request)).rejects.toBe(refused);
+
+      expect(meter.spentUsd).toBe(0.2);
+    },
+  );
+
+  it('refuses a call whose most is not a number', async () => {
+    const { meter, model, calls } = metered(Number.NaN, [0.001]);
+
+    await expect(model.next(request)).rejects.toBeInstanceOf(
+      SpendingLimitError,
+    );
+
+    expect(calls()).toBe(0);
+    expect(meter).toMatchObject({ spentUsd: 0, stopped: true });
+  });
+
   it('stops before a call that would bring the total to US$0.50, and stays stopped', async () => {
     const { meter, model, calls } = metered(0.25, [0.25]);
 
@@ -213,7 +259,11 @@ describe('the spending meter (NFR-005)', () => {
         const asked = explainer.explain({ system, user: text() });
         return asked.catch((error: unknown) => error);
       };
-      while (!meter.stopped) await callOne(random(2));
+      // Each call costs at least US$0.0003, so a meter that works stops within 1,667 calls.
+      for (let calls = 0; !meter.stopped; calls++) {
+        if (calls === 2_000) expect.fail('The meter let 2,000 calls through.');
+        await callOne(random(2));
+      }
       // Once stopped, no call of either model goes out.
       const sentAtStop = sent;
       for (const kind of [0, 1, 0, 1]) {
