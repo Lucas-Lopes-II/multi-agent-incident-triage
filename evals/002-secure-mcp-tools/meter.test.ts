@@ -117,12 +117,14 @@ describe('the spending meter (NFR-005)', () => {
   it('counts a call that is still running, so that calls at the same time stay under US$0.50', async () => {
     const { meter, model, calls } = metered(0.02, [0.47]);
     await model.next(request);
-    let finish = () => undefined as unknown;
+    let finish: () => void = () => undefined;
     const explainer = meter.explainer({
       model: 'slow',
       explain: () =>
         new Promise((resolve) => {
-          finish = () => resolve({ answer: {}, usage: usage(0.01) });
+          finish = () => {
+            resolve({ answer: {}, usage: usage(0.01) });
+          };
         }),
     });
 
