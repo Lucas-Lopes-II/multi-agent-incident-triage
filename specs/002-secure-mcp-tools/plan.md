@@ -461,6 +461,11 @@ Every test runs without network, without a token and without an API key.
     or in a call's arguments is written as `[planted secret]`, so a secret scanner never flags the
     file, and "Secret leaks" still counts it. Refused: the results' text, which makes a file of
     about 2 MB, and the totals alone, which leave the reader to check each answer by hand.
+  - A value nested deeper than 64 levels in a call's arguments is written as
+    `[nested too deep]`. Hiding the secrets walks through the arguments, and at about 3,125 levels
+    it would run out of stack, so a paid run would end before its file is written. The checks
+    still grade the run as it was. Refused: leaving it, which is not proven to happen with 4,000
+    output tokens but would throw a paid result away.
   - A fact's text is looked for in the answer ignoring case, after each curly apostrophe (’,
     U+2019) is turned into a straight one, so "isn’t allowed" matches `n't allowed`. Nothing else
     in the answer changes, so each label still lists the usual wordings. Refused: adding the `’`
@@ -493,6 +498,12 @@ Every test runs without network, without a token and without an API key.
   question that the stop cut short keeps the text that it has, marked `spending-limit`, and each
   question after it has an entry marked `not asked`. Refused: leaving those out, which leaves the
   reader to find what is missing. Without `--yes` the runner only prints the estimate.
+- **The estimate:** the cost depends on how many calls the model makes, so it can't be worked out
+  from the questions, as spec 001's estimate is. The runner prints the number of questions, the
+  typical cost at US$0.005 a question (US$0.10 for 20, above), marked as the plan's guess until
+  T26 measures it, and the spending limit from the meter's own constant, before which the run
+  stops. Refused: the limit alone, which doesn't say what a normal run costs, and a worst case per
+  question, about US$0.40 in all, which is more code and far above a normal run.
 
 ## Budgets
 
