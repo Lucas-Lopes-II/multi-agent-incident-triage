@@ -445,6 +445,16 @@ Every test runs without network, without a token and without an API key.
     tokens. The loop must then send the thinking blocks back unchanged.
 - **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
   sample, the prices and the versions of the prompts.
+  - A fact's text is looked for in the answer ignoring case, after each curly apostrophe (’,
+    U+2019) is turned into a straight one, so "isn’t allowed" matches `n't allowed`. Nothing else
+    in the answer changes, so each label still lists the usual wordings. Refused: adding the `’`
+    forms to the labels, which every new label would have to remember.
+  - A question with no tool call has no right first call, also when its repository is not
+    allowed (spec, Clarifications, 2026-12-25).
+  - q18's facts can be guessed from the list of runs, which shows the failed step "Check the
+    changelog" on the branch `release/1.4`. Accepted: the guess comes from `list_failed_runs`,
+    the tool that q18 labels, and it is a right answer for the user. Refused: counting a fact of a
+    log only when the session read that log, a rule for every question that only q18 needs.
 - **Cost:** about US$0.10 for 20 questions, and about US$0.40 if each one used five full-size
   results and an explanation. One meter, for the whole run, wraps both models: the model under test
   and the one behind `explain_job`. Before each call, it adds the most the call can cost, priced by
