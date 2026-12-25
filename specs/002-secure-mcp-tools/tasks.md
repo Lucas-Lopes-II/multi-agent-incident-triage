@@ -344,7 +344,7 @@ created: 2026-12-18
   - Tests use the scripted model. Split from T23 because of its size. Its part in the loop moved
     to T23c for the same reason.
   - Refs: NFR-005.
-- [ ] **T23c · The stop in the loop** — `test(002): end a question at a stop or a model problem`
+- [x] **T23c · The stop in the loop** — `test(002): end a question at a stop or a model problem`
   - The loop puts the meter around both models. A stop ends the question, also from inside
     `explain_job`, and tells the runner to ask no more questions.
   - A problem of the model under test ends only its question, with the problem's name.
