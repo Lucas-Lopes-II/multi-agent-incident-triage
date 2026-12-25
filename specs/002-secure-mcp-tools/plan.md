@@ -435,8 +435,9 @@ Every test runs without network, without a token and without an API key.
   request as spec 001 sets it. So the 4,000 tokens are all answer: thinking would count toward
   them. Each call has 60 seconds, the answer's body included, as spec 001's FR-009 gives the
   explainer, and the SDK's own retries are off. A refusal (`stop_reason` `refusal`), a cut answer
-  (`max_tokens`), a timeout or an API error ends the question with that problem's name, and
-  nothing is sent again (spec, Clarifications, 2026-12-25).
+  (`max_tokens`, or `model_context_window_exceeded`, as spec 001's client counts it), a timeout or
+  an API error ends the question with that problem's name, and nothing is sent again (spec,
+  Clarifications, 2026-12-25).
   - _Checked on 2026-12-25, in Anthropic's guide for Claude Haiku 5.5:_ it advises a lower effort
     over turning thinking off. For Claude Opus 5, it reports that a model without thinking
     sometimes writes a tool call as text, which never runs. T26's sample of answers looks for
@@ -448,9 +449,10 @@ Every test runs without network, without a token and without an API key.
   results and an explanation. One meter, for the whole run, wraps both models: the model under test
   and the one behind `explain_job`. Before each call, it adds the most the call can cost, priced by
   `src/model/pricing.ts`, the long-prompt rate included:
-  - for the model under test, the request's JSON in bytes as its input tokens, because a token
-    covers at least one byte, as spec 001's context budget counts. The JSON's keys and quotes are
-    not tokens, which leaves room for the API's wrapping of the messages. Then the 286 tokens of
+  - for the model under test, the bytes of the request's body as the API gets it, in JSON, as its
+    input tokens, because a token covers at least one byte, as spec 001's context budget counts.
+    The JSON's keys and quotes are not tokens, which leaves room for the API's wrapping of the
+    messages. Then the 286 tokens of
     the system prompt that the API adds when tools are sent to Claude Haiku 5.5 (its tool-use
     page, checked on 2026-12-25), and 4,000 output tokens;
   - for the model behind `explain_job`, spec 001's limits: under 100,000 input tokens (its context
