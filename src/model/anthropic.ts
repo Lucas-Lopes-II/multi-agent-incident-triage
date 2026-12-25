@@ -17,7 +17,7 @@ export const MODEL_TIMEOUT_MS = 60_000;
 
 // Room for the model's thinking and its answer, which together take about 1,000 to 4,000
 // tokens. An answer that reaches the limit is cut off, and counts as a failed try.
-const MAX_TOKENS = 16_000;
+export const MAX_TOKENS = 16_000;
 
 // The answer's JSON Schema, built once. The SDK moves the limits that structured outputs
 // can't enforce, such as "at most 5 evidence lines", into descriptions; the pipeline checks

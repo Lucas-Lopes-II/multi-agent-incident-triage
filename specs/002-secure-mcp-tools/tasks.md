@@ -336,16 +336,20 @@ created: 2026-12-18
     same way.
   - Tests replace the network with a stub.
   - Refs: NFR-005.
-- [ ] **T23b · The spending limit** — `test(002): stop the tool-use eval before US$0.50`
+- [x] **T23b · The spending limit** — `test(002): stop the tool-use eval before US$0.50`
   - One meter for every model call, `explain_job` included. Before each call, it adds the most the
     call can cost, and it stops before a call that would bring the total to US$0.50 or more. A call
     that reports no usage counts as that most. A stop ends the question, also from inside
     `explain_job`, and tells the runner to ask no more questions.
   - A problem of the model under test ends only its question, with the problem's name.
+  - Tests use the scripted model. Split from T23 because of its size, and its logging from T23b
+    into T23c.
+  - Refs: NFR-005.
+- [ ] **T23c · Log the model under test** — `test(002): log each call of the model under test`
   - Each call of the model under test logs `model.call.finished` to stderr, with the model, the
     tokens, the cost, the latency and the attempt, and never any text. These lines stay out of the
     session's records that the grades read.
-  - Tests use the scripted model. Split from T23 because of its size.
+  - Tests use the scripted model. Split from T23b because of its size.
   - Refs: NFR-005.
 - [ ] **T24 · Grade by rule** — `test(002): grade the tool-use eval by rule`
   - Every metric of the spec's table that comes from the eval run, and a failure if one is below its
