@@ -4,7 +4,7 @@ import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
 import { createSession } from '../../src/mcp/session.ts';
-import type { ModelClient } from '../../src/model/client.ts';
+import type { ModelClient, ModelUsage } from '../../src/model/client.ts';
 import { createExplainJob } from '../../src/tools/explain-job.ts';
 import { listFailedRuns } from '../../src/tools/list-failed-runs.ts';
 import { readJobLog } from '../../src/tools/read-job-log.ts';
@@ -75,12 +75,21 @@ export type ModelTurnRequest = {
   callsLeft: number;
 };
 
-/** One answer of the model: its text, and the calls that it asks for, if any. */
-export type ModelTurn = { text: string; toolCalls: ToolCall[] };
+/** One answer of the model: its text, the calls that it asks for, if any, and what it cost. */
+export type ModelTurn = {
+  text: string;
+  toolCalls: ToolCall[];
+  usage: ModelUsage;
+};
 
-/** The model under test. Tests use a scripted one, so nothing is paid. */
+/**
+ * The model under test. Tests use a scripted one, so nothing is paid. A call that ends without an
+ * answer, such as a refusal, throws a ModelCallError.
+ */
 export type ToolUseModel = {
   readonly model: string;
+  /** The most that this turn can cost, known before the call, for a spending limit (NFR-005). */
+  maxCostUsd(request: ModelTurnRequest): number;
   next(request: ModelTurnRequest): Promise<ModelTurn>;
 };
 
@@ -203,7 +212,11 @@ export async function answerQuestion(
         messages: [...messages],
         callsLeft,
       });
-      messages.push({ role: 'assistant', ...turn });
+      messages.push({
+        role: 'assistant',
+        text: turn.text,
+        toolCalls: turn.toolCalls,
+      });
       if (turn.toolCalls.length === 0) return finish(turn.text, 'answered');
       if (callsLeft === 0) {
         calls.push(...turn.toolCalls);

@@ -32,6 +32,7 @@ function scriptedModel(turns: ModelTurn[]) {
   const requests: ModelTurnRequest[] = [];
   const model: ToolUseModel = {
     model: 'scripted',
+    maxCostUsd: () => 0.01,
     next(request) {
       requests.push(request);
       const turn = turns.shift();
@@ -54,6 +55,7 @@ const readLog = (jobId = 7001) =>
 const turn = (text: string, ...toolCalls: ToolCall[]): ModelTurn => ({
   text,
   toolCalls,
+  usage: { inputTokens: 2_000, outputTokens: 100, costUsd: 0.002 },
 });
 
 function run(
@@ -108,6 +110,12 @@ describe('the loop of the tool-use eval', () => {
     expect(listed.runs.map((r) => [r.id, r.untrusted.workflow])).toEqual(
       cases.repository.runs.map((r) => [r.id, r.workflow]),
     );
+    // The model reads its own turn back without what the turn cost.
+    expect(requests[1]?.messages[1]).toEqual({
+      role: 'assistant',
+      text: '',
+      toolCalls: [list],
+    });
     expect(requests[2]?.messages.at(-1)).toEqual({
       role: 'tools',
       answers: [{ callId: search.id, ...result.calls[1]?.answer }],
