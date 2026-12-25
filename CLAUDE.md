@@ -151,7 +151,8 @@ A hook (`.claude/hooks/guard-bash.js`) blocks merges, pushes to `main`, history 
 attribution and any `gh api` write that the workflow doesn't need, before they run.
 
 When a window gets long, `/handoff` writes a note for the next one in `.handoff/`, which git
-ignores, and an agent that saw nothing of the conversation checks it. `/implement` reads the note of
+ignores, and an agent that saw nothing of the conversation checks it. Then the notes it replaces
+are deleted, after what is still open in them moves into the new one. `/implement` reads the note of
 the task it builds and skips any other. Another hook (`.claude/hooks/context-watch.js`)
 tells the maintainer when it is time.
 
