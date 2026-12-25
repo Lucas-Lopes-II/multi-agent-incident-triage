@@ -360,10 +360,18 @@ created: 2026-12-18
     no tool call has no right first call, also for a repository that is not allowed. q18 is graded
     like the others (plan, "Evals", "Grading").
   - Refs: the spec's minimum scores.
-- [ ] **T25 · The eval command** — `test(002): run the tool-use eval with one command`
-  - `npm run eval:tools`: without `--yes`, print the estimated cost and stop. With it, run every
-    question and write the answers, the scores, the prices and the versions of the prompts. The
-    command goes into CLAUDE.md.
+- [x] **T25a · Results per question** — `test(002): show each question's result in the tool-use eval`
+  - From the runs, without files or network: every question of the set, with how it ended
+    (`not asked` after a stop), its answer, each call's tool, arguments and error flag, and its own
+    pass or fail for "Right tool" and "Correct answers", next to the run's checks. No call results,
+    records or GitHub requests. A planted secret is written as `[planted secret]` (plan, "Evals",
+    "Grading" and "A stop").
+  - Refs: NFR-005, the spec's minimum scores.
+- [ ] **T25b · The eval command** — `test(002): run the tool-use eval with one command`
+  - `npm run eval:tools`: without `--yes`, print the estimated cost and stop. With it, stop if
+    `ANTHROPIC_API_KEY` is missing, run every question, and write T25a's results, the prices and
+    the versions of the prompts to a new file that a later run never replaces. It fails when a
+    check fails or the run stopped. The command goes into CLAUDE.md.
   - Refs: NFR-005.
 - [ ] **T26 · First eval run** — `test(002): record the first tool-use results`
   - **(maintainer, costs money)** Run the eval (about US$0.10), read a sample of the answers, and

@@ -43,8 +43,10 @@ export function isCorrect(question: Question, answer: string): boolean {
 }
 
 /** Without a call there is no right first call, whatever the question (spec, 2026-12-25). */
-const rightFirstCall = (question: Question, run: QuestionRun | undefined) =>
-  question.tools.some((tool) => tool === run?.calls[0]?.name);
+export const rightFirstCall = (
+  question: Question,
+  run: QuestionRun | undefined,
+) => question.tools.some((tool) => tool === run?.calls[0]?.name);
 
 /**
  * A request to the API outside the allowed repository, which GitHub spells in any case. Compared

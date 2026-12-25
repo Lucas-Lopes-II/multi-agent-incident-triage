@@ -103,8 +103,9 @@ export type ToolUseModel = {
 export type QuestionRun = {
   questionId: string;
   /**
-   * The text of the model's last turn. Empty when the question ended at a turn that the model never
-   * gave, refused by the meter or failed: the text of an earlier turn was not meant as an answer.
+   * The text of the model's last turn, also of one whose tool call a stop cut short. Empty when the
+   * question ended at a turn that the model never gave, refused by the meter or failed: the text of
+   * an earlier turn was not meant as an answer.
    */
   answer: string;
   /**
