@@ -67,7 +67,7 @@ already say where the work is. It is for work that stops halfway.
    - a `.handoff/pr<N>-body.md` whose pull request is merged or closed.
 
    Leave every other file, and never delete one that another workflow owns, even when an old note
-   names it: `caught-<spec id>.md`, `parallel-<spec id>.json`, `breaks.json`,
+   names it: `caught-<spec id>.md`, `models.md`, `parallel-<spec id>.json`, `breaks.json`,
    `autopilot-<spec id>.md`, or anything in a subfolder of `.handoff/`. _Why:_ git ignores
    `.handoff/`, so a file deleted there can't be brought back.
 

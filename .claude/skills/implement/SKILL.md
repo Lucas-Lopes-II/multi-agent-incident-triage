@@ -125,8 +125,11 @@ lines next to each other conflict after the first squash, and only the maintaine
 Run `git switch --no-track -c <branch> origin/<feature branch>`, with a branch named after the spec folder and
 the task's id, such as `feature/002-secure-mcp-tools-t16a`, as the parallel form does. A new window finds it
 by that name. Start the **developer** agent with the spec folder, the task id, the branch and the feature
-branch as its base. Never tell it about the exam.
-It reports the pull request number.
+branch as its base. Tell it to follow [parts.md](parts.md), with the path of `.handoff/models.md` in the
+repository's main folder: it may split the task into parts that other agents build at the same time. Never
+tell it about the exam. It reports the pull request number, and its parts. If a part-developer's report
+reaches you instead, send it to the developer with SendMessage and wait for the developer's own report.
+_Why:_ where a background agent outlives the one that started it, its report goes to the main window.
 
 ## 4. Prove it before the review, at most three times
 
@@ -174,6 +177,9 @@ Then add one line per problem to `.handoff/caught-<spec id>.md`, in the reposito
 who found it (diff, exam, breaks, CI, reviewer or maintainer) and the problem. When the maintainer finds
 something in the pull request, add it too, and propose the test, the lint rule or the fact in a skill that
 would have found it. _Why:_ this shows which gate is worth its price, and what all of them miss.
+
+Then add the developer's parts to `.handoff/models.md`, and tell the maintainer about them, as section 5 of
+[parts.md](parts.md) says. _Why:_ this shows which model may build which kind of work.
 
 Before the last task, which raises the version, follow [release.md](release.md). Then suggest the next
 version with the reason and wait for the maintainer's OK. When every task is ticked, also say that the
