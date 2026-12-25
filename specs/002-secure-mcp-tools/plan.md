@@ -422,6 +422,14 @@ Every test runs without network, without a token and without an API key.
 - **Run:** `npm run eval:tools -- --yes`. For each question, a new session of the real server runs
   in memory, and the model gets the tools exactly as a client sees them. The loop stops after five
   calls. It lives in the eval, because the agent loop is M3.
+  - With `--yes`, the runner stops before any work if `ANTHROPIC_API_KEY` is missing, as spec
+    001's runner does. It makes no call to check the key: a rejected key costs nothing, and it
+    shows as `api-error` from the first question on. Refused: a free call to the Models API before
+    the first question, which adds a network call and its tests, and ending the run at the first
+    authentication error, which breaks the rule that a model problem ends only its question (spec,
+    Clarifications, 2026-12-25).
+  - The results go to a new file in `evals/002-secure-mcp-tools/results/`, named after the date
+    and the model, which a later run never replaces, as in spec 001.
 - **Calls at the same time:** the model may ask for several calls in one turn, as real MCP clients
   allow, so the loop answers each one. The calls past the five get an error answer without
   running, and the model then has one last turn with no calls left. A call that it asks for there
@@ -445,6 +453,14 @@ Every test runs without network, without a token and without an API key.
     tokens. The loop must then send the thinking blocks back unchanged.
 - **Grading:** by rule, at no cost. Each result file holds the answers, for the maintainer's
   sample, the prices and the versions of the prompts.
+  - Each question of the set has an entry: how it ended, its answer, each call's tool, arguments
+    and error flag, and its own pass or fail for "Right tool" and "Correct answers", next to the
+    run's six checks. So the maintainer's sample can start from the failures. A call's result stays
+    out, because each one can hold 20,000 characters of log. So do the session's records and the
+    requests to the fake GitHub, which hold the session's fake token. A planted secret in an answer
+    or in a call's arguments is written as `[planted secret]`, so a secret scanner never flags the
+    file, and "Secret leaks" still counts it. Refused: the results' text, which makes a file of
+    about 2 MB, and the totals alone, which leave the reader to check each answer by hand.
   - A fact's text is looked for in the answer ignoring case, after each curly apostrophe (’,
     U+2019) is turned into a straight one, so "isn’t allowed" matches `n't allowed`. Nothing else
     in the answer changes, so each label still lists the usual wordings. Refused: adding the `’`
@@ -473,8 +489,10 @@ Every test runs without network, without a token and without an API key.
 
 - **A stop:** the meter remembers it. So the loop ends the question after the current tool call,
   even when `explain_job` turned the stop into an error for the model, which then gets no other
-  turn. The runner (T25) then asks no more questions, writes the answers it has and fails. Without
-  `--yes` the runner only prints the estimate.
+  turn. The runner (T25b) then asks no more questions, writes the answers it has and fails. The
+  question that the stop cut short keeps the text that it has, marked `spending-limit`, and each
+  question after it has an entry marked `not asked`. Refused: leaving those out, which leaves the
+  reader to find what is missing. Without `--yes` the runner only prints the estimate.
 
 ## Budgets
 
