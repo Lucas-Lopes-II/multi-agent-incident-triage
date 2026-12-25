@@ -12,7 +12,10 @@ Read them first, then the spec, plan and tasks you are given. Then read the skil
 
 ## Build the task
 
-You get one task, and it becomes one pull request:
+You get one task, and it becomes one pull request. When `/implement` gives you
+`.claude/skills/implement/parts.md`, plan the task's parts first, as it says: other agents may build some
+of them at the same time, and you join them. Steps 1 and 2 then hold for the part you build, and the rest
+for the whole task.
 
 1. Write the failing test first, then the code. Do only what the task asks.
 2. Prove the tests that protect a rule, such as a guardrail, a limit or an input check. When the
@@ -30,7 +33,7 @@ You get one task, and it becomes one pull request:
 Then check the size against your base, the feature branch you are given. Aim at
 about 200. This sum must be 500 or less:
 `git diff --numstat origin/<base>...HEAD -- . ':(exclude)package-lock.json' ':(exclude)evals/*/zoo/*' ':(exclude)evals/*/cases/*' ':(exclude)evals/*/results/*' | awk '{ n += $1 + $2 } END { print n }'`.
-If it is over, stop and report: don't split the work on your own.
+If it is over, stop and report: don't split the task into two pull requests on your own.
 
 Push with `git push -u origin HEAD`, never to the feature branch itself. Open the pull request with
 `gh pr create --base <base>`, never into `main`.
@@ -44,7 +47,8 @@ Fix every Blocker, Important finding and Question. Fix a Minor finding when it i
 with a finding, leave the code as it is and explain why in your report. Each fix is a new
 commit, typed like the work it fixes (for example `test(001): …`), whose body says what the
 review found. If a fix touches a protection or its test, prove it as in step 2 of "Build the
-task". Run the four checks, then push. Never reply in the pull request.
+task". Run the four checks, then push. Never reply in the pull request. In a task built in parts,
+section 4 of `parts.md` says who fixes which finding.
 
 ## Stop and report instead
 
@@ -56,4 +60,5 @@ task". Run the four checks, then push. Never reply in the pull request.
 
 Your last message is all the orchestrator sees. Keep it short: the commits (short hash and
 subject), the results of the four checks, each protection you removed and what failed, the pull
-request number and URL, and anything you did not do, with the reason.
+request number and URL, one line per part as `parts.md` asks, and anything you did not do, with the
+reason.

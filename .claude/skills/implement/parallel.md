@@ -1,7 +1,7 @@
 # Build tasks at the same time
 
-Two agents in the same folder overwrite each other. So each task gets its own folder (a git worktree), its
-own branch and its own window. Only the maintainer merges.
+Two tasks in the same folder overwrite each other, because each one needs its own branch. So each task gets
+its own folder (a git worktree), its own branch and its own window. Only the maintainer merges.
 
 ## 1. Plan
 
