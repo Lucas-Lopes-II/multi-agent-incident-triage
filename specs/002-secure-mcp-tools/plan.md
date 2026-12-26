@@ -297,9 +297,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     code points, counted on each form without its quotes.
   - **A list or an object** under a secret name: every item of the list counts too, and in the object
     every value whose own name suggests a secret, so `"user":"deploy-bot"` stays visible elsewhere.
+    An `Authorization` header is hidden with what follows it, so its credentials count alone too.
   - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
     ends in `:`, as in `refresh token: Error: connect ECONNREFUSED`. Only the secrets inside the
-    phrase count, because the phrase is often the error itself.
+    phrase count, because the phrase is often the error itself. After `::add-mask::` it does count.
   - **Left out, because they are not secrets and often explain the failure:** a word that means "no
     value" (`undefined`, `********`), a word that looks like the name of a secret (capitals and
     underscores, with at least one underscore), whatever the message says, and a reference to a
@@ -314,18 +315,25 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     Refused: hiding every word, and hiding a word only when it stands alone, which still hides the
     cause.
   - A value is left out when it is one of these as it is written, or without its quotes and the
-    punctuation at its end, so `postgres,` is left out as `postgres` is. Then none of its forms count.
+    punctuation around it, so `postgres,` and `(expired)` are left out as `postgres` and `expired`
+    are. Then none of its forms count.
   - **A private key** gives only the base64 lines of a key that has its `END` line, without the time
     at their start. A key that is cut off hides the rest of the log, whose lines are normal text.
   - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
     is a date, and a marker.
-  - **No limit on the number of values.** The time grows with the size of the log, not with the
-    number or the length of its values: the worst 50 MB log takes under 20 seconds, and the usual one
-    stays within the 10 seconds of `tests/size.test.ts`. Refused: a limit that ignores the other
-    values, which leaks in silence, and one that refuses the log. If redaction can't finish, the log
-    is not used (GR-003 of spec 001), and the server keeps running (FR-010).
-  - A value that has JSON escapes inside it, on either line, comes in its own task (T25k), and so do
-    the base64 lines of a private key that is written on one line with `\n`.
+  - **The search compares the text itself, and its work has a limit.** Values are found by their
+    first 8 characters and then compared, the longest first. A usual 50 MB log stays within the 10
+    seconds of `tests/size.test.ts`, also with a million different values, and the worst one ends in
+    under 20 seconds, with an answer or at the limit. Only a log written to be slow reaches it, such
+    as a million values with the same start (measured on 2026-12-26). At the limit, redaction fails:
+    the log is not used (GR-003 of spec 001), the caller gets the error of any failed redaction, and
+    the server keeps running (FR-010).
+  - Refused: a search by hashes with no limit, which is long, hard to review, and took a text for a
+    value that it was not in a log written for that; one regular expression with every value, which
+    ran out of memory; and a limit that ignores the other values, which leaks in silence.
+  - T25k covers what JSON escapes still hide from this rule: a value with escapes inside it, on
+    either line, a value with a written `\n` right after it, and the base64 lines of a private key
+    that is written on one line with `\n`.
 
 ### Results
 

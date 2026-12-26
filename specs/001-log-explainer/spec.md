@@ -258,7 +258,9 @@ attack. The README's limitations section will say so.
     (`$MY_PASS`), or that is written there in URL encoding, in base64 or in another letter case,
     added on 2026-12-26;
   - on the other lines of the log, an unquoted value whose first word ends in `:`
-    (`password: abc: value`), added on 2026-12-26;
+    (`password: abc: value`), a value in an object whose own name doesn't suggest a secret
+    (`secrets: {"npm": "value"}`), and the part after a user name (`credentials: user:value`), added
+    on 2026-12-26;
   - on the other lines of the log, a value after `::add-mask::` with no quotes and more text after it
     (`::add-mask::value && npm test`), because the runner takes the whole line as the value too,
     added on 2026-12-26.
