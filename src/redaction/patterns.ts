@@ -14,7 +14,9 @@ export type SecretPattern = {
   kind: SecretKind;
   /**
    * What to find. When the secret is only recognizable by its context (a header name, a
-   * variable name), a named group `secret` marks the part to replace, and the rest stays.
+   * variable name), a named group `secret` marks the part to replace, and the rest stays. The
+   * group is always the end of the match, because its position is counted from there. The flag `g`
+   * is needed too: the search goes on from the end of each match.
    */
   regex: RegExp;
 };
@@ -340,7 +342,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
       String.raw`:${SLASH}${SLASH}(?<=[a-z][a-z0-9+._-]*:${SLASH}${SLASH})[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
-        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)@`,
+        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)(?=@)`,
       'gi',
     ),
   },
