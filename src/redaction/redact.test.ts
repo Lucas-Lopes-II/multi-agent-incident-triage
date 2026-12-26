@@ -1201,6 +1201,20 @@ describe('redact: hostile logs', () => {
     },
   );
 
+  // Every mask command looks for a quote before it, and every backslash could start an escape.
+  it.each([
+    "it's ::add-mask::",
+    "::add-mask::##[add-mask]##[add-mask]\\a'a=::add-mask::##[add-mask]",
+    '\\',
+  ])('NFR-001: redacts 1 MB of "%s" in under a second', (unit) => {
+    const word = unit.repeat(1_000_000 / unit.length);
+
+    const startedAt = performance.now();
+    redact(`${word} \\/`);
+
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+
   // V8 runs out of backtracking stack when a repeat like {36,} runs over a few megabytes. So
   // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
   it.each([

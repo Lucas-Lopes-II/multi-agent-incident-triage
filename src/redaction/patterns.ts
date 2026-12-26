@@ -192,6 +192,7 @@ const QUOTE_OPENS = String.raw`(?:^|[\s=:,;([{<>|&$"'\`]|\bb)(?<quote>\\*["'])`;
 const OPEN_QUOTE =
   String.raw`(?<=${QUOTE_OPENS}(?:` +
   String.raw`(?=\S)${NO_QUOTES}(?:${QUOTED_TEXT}${NO_QUOTES}){0,5}?|(?<!["']${NO_QUOTES}["'])[ \t]{1,20})${MASK_COMMAND})`;
+const NO_OPEN_QUOTE = `(?!${OPEN_QUOTE.replace('?<quote>', '?:')})`;
 
 // What stays visible after the command, when it is the whole value: nothing, a word that says
 // there is no value, or a marker.
@@ -376,19 +377,13 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'masked-value',
-    // Any other value after an open quote, up to the closing one. These two come after the patterns
-    // above, which need the text around the command: https://user:password::add-mask::@host. In
-    // echo "::add-mask::"value, the quote closes before the value, so the whole line goes.
+    // Any other value: after an open quote, up to the closing one, or else up to the end of the line.
+    // It comes after the patterns above, which need the text around the command:
+    // https://user:password::add-mask::@host. Without an open quote, \k<quote> is empty. It is one
+    // pattern, so that the first command of a line hides the others: each would look for its quote.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`,
-      'gi',
-    ),
-  },
-  {
-    kind: 'masked-value',
-    // ::add-mask::a value, with no quote open before it, up to the end of the line.
-    regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?!${OPEN_QUOTE})(?!${KEPT_MASKED_VALUE}${LINE_END})(?<secret>[^\r\n]+)`,
+      String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
+        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`,
       'gi',
     ),
   },
