@@ -7,10 +7,15 @@ export type Place = { start: number; end: number; kind: SecretKind };
 const MIN_VALUE_LENGTH = 8;
 
 /**
- * How many characters a search can compare, in about three seconds. Only a log written to be slow
- * needs more: 50 MB of JWTs that all start the same take a quarter of it.
+ * The most steps of a search. A step compares one character, or goes from a value to a shorter one.
+ * Only a log written to be slow needs more: 50 MB of JWTs that all start the same take a quarter.
  */
-const MAX_COMPARED = 1e9;
+const MAX_STEPS = 1e9;
+
+/** Two values are far apart in memory, so to start comparing them takes as long as many steps. */
+const STEPS_TO_COMPARE = 10;
+
+type Count = (steps: number) => void;
 
 const NONE = -1;
 
@@ -22,26 +27,24 @@ const NONE = -1;
  * It throws at its limit of work and for a value that is too short, because an answer without some
  * of the values would show them.
  */
-export function findValues(text: string, values: readonly Place[]): Place[] {
+export function findValues(
+  text: string,
+  values: readonly Place[],
+  maxSteps = MAX_STEPS,
+): Place[] {
   if (values.some(({ start, end }) => end - start < MIN_VALUE_LENGTH)) {
     throw new Error('A hidden value is too short to be searched.');
   }
-  const longestValueAt = indexValues(
-    text,
-    values.toSorted((a, b) => a.start - b.start),
-  );
+  const inOrder = values.toSorted((a, b) => a.start - b.start);
+  const longestValueAt = indexValues(text, inOrder, maxSteps);
   const found: Place[] = [];
-  let last: Place | undefined;
   for (let start = 0; start <= text.length - MIN_VALUE_LENGTH; start++) {
     const value = longestValueAt(start);
     if (value === undefined) continue;
     const end = start + value.end - value.start;
-    if (last === undefined || start >= last.end) {
-      last = { start, end, kind: value.kind };
-      found.push(last);
-    } else {
-      last.end = Math.max(last.end, end);
-    }
+    const last = found.at(-1);
+    if (last && start < last.end) last.end = Math.max(last.end, end);
+    else found.push({ start, end, kind: value.kind });
   }
   return found;
 }
@@ -51,7 +54,15 @@ export function findValues(text: string, values: readonly Place[]): Place[] {
  * order. At a position, a few comparisons find the last value of its group that is not after the
  * text there. The longest value there is that one, or one that it starts with.
  */
-function indexValues(text: string, values: readonly Place[]) {
+function indexValues(text: string, values: readonly Place[], maxSteps: number) {
+  let steps = 0;
+  const count: Count = (added) => {
+    steps += added;
+    if (steps > maxSteps) {
+      throw new Error('The search for hidden values reached its limit.');
+    }
+  };
+
   // Numbers are much faster to compare than the characters of a string.
   const codes = new Uint16Array(text.length);
   for (let at = 0; at < codes.length; at++) codes[at] = text.charCodeAt(at);
@@ -88,7 +99,7 @@ function indexValues(text: string, values: readonly Place[]) {
     }
     firsts[group] = sorted.length;
     let before = NONE;
-    for (const value of sortValues(text, members)) {
+    for (const value of sortValues(text, members, count)) {
       while (before !== NONE) {
         const start = starts[before] ?? 0;
         const other = text.slice(start, start + (lengths[before] ?? 0));
@@ -104,7 +115,6 @@ function indexValues(text: string, values: readonly Place[]) {
   }
   firsts[groups] = sorted.length;
 
-  let compared = 0;
   return (position: number): Place | undefined => {
     const group = groupAt(position);
     let low = firsts[group] ?? 0;
@@ -123,13 +133,9 @@ function indexValues(text: string, values: readonly Place[]) {
       const start = starts[middle] ?? 0;
       const length = lengths[middle] ?? 0;
       let same = 0;
-      while (same < length && codes[start + same] === codes[position + same]) {
+      while (same < length && codes[start + same] === codes[position + same])
         same += 1;
-      }
-      compared += same + 1;
-      if (compared > MAX_COMPARED) {
-        throw new Error('The search for hidden values reached its limit.');
-      }
+      count(STEPS_TO_COMPARE + same);
       // A value that goes on after the end of the text comes after it.
       const next = codes[position + same] ?? NONE;
       if (same === length || (codes[start + same] ?? 0) < next) {
@@ -141,6 +147,7 @@ function indexValues(text: string, values: readonly Place[]) {
       }
     }
     while (best !== NONE && (lengths[best] ?? 0) > bestSame) {
+      count(1);
       best = shorter[best] ?? NONE;
     }
     return sorted[best];
@@ -148,10 +155,14 @@ function indexValues(text: string, values: readonly Place[]) {
 }
 
 /** The different values in alphabetical order. Of equal ones, it keeps the first. */
-function sortValues(text: string, values: readonly Place[]): Place[] {
+function sortValues(text: string, values: readonly Place[], count: Count) {
+  if (values.length < 2) return values;
   return values
     .map((value) => ({ value, part: text.slice(value.start, value.end) }))
-    .sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0))
+    .sort((a, b) => {
+      count(STEPS_TO_COMPARE);
+      return a.part < b.part ? -1 : a.part > b.part ? 1 : 0;
+    })
     .filter(({ part }, index, all) => part !== all[index - 1]?.part)
     .map(({ value }) => value);
 }

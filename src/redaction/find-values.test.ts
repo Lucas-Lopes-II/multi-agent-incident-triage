@@ -99,6 +99,18 @@ describe('findValues', () => {
     expect(findValues(text, [place])).toEqual([place]);
   }, 30_000);
 
+  // Without the steps that its name says, each search ends below its limit.
+  const nested = `abcdefgh${'a'.repeat(999)}${'abcdefghb'.repeat(200)}`;
+  const nestedEnds = Array.from({ length: 1_000 }, (_, n) => 8 + n);
+  it.each([
+    ['comparisons', 'abcdefgh '.repeat(100), [8], 1_000],
+    ['sorted values', 'abcdefgh', Array<number>(100).fill(8), 500],
+    ['shorter values inside a longer one', nested, nestedEnds, 100_000],
+  ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
+    const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));
+    expect(() => findValues(text, values, maxSteps)).toThrow(/limit/);
+  });
+
   it.each([
     ['at its limit of work', 60_000],
     ['for a value that is too short', 7],
@@ -107,9 +119,7 @@ describe('findValues', () => {
     (_, end) => {
       const text = 'Q'.repeat(2 * end);
       const search = () => findValues(text, [{ start: 0, end, kind: 'jwt' }]);
-
-      expect(search).toThrow(/limit|too short/);
-      expect(search).not.toThrow(/Q/);
+      expect(search).toThrow(/^[^Q]*(limit|too short)[^Q]*$/);
     },
     30_000,
   );
