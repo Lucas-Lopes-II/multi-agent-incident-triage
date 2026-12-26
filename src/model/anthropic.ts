@@ -17,7 +17,7 @@ export const MODEL_TIMEOUT_MS = 60_000;
 
 // Room for the model's thinking and its answer, which together take about 1,000 to 4,000
 // tokens. An answer that reaches the limit is cut off, and counts as a failed try.
-const MAX_TOKENS = 16_000;
+export const MAX_TOKENS = 16_000;
 
 // The answer's JSON Schema, built once. The SDK moves the limits that structured outputs
 // can't enforce, such as "at most 5 evidence lines", into descriptions; the pipeline checks
@@ -39,15 +39,24 @@ export type AnthropicModelOptions = {
   fetch?: typeof fetch;
 };
 
-/** Claude Haiku 5.5 through the official SDK, with structured outputs. */
-export function createAnthropicModel({
+/** What a call sends, but the model, which is always `MODEL`. */
+export type MessageParams = Omit<
+  Anthropic.MessageCreateParamsNonStreaming,
+  'model'
+>;
+
+/**
+ * Sends one request to Claude Haiku 5.5. Every way that a call ends without an answer to read,
+ * a refusal and a cut answer included, is a ModelCallError.
+ */
+export function createMessageSender({
   apiKey,
   timeoutMs = MODEL_TIMEOUT_MS,
   fetch,
-}: AnthropicModelOptions): ModelClient {
-  // The pipeline owns the single retry. The SDK's own retries would add calls beyond the
-  // two that NFR-003 allows. Its logs are off because ANTHROPIC_LOG=debug prints the prompt on
-  // stdout, which must hold only the report.
+}: AnthropicModelOptions) {
+  // The caller owns any retry: spec 001's pipeline makes one, the tool-use eval none. The SDK's
+  // own retries would add calls beyond the two that NFR-003 allows. Its logs are off because
+  // ANTHROPIC_LOG=debug prints the prompt on stdout, which must hold only the report.
   const client = new Anthropic({
     apiKey,
     maxRetries: 0,
@@ -56,21 +65,16 @@ export function createAnthropicModel({
   });
 
   return {
-    model: MODEL,
-    async explain(request: ModelRequest) {
+    send: async (
+      params: MessageParams,
+    ): Promise<{ message: Anthropic.Message; usage: ModelUsage }> => {
       // The SDK's own timeout stops counting when the response headers arrive. This one also
       // covers the body, so an answer that stalls halfway counts as a failed try.
       const timeLimit = AbortSignal.timeout(timeoutMs);
       let message;
       try {
         message = await client.messages.create(
-          {
-            model: MODEL,
-            max_tokens: MAX_TOKENS,
-            output_config: { effort: 'medium', format: ANSWER_FORMAT },
-            system: request.system,
-            messages: [{ role: 'user', content: request.user }],
-          },
+          { model: MODEL, ...params },
           { signal: timeLimit },
         );
       } catch (error) {
@@ -93,7 +97,8 @@ export function createAnthropicModel({
         throw new ModelCallError(
           'refusal',
           `The model declined to answer${category ? ` (category: ${category})` : ''}.`,
-          { retryable: true, usage },
+          // The same request is likely to be refused again, at a cost each time (FR-009).
+          { retryable: false, usage },
         );
       }
       if (
@@ -106,6 +111,26 @@ export function createAnthropicModel({
           { retryable: true, usage },
         );
       }
+      return { message, usage };
+    },
+  };
+}
+
+/** Claude Haiku 5.5 through the official SDK, with structured outputs. */
+export function createAnthropicModel(
+  options: AnthropicModelOptions,
+): ModelClient {
+  const { send } = createMessageSender(options);
+
+  return {
+    model: MODEL,
+    async explain(request: ModelRequest) {
+      const { message, usage } = await send({
+        max_tokens: MAX_TOKENS,
+        output_config: { effort: 'medium', format: ANSWER_FORMAT },
+        system: request.system,
+        messages: [{ role: 'user', content: request.user }],
+      });
 
       // The answer is the text after any thinking blocks.
       const text = message.content
@@ -174,7 +199,7 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       'The Anthropic API rejected the API key. Check ANTHROPIC_API_KEY.',
-      { retryable: false, cause: error },
+      { retryable: false, ...retryHeaders(error), cause: error },
     );
   }
   if (
@@ -184,7 +209,7 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       `The Anthropic API is busy or failing (HTTP ${String(error.status)}). Try again in a few minutes.`,
-      { retryable: true, cause: error },
+      { retryable: true, ...retryHeaders(error), cause: error },
     );
   }
   if (error instanceof Anthropic.APIError) {
@@ -194,8 +219,17 @@ function toModelCallError(error: unknown): unknown {
     return new ModelCallError(
       'api-error',
       `The Anthropic API refused the request (HTTP ${String(error.status)})${reason}`,
-      { retryable: false, cause: error },
+      { retryable: false, ...retryHeaders(error), cause: error },
     );
   }
   return error;
+}
+
+// Our client turns the SDK's retries off, so the API's advice on when to try again is passed
+// on as it came, and the pipeline decides (FR-009).
+function retryHeaders({ headers }: { headers: Headers | undefined }) {
+  return {
+    retryAfter: headers?.get('retry-after') ?? undefined,
+    shouldRetry: headers?.get('x-should-retry') ?? undefined,
+  };
 }

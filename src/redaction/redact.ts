@@ -1,3 +1,4 @@
+import { splitLines } from '../context/select.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -9,6 +10,23 @@ export type RedactionResult = {
   /** How many secrets of each kind were replaced. Kinds that were not found are left out. */
   counts: Partial<Record<SecretKind, number>>;
 };
+
+// A class that is not exported, used only as a type. Its private member makes the type nominal:
+// an object with the same fields, or a spread copy of a RedactedLog, does not fit it.
+class Redacted {
+  declare readonly text: string;
+  declare readonly counts: RedactionResult['counts'];
+  /** `text` split at its line breaks, so line numbers match the original log (FR-004). */
+  declare readonly lines: readonly string[];
+  declare private readonly redacted: true;
+}
+
+/**
+ * A log that `redactLog` has already cleaned. Code that pages, searches or explains a log takes
+ * this type, so the type checker refuses the original text, or a copy with other text in it
+ * (GR-001, FR-013).
+ */
+export type RedactedLog = Redacted;
 
 export class RedactionError extends Error {
   constructor(cause: unknown) {
@@ -29,21 +47,39 @@ const ANSI_CODES =
   // eslint-disable-next-line no-control-regex
   /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b\r\n]*(?:\x07|\x1b\\)|\x1b[ -/]*[0-~]?/g;
 
+// Characters that nobody sees: zero-width spaces, soft hyphens, direction marks, a lone bell or
+// backspace. Spaces, tabs and line breaks stay, so every line keeps its number. The separators
+// U+001C to U+001F stay too: they stand between two values, as in `git log --format=%an%x1f%ae`,
+// and the two would become one word without them.
+const INVISIBLE =
+  // eslint-disable-next-line no-control-regex
+  /\p{Default_Ignorable_Code_Point}|[\p{Cc}--[\p{White_Space}\x1c-\x1f]]/gv;
+
+/**
+ * Removes color codes and invisible characters, and nothing else. A search text goes through it
+ * too, so that it matches a line of the redacted log (FR-006).
+ */
+export function removeHiddenCharacters(text: string): string {
+  return text
+    .replace(ANSI_CODES, '')
+    .replace(INVISIBLE, '')
+    .replace(WRITTEN_COLOR_CODES, '');
+}
+
 export function marker(kind: SecretKind): string {
   return `[REDACTED:${kind}]`;
 }
 
 /**
  * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
- * codes are removed first: one between a name and its value would hide the secret.
+ * codes and invisible characters are removed first: one inside a secret, or between a name and its
+ * value, would hide the secret.
  * It returns the whole redacted text or throws a RedactionError: never a partial result.
  */
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    let redacted = text
-      .replace(ANSI_CODES, '')
-      .replace(WRITTEN_COLOR_CODES, '');
+    let redacted = removeHiddenCharacters(text);
 
     for (const pattern of SECRET_PATTERNS) {
       const result = replaceSecrets(redacted, pattern);
@@ -57,6 +93,17 @@ export function redact(text: string): RedactionResult {
   } catch (error) {
     throw new RedactionError(error);
   }
+}
+
+/** Like `redact`, but the answer is a `RedactedLog`, which the type checker lets nothing else make. */
+export function redactLog(text: string): RedactedLog {
+  const { text: redacted, counts } = redact(text);
+  // The brand exists only in the type, so the one cast to it stays in this function.
+  return {
+    text: redacted,
+    counts,
+    lines: splitLines(redacted),
+  } as unknown as RedactedLog;
 }
 
 function replaceSecrets(

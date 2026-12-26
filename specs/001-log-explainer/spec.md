@@ -29,7 +29,7 @@ same search every time.
 ## Out of scope
 
 - Choosing the parts of a long log that matter most. This spec keeps only the end of the log;
-  spec 002 makes that choice smarter.
+  a later spec makes that choice smarter.
 - Posting the report on a pull request. That is spec 003.
 - Downloading logs from GitHub. The developer provides the log file.
 - CI systems other than GitHub Actions, and logs from applications or production incidents.
@@ -112,8 +112,10 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   `could not determine`, with low confidence. The explainer SHALL NOT invent a cause. It MAY
   suggest how to get a more useful log.
 - FR-009 — IF the model's answer is not a valid report, or doesn't arrive within 60 seconds,
-  THEN the explainer SHALL try once more. IF the second try also fails, THEN it SHALL stop with
-  a clear error and SHALL NOT output a partial report.
+  THEN the explainer SHALL wait a short time and try once more. IF the model refuses to answer,
+  THEN it SHALL NOT try again. IF the second try also fails, or the model refused, THEN it SHALL
+  stop with a clear error and SHALL NOT output a partial report. _Why:_ a busy API often answers
+  after a short wait, and the same request is likely to be refused again, at a cost each time.
 - FR-010 — The explainer SHALL end with a success status when it outputs a report, whatever the
   report says, and with a failure status otherwise, so scripts can tell the two apart.
 
@@ -121,8 +123,8 @@ exactly what will be sent, so that I can trust the explainer with my logs.
 
 - FR-011 — WHEN the log is longer than the context budget (NFR-004), the explainer SHALL send
   the model only the last lines that fit the budget. _Why:_ a job usually stops at the step
-  that failed, so the failure tends to show near the end. Spec 002 will choose the lines in a
-  smarter way.
+  that failed, so the failure tends to show near the end. A later spec will choose the lines in
+  a smarter way.
 - FR-012 — The developer SHALL be able to run a preview that shows exactly what would be sent
   to the model, after redaction and selection, without calling the model.
 
@@ -137,9 +139,10 @@ exactly what will be sent, so that I can trust the explainer with my logs.
   (such as `PASSWORD`, `DB_PASS`, `SECRET`, `TOKEN`, `API_KEY` or `ENCRYPTION_KEY`), values of
   command-line flags with such a name (`--password=value` and `--password value`), and email
   addresses. Lists of arguments or headers (`['--password', 'value']`), names and values in
-  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes and escaped
-  text (such as a line break written as `\n`) SHALL NOT hide a secret. No set of patterns catches
-  every format: the clarifications list known examples that v1 does not cover.
+  separate fields on one line (`{"name":"DB_PASSWORD","value":"value"}`), color codes, invisible
+  characters (such as a zero-width space) and escaped text (such as a line break written as `\n`)
+  SHALL NOT hide a secret. No set of patterns catches every format: the clarifications list known
+  examples that v1 does not cover.
 - GR-002 — The report SHALL NOT contain anything that was redacted.
 - GR-003 — IF redaction fails for any reason, THEN the explainer SHALL stop with an error and
   send nothing.
@@ -166,7 +169,7 @@ Together they include:
 - at least five logs with fake secrets planted in them, covering every kind in GR-001.
 
 Real logs often contain real tokens, so no real log is used. Long logs with the cause in the
-middle belong to spec 002, which will measure this spec's simple approach as its baseline.
+middle belong to a later spec, which will measure this spec's simple approach as its baseline.
 
 ### Minimum scores
 
@@ -225,10 +228,15 @@ attack. The README's limitations section will say so.
 - 2026-12-02 — _Where does redaction stop in v1?_ Patterns can't catch every format. These are
   known examples that we accept, not a complete list, and the README will say the same:
   - a value on the line after its name, and YAML blocks (`password: |`);
+  - a token with a line break in the middle, real or written as `\n`, or with an invisible
+    character written as text there (`\u200b`), added on 2026-12-19;
+  - a secret next to other text with only an invisible character or a color code between them,
+    because removing it joins the two into one word, added on 2026-12-19;
   - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
   - the rest of an unquoted value with spaces, after its first word;
   - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
-  - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`;
+  - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`,
+    unless the value is hidden on another line of the log (2026-12-26, below);
   - names without a word from GR-001 (`_auth`), and names that end like a setting
     (`VAULT_SECRET_ID`);
   - a value after `::`, which joins the parts of a test's name, except in a workflow command
@@ -237,7 +245,25 @@ attack. The README's limitations section will say so.
     `?` or `#`;
   - Terraform's changes (`"old" -> "new"`), table cells, and values in backticks with a space;
   - values next to color codes that lost their escape character (`[36m`);
-  - cookies, and tokens of other services (such as npm or Slack) printed without a name.
+  - cookies, and tokens of other services (such as npm or Slack) printed without a name;
+  - an email address whose at sign is written another way: encoded twice (`%2540`), as an HTML
+    entity (`&#64;`), as a JSON escape (`\u0040`) or as `[at]`, added on 2026-12-25. One written
+    `%40` is redacted (spec 002's plan, "Redaction");
+  - a value without a known format whose separator or quotes are written for a URL
+    (`DB_PASSWORD%3Dvalue`), added on 2026-12-26;
+  - the part of an email address before a character written as a JSON escape: `jos\u00e9.silva@…`
+    shows `jos`, added on 2026-12-26;
+  - on the other lines of the log, a hidden value that is shorter than 8 characters, that is one
+    plain word (`postgres`), that looks like the name of a secret (`MY_SECRET_PASS`) or a reference
+    (`$MY_PASS`), or that is written there in URL encoding, in base64 or in another letter case,
+    added on 2026-12-26;
+  - on the other lines of the log, an unquoted value whose first word ends in `:`
+    (`password: abc: value`), a value in an object whose own name doesn't suggest a secret
+    (`secrets: {"npm": "value"}`), and the part after a user name (`credentials: user:value`), added
+    on 2026-12-26;
+  - on the other lines of the log, a value after `::add-mask::` with no quotes and more text after it
+    (`::add-mask::value && npm test`), because the runner takes the whole line as the value too,
+    added on 2026-12-26.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
@@ -247,6 +273,18 @@ attack. The README's limitations section will say so.
   to draft the grades, comparing each report with its reference explanation, and checks them in
   the pull request, as with the labels. _Why:_ it saves the maintainer's time. Grades from a model
   of the same family as the explainer may lean high, so the README says how they were made.
+- 2026-12-22 — _Is a refused answer tried again?_ No, and every other retry waits a short time
+  first (FR-009). Spec 002's `explain_job` reuses this pipeline, where five explanations per
+  session are paid for: a refusal that is sent again pays twice for the same answer. The length
+  of the wait is checked in the API's documentation and written in spec 002's plan before its
+  task (T17d) starts. Until that task is merged, the code still retries a refusal at once.
+- 2026-12-26 — _Is a value that was hidden on one line hidden on the others?_ Yes, when it has at
+  least 8 characters, so the model never sees it and the report can't quote it (GR-001, GR-002). The
+  exceptions are in the known misses above, and the exact rules in spec 002's plan, "Redaction".
+  _Why there are exceptions:_ a short value or a plain word, such as the password `postgres`, is
+  also a normal word of the log, and hiding it everywhere can hide the cause of the failure.
+  GR-002's "anything that was redacted" means the hidden places and the values that this rule
+  covers. Until its task (T25e of spec 002) is merged, the code hides only the first place.
 
 ## Open questions
 

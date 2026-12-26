@@ -26,7 +26,11 @@ function actionsLog(lines: readonly string[]): string {
 
 async function explain(log: string, answers: readonly ModelAnswer[]) {
   const model = createFakeModel(answers.map((answer) => ({ answer })));
-  const report = await explainLog(log, { model, logger: silent });
+  const report = await explainLog(log, {
+    model,
+    logger: silent,
+    wait: () => Promise.resolve(),
+  });
   return { report, sent: model.requests };
 }
 

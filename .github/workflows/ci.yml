@@ -4,6 +4,8 @@ name: CI
 
 on:
   pull_request:
+    # "edited" is not a default type. It reruns the size check when the base branch changes.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -28,7 +30,13 @@ jobs:
       - run: npm test
 
   size:
-    if: github.event_name == 'pull_request'
+    # A feature's pull request into main adds up smaller ones that already passed this check, so
+    # it is skipped there. GitHub counts a skipped job as passed, so it doesn't block the merge.
+    if: >-
+      github.event_name == 'pull_request' &&
+      !(github.base_ref == 'main' &&
+      startsWith(github.head_ref, 'feature/') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

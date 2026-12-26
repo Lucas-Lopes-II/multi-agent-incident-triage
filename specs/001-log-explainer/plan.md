@@ -39,9 +39,9 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
 ## How it works
 
 1. **Read** the file. Stop if it is empty, is not text, or is over 50 MB (FR-001, FR-002).
-2. **Redact** the whole log: remove the color codes, real or written as text (`\u001b[0m`), then
-   replace the secrets and count the matches by kind (GR-001). Any error stops the run before
-   anything is sent (GR-003). No flag can skip this step (GR-004).
+2. **Redact** the whole log: remove the color codes, real or written as text (`\u001b[0m`), and the
+   invisible characters, then replace the secrets and count the matches by kind (GR-001). Any error
+   stops the run before anything is sent (GR-003). No flag can skip this step (GR-004).
 3. **Select and format.** From the end of the log backwards, keep lines while they fit in
    80,000 characters and 85,000 bytes. Each line keeps its original number; timestamps are
    removed, a line over 2,000 characters is cut, with a note that says how much was left out, and
@@ -73,8 +73,8 @@ That is 3 runtime dependencies (`@anthropic-ai/sdk`, `zod`, `pino`) and 7 develo
   out the rest. Evidence still quotes the full line from the redacted log.
 - **We own the retry.** The SDK's automatic retries are off (`maxRetries: 0`), because they
   would add hidden calls beyond NFR-003. Our single retry covers an invalid answer, a timeout,
-  a refusal, a temporary API error and an answer that can't be read, such as a dropped
-  connection.
+  a temporary API error and an answer that can't be read, such as a dropped connection. A
+  refusal is never retried, and the retry waits first, as spec 002's plan says (task T17d).
 - **We own the time limit too.** The SDK's timeout stops counting when the response headers
   arrive, so a stalled body would wait forever. Our limit covers the whole call.
 - **Redaction is our own code.** There is one pattern per kind in GR-001. Each pattern has tests
@@ -208,7 +208,7 @@ into the Commands section of CLAUDE.md in the task that adds them.
 ## Not in this plan
 
 - Packaging and the GitHub Action: spec 003.
-- Smarter selection for long logs: spec 002.
+- Smarter selection for long logs: a later spec.
 - A CI workflow for tests and lint: a separate `chore/` branch after this spec.
 
 ## Clarifications
