@@ -133,12 +133,16 @@ const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=${MISSING}[^\r\n:="']{0,8
 // - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value. The
 //   escaped forms end in 7, the last digit of \u0027.
 const CLOSING_QUOTE =
-  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?|(?<!\\)\k<quote>\\+\k<quote>(?<=7)|\k<quote>${DOUBLE_QUOTE}(?=\\+u0027(?:${DOUBLE_QUOTE}\\+u0027|[^\s\\"',;:)\]}&|]))|(?<!\k<quote>${DOUBLE_QUOTE})(?:\k<quote>${DOUBLE_QUOTE}){2}(?=\\+u0027))\k<quote>` +
+  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?|\k<quote>\\+\k<quote>(?<=7)|\k<quote>${DOUBLE_QUOTE}(?=\\+u0027(?:${DOUBLE_QUOTE}\\+u0027|[^\s\\"',;:)\]}&|]))|(?:\k<quote>${DOUBLE_QUOTE}){2}(?=\\+u0027))\k<quote>` +
   String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|${ESCAPED_QUOTE}[a-z0-9]|[ \t]*${ASSIGNS_OR_ARROW}[ \t]*b?${QUOTE}` +
   String.raw`|\\+''|\\+\k<quote>\k<quote>(?<=7)|${DOUBLE_QUOTE}(?:'|\k<quote>(?<=7))${DOUBLE_QUOTE})`;
 
+// In \'\'', the last quote opens again after the shell's ab\, and closes Python's ab''. Once it is
+// \u0027, nothing tells them apart, so the rest of the line is hidden.
+const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u0022)\k<quote>(?:${DOUBLE_QUOTE}\k<quote>){2})(?<=7)[^\r\n]*`;
+
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
-const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`;
+const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line when the quote never closes. An unquoted one ends at the next space, unless it opens a
@@ -147,7 +151,7 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?${CLOSING_QUOTE}|[^\r\n]*)` +
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
   String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
@@ -408,7 +412,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // Without an open quote, \k<quote> is empty, and the first command of a line hides the others.
     regex: new RegExp(
       String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
-        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE}|${MASK_COMMAND})|[^\r\n]+)`,
+        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?:(?=${CLOSING_QUOTE}|${MASK_COMMAND})|${UNCLEAR_QUOTE})|[^\r\n]+)`,
       'gi',
     ),
   },

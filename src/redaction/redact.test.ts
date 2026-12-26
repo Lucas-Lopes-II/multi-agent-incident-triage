@@ -850,7 +850,6 @@ describe('redact: values after ::add-mask::', () => {
   ])('GR-001: redacts any value in %s', (example) => {
     const [line = '', shown = line] = example.split(' → ');
     const S = fakeSecrets.password();
-
     for (const value of [
       // An apostrophe between two letters closes nothing, also inside single quotes.
       `${S} it's ${S}`,
@@ -864,7 +863,6 @@ describe('redact: values after ::add-mask::', () => {
     ]) {
       const log = `${line.replace('§', () => value)}\nnext line`;
       const { text, counts } = redact(log);
-
       expect(text).toBe(`${shown.replace('§', MASK)}\nnext line`);
       expect(counts['masked-value']).toBe(1);
     }
@@ -890,20 +888,6 @@ describe('redact: values after ::add-mask::', () => {
       expect(redact(log)).toEqual({ text: log, counts: {} });
     },
   );
-
-  it.each([
-    ['github-token', fakeSecrets.githubToken],
-    ['github-token', fakeSecrets.githubInstallationToken],
-    ['jwt', fakeSecrets.jwt],
-    ['email', fakeSecrets.email],
-  ])('GR-001: a %s keeps its kind and counts once', (kind, makeSecret) => {
-    for (const line of ['::add-mask::§', '+ echo "::add-mask::§" && ls']) {
-      expect(redact(line.replace('§', makeSecret()))).toEqual({
-        text: line.replace('§', `[REDACTED:${kind}]`),
-        counts: { [kind]: 1 },
-      });
-    }
-  });
 });
 
 describe('redact: JSON escapes', () => {
@@ -1005,10 +989,14 @@ describe('redact: JSON escapes', () => {
     'A_TOKEN=\\u0027ab\\u0027\\"\\u0027\\"\\u0027 $§\\u0027 x → A_TOKEN=¤ x',
     'A_TOKEN=\\u0027ab\\u0027\\\\\\u0027\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
     'A_TOKEN=\\u0022ab\\u0027\\\\\\u0022\\u0022; B_TOKEN=\\u0022$§\\u0022 → A_TOKEN=¤; B_TOKEN=¤',
-    // Python's 'ab\'\'', and a quote that its program did not escape: '"'$…'
-    'A_TOKEN=\\u0027ab\\\\\\u0027\\\\\\u0027\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
+    // Python's 'ab\'\'' and the shell's ab\' look the same. A program did not escape: '"'$…'
+    'A_TOKEN=\\u0027ab\\\\\\u0027\\\\\\u0027\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤',
+    'A_TOKEN=\\u0027ab\\\\\\u0027\\\\\\u0027\\u0027~§\\u0027 x → A_TOKEN=¤',
+    'echo \\u0027::add-mask::ab\\\\\\u0027\\\\\\u0027\\u0027, §\\u0027 x → echo \\u0027::add-mask::[REDACTED:masked-value]',
+    '-H \\u0027Authorization: Bearer ab\\\\\\u0027\\\\\\u0027\\u0027; §\\u0027 x → -H \\u0027Authorization: Bearer [REDACTED:authorization-header]',
+    'A_TOKEN=\\u0022ab\\\\\\u0022\\\\\\u0022\\u0022 B_TOKEN=\\u0022$§\\u0022 → A_TOKEN=¤ B_TOKEN=¤',
     'A_TOKEN=\\u0027\\u0022\\u0027$§\\u0027 x → A_TOKEN=¤ x',
-    'A_TOKEN=\\u0027ab\\u0027\\u0022\\u0027\\u0022\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
+    'A_TOKEN=\\u0027ab\\u0027\\u0022\\u0027\\u0022\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤',
     'A_TOKEN=\\u0022\\\\u0022 $§\\u0022 x → A_TOKEN=¤ x',
     'password: "\\u0027"\\u0027"password":$§ → password: ¤\\u0027"password":¤',
     '{"password":"ab\\u0027","port":8080} → {"password":¤,"port":8080}',
@@ -1026,6 +1014,11 @@ describe('redact: JSON escapes', () => {
     ...'\\u003D \\u003d \\u003A \\u002B \\u003C \\\\u003D %3D %3d %3A'
       .split(' ')
       .map((c) => `?a${c}${TOKEN}&b → ?a${c}[REDACTED:github-token]&b`),
+    // A masked value of a known kind keeps it, and counts once.
+    '::add-mask::ghp_§§\n+ echo "::add-mask::ghp_§§" && ls → ::add-mask::[REDACTED:github-token]\n+ echo "::add-mask::[REDACTED:github-token]" && ls',
+    `::add-mask::${TOKEN}\n+ echo "::add-mask::${TOKEN}" && ls → ::add-mask::[REDACTED:github-token]\n+ echo "::add-mask::[REDACTED:github-token]" && ls`,
+    `::add-mask::${fakeSecrets.jwt()}\n+ echo "::add-mask::${fakeSecrets.jwt()}" && ls → ::add-mask::[REDACTED:jwt]\n+ echo "::add-mask::[REDACTED:jwt]" && ls`,
+    `::add-mask::${fakeSecrets.email()}\n+ echo "::add-mask::${fakeSecrets.email()}" && ls → ::add-mask::[REDACTED:email]\n+ echo "::add-mask::[REDACTED:email]" && ls`,
     // A quote that the shell writes inside a masked value, and what can follow the closing one.
     "echo '::add-mask::'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]",
     "echo '::add-mask::null'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
@@ -1246,6 +1239,7 @@ describe('redact: hostile logs', () => {
     '=\\u0022##[add-mask]',
     '\\u0022::add-mask::',
     `${'\\\\\\\\u0022x'.repeat(12)}::add-mask::`,
+    `A_TOKEN=\\u0022${'\\\\'.repeat(9_000)}`,
   ])('NFR-001: escapes do not slow down 300 KB of "%s"', (unit) => {
     const timeOf = (firstLine: string, text: string) => {
       const log = firstLine + text.repeat(300_000 / text.length);
