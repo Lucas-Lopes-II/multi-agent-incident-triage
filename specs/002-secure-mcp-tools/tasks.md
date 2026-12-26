@@ -397,11 +397,20 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     Today's token is hidden whole after `\u003D` and `%3D` too (plan, "Redaction").
   - The README lists the two new known misses.
   - Refs: spec 001 GR-001; GR-001.
+- [x] **T25l · Where a value was hidden** — `refactor(001): keep where each value was hidden`
+  - Redaction keeps the place of every hidden value in the original text. What it shows and counts
+    doesn't change. A search finds every place of many values in a text, by comparing the text
+    itself, and fails at its limit of work. T25e uses it (plan, "Redaction").
+  - Refs: spec 001 GR-001, GR-003; GR-001.
 - [ ] **T25e · Hidden on every line** — `fix(001): hide a redacted value on every line`
   - A value of 8 characters or more that redaction hid on one line is hidden on every other line,
     so `curl -u deploy:<password>` after `export REGISTRY_PASSWORD=<password>` sends nothing of it
-    to the model, and the report can't quote it. A value after `::add-mask::` counts too.
-  - Refs: spec 001 GR-001, GR-002; GR-001.
+    to the model, and the report can't quote it. A value after `::add-mask::` counts too. The plan
+    says what counts as the value and what is left out, such as a plain word ("Redaction").
+  - The worst 50 MB log ends in under 20 seconds, with an answer or at the limit of work. Write
+    the time in the risks of `plan.md`.
+  - The README lists the new known misses.
+  - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
 - [ ] **T25f · A log that redaction makes too large** —
       `feat(002): refuse a log that redaction makes too large`
   - A log whose redacted text would pass 100 MB gets `log-too-large` with FR-011's message, and
