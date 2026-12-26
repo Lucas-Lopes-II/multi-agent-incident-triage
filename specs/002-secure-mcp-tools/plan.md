@@ -269,13 +269,15 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     Otherwise it goes on to the end of the line, as in the runner. Refused: the first space, which
     shows the rest of a passphrase.
   - What the value of a variable keeps today stays visible here too: `***`, `undefined`, `null`
-    and the like. The rest is hidden, also a reference such as `$TOKEN`, because a password can
-    start with `$`.
+    and the like, but only when it is the whole value: a passphrase can start with `none`. The
+    rest is hidden, also a reference such as `$TOKEN`, because a password can start with `$`.
 - **JSON escapes don't hide a secret.** The characters around a secret also match in the forms
   that common encoders write: `\u003d` for `=`, `\u0022` for `"`, `\u0026` for `&`, `\u0027` for
   `'`, `\u003e` for `>` and `\/` for `/`. The hex digits count in either case, and after any number
   of backslashes, as in JSON inside JSON. An escaped line hides and shows the same as its plain
   form, so `DB_PASSWORD\u003dundefined` still shows `undefined`, often the cause of the failure.
+  Accepted: the marker of an email address right after an escape takes the escape's letters too
+  (`user\u003dana@example.com`), because nothing leaks.
   Refused: decoding the line first, which changes the text that the model quotes.
 - **Today's token after an encoded separator** is hidden whole too, as in `token\u003Dghs_…` and
   `token%3Dghs_…`. Without this, the letter or digit that ends the separator leaves `ghs_` and the
