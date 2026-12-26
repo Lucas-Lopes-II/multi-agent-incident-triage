@@ -244,7 +244,10 @@ attack. The README's limitations section will say so.
     `?` or `#`;
   - Terraform's changes (`"old" -> "new"`), table cells, and values in backticks with a space;
   - values next to color codes that lost their escape character (`[36m`);
-  - cookies, and tokens of other services (such as npm or Slack) printed without a name.
+  - cookies, and tokens of other services (such as npm or Slack) printed without a name;
+  - an email address whose at sign is written another way: encoded twice (`%2540`), as an HTML
+    entity (`&#64;`), as a JSON escape (`\u0040`) or as `[at]`, added on 2026-12-25. One written
+    `%40` is redacted (spec 002's plan, "Redaction").
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
