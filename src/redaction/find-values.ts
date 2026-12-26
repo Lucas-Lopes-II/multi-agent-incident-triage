@@ -8,7 +8,7 @@ const MIN_VALUE_LENGTH = 8;
 
 /**
  * The most steps of a search. A step compares one character, or goes from a value to a shorter one.
- * Only a log written to be slow needs more: 50 MB of JWTs that all start the same take a quarter.
+ * Only a log written to be slow needs more: 50 MB of different 133-character JWTs take two thirds.
  */
 const MAX_STEPS = 1e9;
 
