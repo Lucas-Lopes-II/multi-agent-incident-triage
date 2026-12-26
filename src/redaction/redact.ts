@@ -1,4 +1,5 @@
 import { splitLines } from '../context/select.ts';
+import type { Place } from './find-values.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -79,15 +80,10 @@ export function marker(kind: SecretKind): string {
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    let redacted = removeHiddenCharacters(text);
-
-    for (const pattern of SECRET_PATTERNS) {
-      const result = replaceSecrets(redacted, pattern);
-      redacted = result.text;
-      if (result.count > 0) {
-        counts[pattern.kind] = (counts[pattern.kind] ?? 0) + result.count;
-      }
-    }
+    const { text: redacted, places } = hideSecrets(
+      removeHiddenCharacters(text),
+    );
+    for (const { kind } of places) counts[kind] = (counts[kind] ?? 0) + 1;
 
     return { text: redacted, counts };
   } catch (error) {
@@ -106,30 +102,92 @@ export function redactLog(text: string): RedactedLog {
   } as unknown as RedactedLog;
 }
 
+/** A place in the original text, and what is shown there. */
+export type Replacement = Place & { shown: string };
+
+export type HiddenSecrets = {
+  text: string;
+  /** Where each secret was in the original text, also one that is inside a longer one. */
+  places: readonly Place[];
+  /** What changed in the original text, in order. */
+  replacements: readonly Replacement[];
+};
+
+/**
+ * Replaces every secret of a text without hidden characters, and says where it was. Only `redact`
+ * may call it: the places show where the secrets are.
+ */
+export function hideSecrets(text: string): HiddenSecrets {
+  return SECRET_PATTERNS.reduce(replaceSecrets, {
+    text,
+    places: [],
+    replacements: [],
+  });
+}
+
 function replaceSecrets(
-  text: string,
+  before: HiddenSecrets,
   { kind, regex }: SecretPattern,
-): { text: string; count: number } {
-  // matchAll needs the global flag (g), and the indices flag (d) gives the position of the
-  // `secret` group, so patterns don't have to remember either.
-  const search = new RegExp(regex, [...new Set(`${regex.flags}gd`)].join(''));
+): HiddenSecrets {
+  const { text } = before;
+  const added: Replacement[] = [];
+  const replacements: Replacement[] = [];
   let output = '';
   let end = 0;
-  let count = 0;
+  // The next replacement that an earlier pattern made, and how far the text before it is from its
+  // place in the original.
+  let next = 0;
+  let shift = 0;
+  const startOf = (earlier: Replacement) => earlier.start - shift;
+  const endOf = (earlier: Replacement) =>
+    startOf(earlier) + earlier.shown.length;
+  const pass = (earlier: Replacement) => {
+    shift += earlier.end - earlier.start - earlier.shown.length;
+    next += 1;
+    return before.replacements[next];
+  };
 
-  for (const match of text.matchAll(search)) {
-    const [secretStart, secretEnd] = match.indices?.groups?.secret ?? [
-      match.index,
-      match.index + match[0].length,
-    ];
-    output +=
-      text.slice(end, secretStart) +
-      markLines(text.slice(secretStart, secretEnd), kind);
-    end = secretEnd;
-    count += 1;
+  // Not matchAll, which builds the pattern again on each call.
+  regex.lastIndex = 0;
+  for (let match = regex.exec(text); match; match = regex.exec(text)) {
+    const secret = match.groups?.secret ?? match[0];
+    const secretEnd = regex.lastIndex;
+    const secretStart = secretEnd - secret.length;
+
+    let earlier = before.replacements[next];
+    while (earlier && endOf(earlier) <= secretStart) {
+      replacements.push(earlier);
+      earlier = pass(earlier);
+    }
+    // The markers that the secret touches become a part of the new replacement. They are taken whole,
+    // because a header hides only the first line of a private key's marker.
+    let from = secretStart;
+    let to = secretEnd;
+    const shiftBefore = shift;
+    while (earlier && startOf(earlier) < secretEnd) {
+      from = Math.min(from, startOf(earlier));
+      to = Math.max(to, endOf(earlier));
+      earlier = pass(earlier);
+    }
+
+    const shown =
+      text.slice(from, secretStart) +
+      markLines(secret, kind) +
+      text.slice(secretEnd, to);
+    output += text.slice(end, from) + shown;
+    end = to;
+    const start = from + shiftBefore;
+    const replacement = { start, end: to + shift, kind, shown };
+    added.push(replacement);
+    replacements.push(replacement);
   }
+  if (added.length === 0) return before;
 
-  return { text: output + text.slice(end), count };
+  return {
+    text: output + text.slice(end),
+    places: before.places.concat(added),
+    replacements: replacements.concat(before.replacements.slice(next)),
+  };
 }
 
 // One marker per line, so every later line keeps its original number (FR-004).
