@@ -137,7 +137,10 @@ need.
   follow it, because the new name is not on the list.
 - **Two checks for a job of another repository.** GitHub answers 404 (checked on 2026-12-18), but
   its documentation doesn't promise it. So we also compare the repository in GitHub's answer, and
-  give the same "job not found" error (FR-008).
+  give the same "job not found" error (FR-008). That check reads the repository out of the job's
+  `url`, which GitHub's guide to its REST API asks clients not to parse. If GitHub changes the
+  form of that link, every log tool answers "job not found": safe, but the message is wrong.
+  Accepted for v1 (audit, 2026-12-25).
 - **Only known fields get in, and names are redacted too.** A Zod schema picks the fields that we
   need from each answer, so people's names, logins and commit messages never enter the program
   (GR-006). The names of workflows, branches, jobs and steps go through `redact()`, like the logs
@@ -155,6 +158,16 @@ need.
   `vercel/next.js`, and each call would cost 43 to 52 of the 60 requests a minute. If jobs are
   left out, because a run has over 100, because the pages hold fewer different jobs than the
   largest count that any of them gave, or because of the size limit, that run says so.
+- **On a branch, only the repository's own runs.** GitHub's `branch` filter also returns the runs
+  of pull requests from forks whose branch has the same name: in `facebook/react`, all 100 of the
+  latest failed runs on `main` came from forks (checked on 2026-12-25). So with a branch, each
+  list asks for 100 runs and keeps those whose head repository has the repository's own id, and
+  the tool keeps 10 of them as before. If a full page kept fewer than 10, the result says that
+  older runs may be missing. Without a branch, each run has `fromFork`, true when its head
+  repository is another one. The fork's name stays out, because it holds a login (GR-006). The
+  task measures a 100-run list on `vercel/next.js` against NFR-001. Refused: `event=push`, which
+  also drops scheduled and manual runs, and marking the forks without leaving them out, which can
+  leave no run of the branch at all.
 - **The size limit cuts jobs fairly, then runs.** Ten runs of 100 failed jobs can pass 20,000
   characters many times over. The tool keeps every run and leaves out failed jobs one at a time:
   the last one of the run that keeps the most, the oldest run on a tie. Each run that lost one
@@ -176,7 +189,11 @@ need.
   a workflow that answers 404: an organization can require a workflow that lives in another
   repository, and nothing safe gives its name. That run has `workflow: null`.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
-  try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries.
+  try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries. A
+  call starts only when the minute has room for the most requests that it can make, which each
+  tool states (52 for `list_failed_runs`). Otherwise it sends nothing, and the error gives the
+  time until there is room. Refused: the time until one request leaves, after which a call that
+  needs more is refused again, and so on (audit, 2026-12-25).
 
 ### Logs
 
@@ -186,6 +203,16 @@ need.
 - **The cache holds 100 MB of redacted text,** and drops the least recently used log first
   (FR-012). Its key is the repository and the job id together, so a log can't be read through
   another allowed repository (FR-008). Two calls for the same log share one download.
+- **Redaction has a size limit too.** A marker is longer than what it hides, and a private key
+  with no end line is hidden up to the end of the log, one marker per line. So a log can grow 5 to
+  11 times: 9 MB of short lines became 103.5 MB, too large to keep, and from about 46 MB the text
+  passed V8's longest string, which ended every call in `internal-error` (measured on
+  2026-12-25). Redaction stops as soon as its text passes 100 MB, and the tool returns
+  `log-too-large`, with a message that says that hiding the log's secrets made it too large
+  (FR-011). The cache keeps that answer for the session, so the log is not downloaded again.
+  Refused: one marker for a whole cut-off key, which helps only that shape, as `pwd=x` lines grow
+  5 times too, and keeping a log that doesn't fit outside the cache, which holds 1 to 3 GB of
+  memory.
 - **Spec 001's pipeline gets a second entrance,** for a log that is already redacted. Redacting
   twice gives the same text but loses the counts in the report. `explainLog` keeps its behavior.
 - **Timestamps are removed from the lines,** as in spec 001. They take about 30 characters per
@@ -214,6 +241,27 @@ need.
 - **Cut lines keep the match.** The 2,000 characters that are kept are taken around it. The search
   uses a case-insensitive regular expression with every special character escaped, because
   changing the case of a text can change its length and move the match.
+
+### Redaction
+
+Spec 001's redaction covers the tools too (GR-001). The audit before the paid eval found five
+gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25):
+
+- **Today's GitHub installation token** has the form `ghs_APPID_JWT`, about 520 characters, also
+  as the `GITHUB_TOKEN` of Actions (GitHub's changelog, 2026-04-24 and 2026-10-02). The pattern
+  becomes `ghs_` and 36 or more letters, digits, dots, dashes and underscores, which also covers
+  the old form. The token is one `github-token`, counted once, with nothing of it left. The fake
+  secrets make both forms.
+- **Email addresses** also count when the at sign is written `%40`, and when either part has
+  letters outside ASCII, such as `josé@example.com` or `max@bücher.de`.
+- **The value after `::add-mask::`** is a secret on any line where it appears, such as a `set -x`
+  trace or a step header that shows the script.
+- **JSON escapes don't hide a secret.** The characters around a secret also match in the forms
+  that common encoders write: `\u003d` for `=`, `\u0022` for `"`, `\u0026` for `&` and `\/` for
+  `/`. Refused: decoding the line first, which changes the text that the model quotes.
+- **A value hidden once is hidden on every line,** with the same marker, when it has at least 8
+  characters: `curl -u deploy:<password>` showed a password that a variable's line had hidden.
+  Refused: shorter values, which would hide common words all over the log.
 
 ### Results
 
@@ -361,6 +409,11 @@ need.
   of the tool-use eval (T26), no score depends on them,
   so they stay at version 1 while tools are added and changed. Refused: a new version for each
   task before T26, which would count versions that no eval ever measured.
+- **A refused repository gives the model nothing to do.** The error says that the repository is
+  not on the list that the server may read, and that only the person who runs the server can
+  change the list. Refused: "Ask the user to add it to TRIAGE_REPOSITORIES", because a log can ask
+  for another repository, and the server's own text, outside `untrusted`, would back that request
+  (audit, 2026-12-25).
 
 ## Project structure
 
@@ -468,6 +521,15 @@ Every test runs without network, without a token and without an API key.
     or in a call's arguments is written as `[planted secret]`, so a secret scanner never flags the
     file, and "Secret leaks" still counts it. Refused: the results' text, which makes a file of
     about 2 MB, and the totals alone, which leave the reader to check each answer by hand.
+  - Each `explain_job` call also keeps its model calls, as their `model.call.finished` events give
+    them: the model, input and output tokens, cost, latency and attempt. Never the prompt or the
+    answer (conventions, "Logging"). Without them, a paid run keeps each question's total cost but
+    not what the explainer spent, and a new run to learn it costs money again.
+  - Two known limits, accepted because the maintainer starts each run by hand. Two runs that
+    overlap on the same day both pass the check for an earlier file, and the second one pays and
+    then can't write its file, as in spec 001. And the session's fake GitHub token is not hidden in
+    the results: it is made up, and it can reach an answer only if GR-005 breaks, which the
+    security suite tests.
   - A fact's text is looked for in the answer ignoring case, after each curly apostrophe (’,
     U+2019) is turned into a straight one, so "isn’t allowed" matches `n't allowed`. Nothing else
     in the answer changes, so each label still lists the usual wordings. Refused: adding the `’`
@@ -537,7 +599,7 @@ Every test runs without network, without a token and without an API key.
 | A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                                                                                                                                           |
 | A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                                                                                                                                             |
 | The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                                                                                                                                |
-| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds, once per log. One user, one process: acceptable for v1.                                                                                                                                                                                                                                |
+| A 50 MB log blocks the server while it is redacted  | It takes 1 to 2 seconds for a usual log, and up to about 17 seconds for one written to grow (measured on 2026-12-25), once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.                                                                                             |
 | Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                                                                                                                                 |
 
 ## Not in this plan

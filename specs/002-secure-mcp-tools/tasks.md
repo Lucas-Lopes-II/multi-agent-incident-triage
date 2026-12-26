@@ -375,6 +375,61 @@ created: 2026-12-18
     nested deeper than 64 levels ends its question as `api-error`. It fails when a check fails or
     the run stopped. The command goes into CLAUDE.md (plan, "Evals").
   - Refs: NFR-005.
+
+### Fixes from the audit, before the first run
+
+They change what the model sees, so they come before the paid run (spec, Clarifications,
+2026-12-25). T25c to T25f share the redaction files, in this order.
+
+- [ ] **T25c · Today's token and more email forms** —
+      `fix(001): redact today's GitHub token and more email forms`
+  - GitHub's current installation token, `ghs_APPID_JWT`, is one `github-token`, counted once,
+    with nothing of it left, also after a name such as `token:` and as the password of a URL. An
+    email address written with `%40`, or with letters outside ASCII, is redacted. The fake secrets
+    make both token forms (plan, "Redaction").
+  - Refs: spec 001 GR-001; GR-001.
+- [ ] **T25d · Masked values and JSON escapes** —
+      `fix(001): redact masked values and JSON-escaped secrets`
+  - The value after `::add-mask::` is redacted, also in a `set -x` trace and in a step header. A
+    secret stays hidden when an encoder writes the characters around it as `\u003d`, `\u0022`,
+    `\u0026` or `\/` (Gson, System.Text.Json, PHP).
+  - Refs: spec 001 GR-001; GR-001.
+- [ ] **T25e · Hidden on every line** — `fix(001): hide a redacted value on every line`
+  - A value of 8 characters or more that redaction hid on one line is hidden on every other line,
+    so `curl -u deploy:<password>` after `export REGISTRY_PASSWORD=<password>` sends nothing of it
+    to the model, and the report can't quote it. A value after `::add-mask::` counts too.
+  - Refs: spec 001 GR-001, GR-002; GR-001.
+- [ ] **T25f · A log that redaction makes too large** —
+      `feat(002): refuse a log that redaction makes too large`
+  - A log whose redacted text would pass 100 MB gets `log-too-large` with FR-011's message, and
+    redaction stops there. A private key that never ends, followed by one-character lines, gets
+    that error at 9 MB and at 48 MB, never `internal-error`, and a second call doesn't download it
+    again.
+  - Refs: FR-011, FR-012, GR-001.
+- [ ] **T25g · A wait that works** — `feat(002): give a wait after which the call can run`
+  - A call starts only when the minute has room for the most requests that its tool can make, and
+    otherwise sends none. After 30 log reads in 30 seconds, `list_failed_runs` gets a wait, and the
+    same call after that wait gets its list.
+  - Refs: NFR-004.
+- [ ] **T25h · Fork runs** — `feat(002): keep fork runs out of a branch's failed runs`
+  - On a branch, the list holds only the repository's own runs, from pages of 100, and says when
+    older runs may be missing. Without a branch, each run has `fromFork`. The description says
+    both, still at version 1. Measure a 100-run list on `vercel/next.js`, and write the time in
+    `plan.md`.
+  - Refs: FR-004, GR-006, NFR-001.
+- [ ] **T25i · A refusal with nothing to do** —
+      `fix(002): give the model nothing to do when a repository is refused`
+  - The error for a repository that is not allowed no longer asks the model to have the list
+    changed (plan, "Results").
+  - Refs: GR-002, GR-004.
+- [ ] **T25j · The explainer's calls in the results** —
+      `test(002): keep the explainer's model calls in the eval results`
+  - Each `explain_job` call in the results file has its model calls: the model, input and output
+    tokens, cost, latency and attempt. Never the prompt or the answer.
+  - Refs: NFR-005.
+
+### The first run
+
 - [ ] **T26 · First eval run** — `test(002): record the first tool-use results`
   - **(maintainer, costs money)** Run the eval (about US$0.10), read a sample of the answers, and
     commit the results.

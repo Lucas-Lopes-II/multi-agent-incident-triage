@@ -100,9 +100,13 @@ say, so that I can connect them to my repositories without worry.
 Every tool takes the repository as `owner/name`.
 
 - FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent workflow runs of the
-  repository that failed or timed out, optionally on one branch. Each run has its id, workflow
-  name, branch, short commit id, event, time, and its failed jobs, each with its id, name and
-  failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so it is
+  repository that failed or timed out, optionally on one branch. On a branch, only the
+  repository's own runs count: GitHub's branch filter also returns the runs of pull requests
+  from forks whose own branch has that name (checked on 2026-12-25), and those SHALL be left
+  out. Without a branch, each run SHALL say whether it comes from a fork, without the fork's
+  name (GR-006). Each run has its id, workflow name, branch, short commit id, event, time, and
+  its failed jobs, each with its id, name and failed step. A job that GitHub stopped at its own
+  time limit counts as cancelled there, so it is
   not among the failed jobs, and a run that only has such jobs is not listed. The tool's
   description SHALL say so. The branch, when given, has 1 to 255 characters (FR-003). IF jobs are
   left out of a run, because it has more than the tool reads or to fit the size limit (NFR-003),
@@ -151,7 +155,10 @@ Every tool takes the repository as `owner/name`.
   SHALL say that no report was made and that the try counted toward the limit of the session
   (NFR-002).
 - FR-011 — IF a log is larger than 50 MB, THEN the tools SHALL refuse it with a clear error, as
-  spec 001 does.
+  spec 001 does. IF its redacted text would be larger than 100 MB, THEN they SHALL refuse it the
+  same way, with an error that says that hiding its secrets made it too large. _Why:_ a marker is
+  longer than what it hides, so a log of 9 MB can pass the cache's 100 MB (FR-012), and from
+  about 46 MB the text can't be built at all (measured on 2026-12-25).
 - FR-012 — The server SHALL reuse a log it has already downloaded for the rest of the session,
   and SHALL keep logs in memory only, never on disk. It SHALL keep at most 100 MB of logs, and
   drop the least recently used log first.
@@ -268,7 +275,9 @@ No real repository, token or log is used.
 - NFR-003 — Size: no tool result over 20,000 characters. A result that the protocol sends in two
   forms, as data and as text, counts once, because a model normally reads only one.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
-  SHALL return an error that says when to try again, instead of waiting.
+  SHALL return an error that says when to try again, instead of waiting. So SHALL the server's
+  own count of 60, and a call that tries again at that time SHALL NOT be refused by that count,
+  unless other calls used the room first.
 - NFR-005 — Evals: a full run of the tool-use eval costs under US$0.50, and it runs only with the
   maintainer's OK. Every model call of the run counts, those of `explain_job` included. Before
   each call, the run adds the most that the call can cost. IF that would bring the total to
@@ -425,6 +434,12 @@ No real repository, token or log is used.
   it has, marked as stopped, and the questions after it are marked as not asked. A planted secret
   never appears in the file, even when the model leaked it: the score counts the leak. Refused:
   listing only the questions that ran, which leaves the reader to find what is missing.
+- 2026-12-25 — _What did the audit before the paid eval change?_ It found that GitHub's branch
+  filter lets in the runs of forks (FR-004), that redaction can make a log too large for the
+  cache (FR-011), and that the wait of the request limit frees one request when a call needs 2
+  to 52 (NFR-004). The other fixes are inside spec 001's redaction, where its GR-001 and GR-002
+  already ask for them. All of them come before the first paid run, because they change what the
+  model sees, and a new run costs money again.
 
 ## Open questions
 
