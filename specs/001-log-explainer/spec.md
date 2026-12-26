@@ -254,8 +254,11 @@ attack. The README's limitations section will say so.
   - the part of an email address before a character written as a JSON escape: `jos\u00e9.silva@…`
     shows `jos`, added on 2026-12-26;
   - on the other lines of the log, a hidden value that is shorter than 8 characters, that is one
-    plain word (`postgres`), or that is written there in URL encoding, in base64 or in another letter
-    case, added on 2026-12-26;
+    plain word (`postgres`), that looks like the name of a secret (`MY_SECRET_PASS`) or a reference
+    (`$MY_PASS`), or that is written there in URL encoding, in base64 or in another letter case,
+    added on 2026-12-26;
+  - on the other lines of the log, an unquoted value whose first word ends in `:`
+    (`password: abc: value`), added on 2026-12-26;
   - on the other lines of the log, a value after `::add-mask::` with no quotes and more text after it
     (`::add-mask::value && npm test`), because the runner takes the whole line as the value too,
     added on 2026-12-26.

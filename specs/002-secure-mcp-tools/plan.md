@@ -290,22 +290,31 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - A place that a pattern finds keeps its own kind. Any other place gets the kind of the first line
     where the value was hidden. Every hidden place counts in the report's numbers.
   - **What counts as the value:** the text that a pattern hides, and also that text without its
-    quotes, without `Bearer`, `Basic` or `Token` before it, without the `,`, `;`, `)`, `]` or `}` at
-    its end, and only up to its first `&`. In a list or an object, each secret inside it counts too.
-    When it is unclear where a value ends, the long and the short form both count, because a password
-    can end in `)`. The 8 characters are code points, counted on each form without its quotes.
+    quotes, without `Bearer`, `Basic` or `Token` before it, without the `.`, `,`, `;`, `)`, `]` or
+    `}` at its end, and only up to its first `&`, except after an unquoted `::add-mask::`. A quote or
+    an `&` around the value can be written as a JSON escape. When it is unclear where a value ends,
+    the long and the short form both count, because a password can end in `)`. The 8 characters are
+    code points, counted on each form without its quotes.
+  - **A list or an object** under a secret name: every item of the list counts too, and in the object
+    every value whose own name suggests a secret, so `"user":"deploy-bot"` stays visible elsewhere.
+  - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
+    ends in `:`, as in `refresh token: Error: connect ECONNREFUSED`. Only the secrets inside the
+    phrase count, because the phrase is often the error itself.
   - **Left out, because they are not secrets and often explain the failure:** a word that means "no
-    value" (`undefined`, `********`), the name of a missing secret (spec 001, Clarifications,
-    2026-12-02), and a reference to a variable that is the whole value, with its name in capitals:
-    `$NAME`, `${NAME}`, `$env:NAME`, `%NAME%` or `${{ secrets.NAME }}`. This holds after
-    `::add-mask::` too. They stay hidden where a pattern hides them.
+    value" (`undefined`, `********`), a word that looks like the name of a secret (capitals and
+    underscores, with at least one underscore), whatever the message says, and a reference to a
+    variable that is the whole value, with its name in capitals: `$NAME`, `${NAME}`, `$env:NAME`,
+    `%NAME%` or `${{ secrets.NAME }}`. A name after a bare `$` has digits only next to an underscore
+    (`$DB2_PASSWORD`), because `$X7K2M9QW` can be a password. This holds after `::add-mask::` too.
+    They stay hidden where a pattern hides them.
   - **A plain word is left out too:** one word of at most 15 letters from `a` to `z`, all lower case,
     all capitals, or with only a first capital. `POSTGRES_PASSWORD: postgres` would hide the word in
     `role "postgres" does not exist`, and `Failed to get token: ECONNREFUSED` would hide the cause.
     After `::add-mask::` a plain word is hidden on every line, because someone declared it a secret.
-    A value is compared with both lists without its quotes and the punctuation at its end, so
-    `postgres,` is left out as `postgres` is. Refused: hiding every word, and hiding a word only when
-    it stands alone, which still hides the cause.
+    Refused: hiding every word, and hiding a word only when it stands alone, which still hides the
+    cause.
+  - A value is left out when it is one of these as it is written, or without its quotes and the
+    punctuation at its end, so `postgres,` is left out as `postgres` is. Then none of its forms count.
   - **A private key** gives only the base64 lines of a key that has its `END` line, without the time
     at their start. A key that is cut off hides the rest of the log, whose lines are normal text.
   - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
@@ -315,7 +324,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     stays within the 10 seconds of `tests/size.test.ts`. Refused: a limit that ignores the other
     values, which leaks in silence, and one that refuses the log. If redaction can't finish, the log
     is not used (GR-003 of spec 001), and the server keeps running (FR-010).
-  - The same value written with JSON escapes on the other line comes in its own task (T25k).
+  - A value that has JSON escapes inside it, on either line, comes in its own task (T25k), and so do
+    the base64 lines of a private key that is written on one line with `\n`.
 
 ### Results
 
