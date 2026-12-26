@@ -958,6 +958,9 @@ describe('redact: JSON escapes', () => {
     `echo x>"::add-mask::${S}" y>"::add-mask::${fakeSecrets.email()}" "::add-mask::***"}"&z`,
     `'{"header":"Authorization: Bearer ${S}"}' "x"`,
     `echo "::add-mask::a ${S}" && npm test`,
+    `echo "::add-mask::user:"; DB_PASSWORD="$${S}" ./deploy`,
+    `echo "::add-mask::user\\"; DB_PASSWORD="$${S}" ./deploy`,
+    `echo "::add-mask::user"x; DB_PASSWORD="$${S}" ./deploy`,
     // What a plain line shows stays visible too.
     'DB_PASSWORD=undefined',
     'DB_PASSWORD="undefined"&x=1',
@@ -1023,6 +1026,14 @@ describe('redact: JSON escapes', () => {
     ...'\\u003D \\u003d \\u003A \\u002B \\u003C \\\\u003D %3D %3d %3A'
       .split(' ')
       .map((c) => `?a${c}${TOKEN}&b → ?a${c}[REDACTED:github-token]&b`),
+    // A quote that the shell writes inside a masked value, and what can follow the closing one.
+    "echo '::add-mask::'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]",
+    "echo '::add-mask::null'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
+    `echo '::add-mask::'"'"', §' && ls → echo '::add-mask::[REDACTED:masked-value]`,
+    'echo \\u0027::add-mask::null\\u0027\\"\\u0027\\"\\u0027 §\\u0027 x → echo \\u0027::add-mask::[REDACTED:masked-value]\\u0027 x',
+    `echo "::add-mask::a:"; echo '::add-mask::'"'"'§' → echo "::add-mask::[REDACTED:masked-value]::add-mask::[REDACTED:masked-value]`,
+    'echo "::add-mask::§">>out.txt → echo "::add-mask::[REDACTED:masked-value]">>out.txt',
+    'echo "::add-mask::ghp_§§". → echo "::add-mask::[REDACTED:github-token]".',
     "echo '::add-mask::DB_PASSWORD=Xy12 x' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
     "echo '::add-mask::Authorization: Bearer X' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
   ])('GR-001: finds where the value ends in %s', (example) => {

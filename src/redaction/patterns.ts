@@ -220,7 +220,11 @@ const NO_OPEN_QUOTE = `(?!${OPEN_QUOTE.replace('?<quote>', '?:')})`;
 // there is no value, or a marker.
 const KEPT_MASKED_VALUE = String.raw`[ \t]*(?:(?:${NO_VALUE}|\[REDACTED:[a-z-]+\])[ \t]*)?`;
 const LINE_END = String.raw`(?:[\r\n]|$)`;
-const NOT_KEPT_IN_QUOTES = String.raw`(?!${KEPT_MASKED_VALUE}(?:${LINE_END}|\k<quote>(?:\\*["'\])}]|${ESCAPED_QUOTE}){0,8}(?:[\s,;&|]|\\+(?:[nrt]|u0026)|$)))`;
+// The rest of '\'' or '"'"', a quote inside the value, so the value goes on after it.
+const QUOTE_GOES_ON = String.raw`(?:\\+\k<quote>|${DOUBLE_QUOTE}\k<quote>${DOUBLE_QUOTE})\k<quote>`;
+const NOT_KEPT_IN_QUOTES =
+  String.raw`(?![ \t]*\[REDACTED:[a-z-]+\][ \t]*${CLOSING_QUOTE})` +
+  String.raw`(?!(?![ \t]*\k<quote>${QUOTE_GOES_ON})${KEPT_MASKED_VALUE}(?:${LINE_END}|\k<quote>(?!${QUOTE_GOES_ON})(?:\\*["'\])}]|${ESCAPED_QUOTE}){0,8}(?:[\s,;&|]|\\+(?:[nrt]|u0026)|$)))`;
 
 // At least `min` characters from `chars`, as {min} then *, never {min,}: V8 runs out of
 // backtracking stack when a {min,} repeat runs over a few megabytes, and redaction fails.
@@ -279,7 +283,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // the patterns below would take the closing quote too. An email address keeps its own kind.
     regex: new RegExp(
       String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]{0,200}(?:@|%40)[^\s"':]*?${QUOTE})` +
-        String.raw`(?<secret>[^"'\r\n]{1,200}?)(?=${CLOSING_QUOTE})`,
+        String.raw`(?<secret>(?:[^"'\r\n\\]|\\(?!\\*u002[27])){1,200}?)(?=${CLOSING_QUOTE})`,
       'gi',
     ),
   },
@@ -399,12 +403,12 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'masked-value',
-    // Any other value, up to the closing quote or else the end of the line. It comes after the patterns
-    // above, which need the text around it: https://user:password::add-mask::@host. Without an open
-    // quote, \k<quote> is empty. One pattern, so that the first command of a line hides the others.
+    // Any other value, up to the closing quote, the next command or else the end of the line. It comes
+    // after the patterns above, which need the text around it: https://user:password::add-mask::@host.
+    // Without an open quote, \k<quote> is empty, and the first command of a line hides the others.
     regex: new RegExp(
       String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
-        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`,
+        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE}|${MASK_COMMAND})|[^\r\n]+)`,
       'gi',
     ),
   },
