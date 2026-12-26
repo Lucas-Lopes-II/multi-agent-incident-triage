@@ -628,6 +628,18 @@ describe('redact: secrets found by their context', () => {
     });
   });
 
+  it.each(['²', '¹', '\u0663', '①', 'Ⅻ', '½'])(
+    'GR-001: redacts an email address followed by the number "%s"',
+    (number) => {
+      expect(
+        redact(`Contact: jane.doe@example.com${number} for access`),
+      ).toEqual({
+        text: `Contact: [REDACTED:email]${number} for access`,
+        counts: { email: 1 },
+      });
+    },
+  );
+
   it.each([
     ['reply to élodie.dupré@exemple.fr', 'reply to [REDACTED:email]'],
     ['notify ivan@почта.рф', 'notify [REDACTED:email]'],

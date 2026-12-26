@@ -329,10 +329,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'email',
-    // "git@" is the user of every SSH remote (git@github.com), not a person.
+    // "git@" is the user of every SSH remote (git@github.com), not a person. The address ends before
+    // a number from another script, such as a footnote's "²", which the domain can't hold.
     regex: new RegExp(
       String.raw`(?<![${EMAIL_CHARACTER}._%+-])(?!git@)[${EMAIL_CHARACTER}._%+-]+${AT_SIGN}` +
-        String.raw`[${EMAIL_CHARACTER}-]+(?:\.[${EMAIL_CHARACTER}-]+)*\.[${TOP_LEVEL_DOMAIN_CHARACTER}]{2,}(?![${EMAIL_CHARACTER}_])`,
+        String.raw`[${EMAIL_CHARACTER}-]+(?:\.[${EMAIL_CHARACTER}-]+)*\.[${TOP_LEVEL_DOMAIN_CHARACTER}]{2,}(?![${TOP_LEVEL_DOMAIN_CHARACTER}0-9_])`,
       'g',
     ),
   },
