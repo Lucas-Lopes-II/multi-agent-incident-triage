@@ -322,12 +322,20 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
     is a date, and a marker.
   - **The search compares the text itself, and its work has a limit.** Values are found by their
-    first 8 characters and then compared, the longest first. A usual 50 MB log stays within the 10
-    seconds of `tests/size.test.ts`, also with a million different values, and the worst one ends in
-    under 20 seconds, with an answer or at the limit. Only a log written to be slow reaches it, such
-    as a million values with the same start (measured on 2026-12-26). At the limit, redaction fails:
-    the log is not used (GR-003 of spec 001), the caller gets the error of any failed redaction, and
-    the server keeps running (FR-010).
+    first 8 characters. Those that share them are sorted, so that a few comparisons find the right
+    one: every JWT with the same header starts the same, and comparing each one took over 25 seconds
+    for 20,000 of them. A usual 50 MB log stays within the 10 seconds of `tests/size.test.ts`, also
+    with a million different values, and the worst one ends in under 20 seconds, with an answer or at
+    the limit. Only a log written to be slow reaches it, such as many values with a very long common
+    start. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the caller gets
+    the error of any failed redaction, and the server keeps running (FR-010).
+  - **What the search returns:** places that cover every character of every copy of a value. One that
+    lies inside another can be left out, and places that overlap can be joined. A value shorter than
+    8 characters is an error of the caller, because skipping it would leak in silence.
+  - **The places** are those of the text after its color codes and invisible characters are removed.
+    A secret inside a larger hidden value keeps its own place, so that no value has a marker in it.
+    The places and their values never leave redaction: they are not in a `RedactedLog`, which the
+    cache keeps, in an error or in a log record.
   - Refused: a search by hashes with no limit, which is long, hard to review, and took a text for a
     value that it was not in a log written for that; one regular expression with every value, which
     ran out of memory; and a limit that ignores the other values, which leaks in silence.
