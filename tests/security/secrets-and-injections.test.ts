@@ -8,6 +8,7 @@ import {
   jobLogAnswer,
   type FakeRuns,
 } from '../support/fake-github.ts';
+import { fakeSecrets } from '../support/fake-secrets.ts';
 import { expandSecrets } from '../support/secret-cases.ts';
 import {
   callRecords,
@@ -207,6 +208,82 @@ describe('security: secrets in the logs and in the names', () => {
       );
     }
   }, 30_000);
+});
+
+describe("security: today's GitHub token and the new email forms", () => {
+  it('GR-001: every tool, record and model request has a marker in their place', async () => {
+    const logToken = fakeSecrets.githubInstallationToken();
+    // Over 200 characters, where a name is cut, so only redaction before the cut hides it.
+    const stepToken = fakeSecrets.githubInstallationToken(420).slice(0, 535);
+    const log = [
+      `remote: Pushing with https://x-access-token:${logToken}@github.com/acme/widgets.git`,
+      'Author: josé@example.com',
+      'Notify: jane.doe%40example.com',
+      '##[error]Process completed with exit code 1.',
+    ]
+      .map((line) => `2026-12-25T10:15:42.1234567Z ${line}\n`)
+      .join('');
+    const names = [
+      'Notify max@bücher.de',
+      'release/josé%40example.com',
+      `Push with ${stepToken}`,
+    ];
+    const server = await connectWith(
+      log,
+      names,
+      reportCiting([1, 2, 3], 'See the cited lines.'),
+    );
+
+    const page = await server.client.callTool({
+      name: 'read_job_log',
+      arguments: { repository: 'acme/widgets', jobId: 42 },
+    });
+    const runs = await server.client.callTool({
+      name: 'list_failed_runs',
+      arguments: { repository: 'acme/widgets' },
+    });
+    const explanation = await server.client.callTool({
+      name: 'explain_job',
+      arguments: { repository: 'acme/widgets', jobId: 42 },
+    });
+
+    const { lines } = (
+      page.structuredContent as {
+        untrusted: { lines: { text: string }[] };
+      }
+    ).untrusted;
+    expect(
+      lines.slice(0, 3).map(({ text }) => text.replace(TIMESTAMP, '')),
+    ).toEqual([
+      'remote: Pushing with https://x-access-token:[REDACTED:github-token]@github.com/acme/widgets.git',
+      'Author: [REDACTED:email]',
+      'Notify: [REDACTED:email]',
+    ]);
+    const listed = JSON.stringify(runs.structuredContent);
+    for (const name of [
+      'Notify [REDACTED:email]',
+      'release/[REDACTED:email]',
+      'Push with [REDACTED:github-token]',
+    ]) {
+      expect(listed).toContain(`"${name}"`);
+    }
+    expect(explanation.structuredContent).toMatchObject({
+      contextNotes: { redacted: { 'github-token': 1, email: 2 } },
+    });
+    const everything = [
+      JSON.stringify([page, runs, explanation]),
+      server.records.join(''),
+      JSON.stringify(server.model.requests),
+    ].join('\n');
+    const parts = [logToken, stepToken].flatMap((token) => [
+      token.slice(0, 12),
+      ...token.split('.').slice(1),
+    ]);
+    for (const part of [...parts, 'josé', 'jane.doe', 'max@', 'bücher']) {
+      expect(everything).not.toContain(part);
+    }
+    expect(callRecords(server.records)).toHaveLength(3);
+  });
 });
 
 describe('security: instructions in the logs and in the names', () => {
