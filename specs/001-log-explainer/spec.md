@@ -247,7 +247,11 @@ attack. The README's limitations section will say so.
   - cookies, and tokens of other services (such as npm or Slack) printed without a name;
   - an email address whose at sign is written another way: encoded twice (`%2540`), as an HTML
     entity (`&#64;`), as a JSON escape (`\u0040`) or as `[at]`, added on 2026-12-25. One written
-    `%40` is redacted (spec 002's plan, "Redaction").
+    `%40` is redacted (spec 002's plan, "Redaction");
+  - a value without a known format whose separator or quotes are written for a URL
+    (`DB_PASSWORD%3Dvalue`), added on 2026-12-26;
+  - the part of an email address before a character written as a JSON escape: `jos\u00e9.silva@…`
+    shows `jos`, added on 2026-12-26.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
