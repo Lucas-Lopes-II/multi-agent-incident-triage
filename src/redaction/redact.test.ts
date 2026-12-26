@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { seededRandom } from '../../tests/support/generated-runs.ts';
 import { marker, redact, removeHiddenCharacters } from './redact.ts';
 
 const TIMESTAMP = '2026-11-28T10:15:42.1234567Z';
@@ -609,6 +610,105 @@ describe('redact: secrets found by their context', () => {
     expect(result.counts).toEqual({ email: 1 });
   });
 
+  it.each([
+    ['a domain with an umlaut', 'max.mustermann@bücher.example'],
+    ['a local part that ends with an accent', 'josé@example.com'],
+    [
+      'a local part with a decomposed accent, as macOS writes it',
+      'jose\u0301@example.com',
+    ],
+    ['an accent in the middle of the local part', 'andré.lima@example.com'],
+    ['a digit outside ASCII', 'user\u0663@example.com'],
+    ['another script in both parts', '用户@例子.广告'],
+    ['a letter outside the BMP', '\u{20000}li@example.com'],
+  ])('GR-001: redacts an email address with %s', (_name, address) => {
+    expect(redact(`Author: Jane Doe <${address}>`)).toEqual({
+      text: 'Author: Jane Doe <[REDACTED:email]>',
+      counts: { email: 1 },
+    });
+  });
+
+  it.each(['²', '¹', '\u0663', '①', 'Ⅻ', '½'])(
+    'GR-001: redacts an email address followed by the number "%s"',
+    (number) => {
+      expect(
+        redact(`Contact: jane.doe@example.com${number} for access`),
+      ).toEqual({
+        text: `Contact: [REDACTED:email]${number} for access`,
+        counts: { email: 1 },
+      });
+    },
+  );
+
+  it.each([
+    ['reply to élodie.dupré@exemple.fr', 'reply to [REDACTED:email]'],
+    ['notify ivan@почта.рф', 'notify [REDACTED:email]'],
+    ['josé%40bücher.de', '[REDACTED:email]'],
+  ])('GR-001: redacts the address in "%s"', (line, text) => {
+    expect(redact(line)).toEqual({ text, counts: { email: 1 } });
+  });
+
+  it.each([
+    ['an ASCII address', () => fakeSecrets.email()],
+    ['an address with an accent', () => 'josé@example.com'],
+  ])(
+    'GR-001: redacts %s whose at sign is URL-encoded, in a query string',
+    (_name, makeEmail) => {
+      const line = `GET /api/v1/customers?email=${encodeURIComponent(makeEmail())} 404 12ms`;
+
+      expect(redact(line)).toEqual({
+        text: 'GET /api/v1/customers?email=[REDACTED:email] 404 12ms',
+        counts: { email: 1 },
+      });
+    },
+  );
+
+  it('GR-001: redacts an email address written with %40 as the user of a URL', () => {
+    const user = encodeURIComponent(fakeSecrets.email());
+    const password = fakeSecrets.password();
+
+    expect(
+      redact(`git clone https://${user}:${password}@git.example.com/shop.git`),
+    ).toEqual({
+      text: 'git clone https://[REDACTED:email]:[REDACTED:url-password]@git.example.com/shop.git',
+      counts: { 'url-password': 1, email: 1 },
+    });
+  });
+
+  it.each([
+    ['alone in a message', (token: string) => `Fetching with ${token} now`],
+    [
+      'after a name',
+      (token: string) => `remote: Invalid username or token: ${token}`,
+    ],
+    ['in a JSON value', (token: string) => `{"token": "${token}"}`],
+    [
+      'in compact JSON, as GitHub answers',
+      (token: string) =>
+        `{"token":"${token}","expires_at":"2026-12-25T10:00:00Z"}`,
+    ],
+    ['as a variable', (token: string) => `GITHUB_TOKEN=${token}`],
+    [
+      'after a line break written as text',
+      (token: string) => `{"log":"Pushing with\\n${token}"}`,
+    ],
+    [
+      'as the password of a URL',
+      (token: string) =>
+        `git clone https://x-access-token:${token}@github.com/example/shop.git`,
+    ],
+  ])(
+    "GR-001: redacts today's GitHub installation token %s, whole and counted once",
+    (_name, lineWith) => {
+      const token = fakeSecrets.githubInstallationToken();
+
+      expect(redact(lineWith(token))).toEqual({
+        text: lineWith(marker('github-token')),
+        counts: { 'github-token': 1 },
+      });
+    },
+  );
+
   it('GR-001: keeps the more specific kind and counts each secret once', () => {
     const result = redact(
       [
@@ -727,7 +827,9 @@ describe('redact: secrets found by their context', () => {
 describe('redact', () => {
   it.each([
     ['github-token', fakeSecrets.githubToken],
+    ['github-token', () => fakeSecrets.githubToken('ghs')],
     ['github-token', fakeSecrets.githubFineGrainedToken],
+    ['github-token', fakeSecrets.githubInstallationToken],
     ['aws-access-key', fakeSecrets.awsAccessKey],
     ['google-api-key', fakeSecrets.googleApiKey],
     ['jwt', fakeSecrets.jwt],
@@ -837,6 +939,14 @@ describe('redact', () => {
       'a token prefix with no token',
       'Set GITHUB_TOKEN to a ghp_ or github_pat_ token',
     ],
+    [
+      'a word that contains "ghs_"',
+      'tests/test_weighs_items_correctly_when_cart_is_full.py::test_x',
+    ],
+    [
+      'a name that contains "ghs_"',
+      'Run laughs_and_highs_of_the.quarterly-report_generation_job',
+    ],
     ['a short AKIA word', 'AKIAWORD is not a key'],
     ['a public key', '-----BEGIN PUBLIC KEY----- (public keys are not secret)'],
     ['a certificate', '-----BEGIN CERTIFICATE-----'],
@@ -859,6 +969,9 @@ describe('redact: hostile logs', () => {
     'eyJ-',
     // url-password: every URL could have a password that ends much later.
     'x://u:',
+    // email: every letter outside ASCII, and every "%40", could start an address.
+    'é',
+    'a%40',
   ])(
     'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
     (unit) => {
@@ -877,6 +990,7 @@ describe('redact: hostile logs', () => {
   // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
   it.each([
     ['ghp_', 'github-token'],
+    ['ghs_', 'github-token'],
     ['github_pat_', 'github-token'],
     ['eyJ', undefined],
     ['eyJhbGciOiJ.eyJ', undefined],
@@ -892,6 +1006,108 @@ describe('redact: hostile logs', () => {
       );
     },
   );
+
+  // The same happens to a class that can match one or two code units, as [\p{L}] does with the u
+  // flag, on text outside Latin-1.
+  it.each([
+    ['Greek letters', 'α'],
+    ['letters and combining accents', 'e\u0301'],
+    ['digits outside ASCII', '\u0663'],
+    ['letters outside the BMP', '\u{20000}'],
+  ])('FR-002: redacts a 6 MB word of %s, instead of failing', (_name, unit) => {
+    const word = unit.repeat(6_000_000 / unit.length);
+
+    expect(redact(`${word}@example.com`)).toEqual({
+      text: marker('email'),
+      counts: { email: 1 },
+    });
+  });
+});
+
+// Over generated tokens and addresses, each in one of the contexts where logs print them.
+describe('redact: generated GitHub tokens and email addresses', () => {
+  type Random = ReturnType<typeof seededRandom>;
+  const pick = (random: Random, from: string) =>
+    from[random(from.length)] ?? '';
+  const some = (random: Random, from: string, min: number, max: number) =>
+    Array.from({ length: min + random(max - min + 1) }, () =>
+      pick(random, from),
+    ).join('');
+  const DIGITS = '0123456789';
+  const ALPHANUMERIC = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz${DIGITS}`;
+  const BASE64URL = `${ALPHANUMERIC}-_`;
+  const LETTERS =
+    'abcdefghijklmnopqrstuvwxyzéèüöñçåøабвгдежзийклмнопрстуфхцчшщыэюя';
+  const base64url = (value: unknown) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url');
+
+  function installationToken(random: Random) {
+    const appId = pick(random, '123456789') + some(random, DIGITS, 0, 9);
+    const claims = Object.fromEntries(
+      Array.from({ length: 1 + random(4) }, () => [
+        some(random, LETTERS, 2, 8),
+        random(2) === 0 ? random(1_000_000_000) : some(random, LETTERS, 1, 20),
+      ]),
+    );
+    // Some signatures end in "-" or "_", the base64url characters that a pattern can stop at.
+    const signature =
+      some(random, BASE64URL, 42, 341) +
+      (random(3) === 0 ? pick(random, '-_') : pick(random, ALPHANUMERIC));
+    const header = base64url({ alg: 'RS256', typ: 'JWT' });
+    return `ghs_${appId}_${header}.${base64url(claims)}.${signature}`;
+  }
+
+  function email(random: Random) {
+    const word = () => some(random, `${LETTERS}${DIGITS}`, 1, 10);
+    const local = random(2) === 0 ? word() : `${word()}.${word()}`;
+    const labels = Array.from({ length: 1 + random(2) }, word).join('.');
+    const topLevel = some(random, LETTERS, 2, 6);
+    return `${local}${random(2) === 0 ? '@' : '%40'}${labels}.${topLevel}`;
+  }
+
+  const TOKEN_CONTEXTS = [
+    (token: string) => `Pushing with ${token} now`,
+    (token: string) => `token: ${token}`,
+    (token: string) => `GITHUB_TOKEN=${token}`,
+    (token: string) =>
+      `{"token":"${token}","expires_at":"2026-12-25T10:00:00Z"}`,
+    (token: string) =>
+      `https://x-access-token:${token}@github.com/acme/widgets.git`,
+  ];
+  const EMAIL_CONTEXTS = [
+    (address: string) => `commit by <${address}>`,
+    (address: string) => `Notify ${address} now`,
+    (address: string) => `?email=${address}&page=2`,
+    (address: string) => `{"author":"${address}","sha":"abc123"}`,
+  ];
+
+  it('GR-001: redacts each of 300 to exactly its context, with one marker of its kind', () => {
+    const random = seededRandom(25);
+    const failures: string[] = [];
+
+    for (let n = 0; n < 300; n++) {
+      const [kind, value, contexts] =
+        random(2) === 0
+          ? ([
+              'github-token',
+              random(3) === 0
+                ? `ghs_${some(random, ALPHANUMERIC, 36, 40)}`
+                : installationToken(random),
+              TOKEN_CONTEXTS,
+            ] as const)
+          : (['email', email(random), EMAIL_CONTEXTS] as const);
+      const context = contexts[random(contexts.length)] ?? String;
+      const expected = { text: context(marker(kind)), counts: { [kind]: 1 } };
+
+      const result = redact(context(value));
+
+      if (JSON.stringify(result) !== JSON.stringify(expected)) {
+        failures.push(`${context(value)} -> ${result.text}`);
+      }
+    }
+
+    expect(failures).toEqual([]);
+  });
 });
 
 describe('removeHiddenCharacters', () => {

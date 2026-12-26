@@ -144,6 +144,37 @@ const NOT_A_WEB_PORT = String.raw`(?!(?<=https?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
 // In compact JSON, the next field comes right after the port: "redis://localhost:6379","email":…
 const NOT_A_PORT_IN_JSON = String.raw`(?!\d{1,5}(?:\/[^\s"'@:]*)?\\*["'][\])}]{0,8},[{[(]{0,8}\\*["'])`;
 
+// The code units of `property` outside ASCII, as the ranges of a class without the u flag, and
+// every surrogate, which is half of a character outside the BMP. With the u flag, [\p{L}] matches one
+// or two code units, and V8 runs out of backtracking stack when it repeats over a few megabytes of
+// text outside Latin-1. A class of single code units repeats without that stack. The ranges hold the
+// characters themselves, not escapes: V8 optimizes no pattern over 20 KB, and without that the
+// stack runs out on long ASCII words too. A surrogate can also be half of an emoji, which then goes
+// into the marker with the address.
+function codeUnitsOutsideAscii(property: RegExp): string {
+  let ranges = '';
+  let start: number | undefined;
+  // 0x10000 is past the last code unit, so it closes the last range.
+  for (let code = 0x80; code <= 0x10000; code += 1) {
+    const inside = code < 0x10000 && property.test(String.fromCharCode(code));
+    if (inside) {
+      start ??= code;
+    } else if (start !== undefined) {
+      ranges += `${String.fromCharCode(start)}-${String.fromCharCode(code - 1)}`;
+      start = undefined;
+    }
+  }
+  return String.raw`${ranges}\ud800-\udfff`;
+}
+
+// Letters, combining marks and digits of any script: macOS and some tools write "é" as "e" and a
+// combining accent.
+const EMAIL_CHARACTER = `A-Za-z0-9${codeUnitsOutsideAscii(/[\p{L}\p{M}\p{N}]/u)}`;
+const TOP_LEVEL_DOMAIN_CHARACTER = `A-Za-z${codeUnitsOutsideAscii(/[\p{L}\p{M}]/u)}`;
+
+// In a URL, an at sign is written %40.
+const AT_SIGN = '(?:@|%40)';
+
 // At least `min` characters from `chars`, as {min} then *, never {min,}: V8 runs out of
 // backtracking stack when a {min,} repeat runs over a few megabytes, and redaction fails.
 function atLeast(min: number, chars: string): string {
@@ -165,9 +196,14 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'github-token',
-    // Classic tokens (ghp_, gho_, ghu_, ghs_, ghr_) and fine-grained ones (github_pat_).
+    // Classic tokens (ghp_, gho_, ghu_, ghs_, ghr_) and fine-grained ones (github_pat_). Today's
+    // installation token, also the GITHUB_TOKEN of Actions, is ghs_, the app id and a JWT, so its
+    // pattern takes dots, dashes and underscores too. It starts a word, or comes after an escape
+    // written as text, because names like test_weighs_items_… hold "ghs_" too. A dot right after
+    // it, such as a sentence's final period, goes into the marker: the token ends in base64url,
+    // which has no dot.
     regex: new RegExp(
-      String.raw`gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
+      String.raw`gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})ghs_${atLeast(36, '[A-Za-z0-9._-]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
       'g',
     ),
   },
@@ -295,8 +331,12 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
   {
     kind: 'email',
-    // "git@" is the user of every SSH remote (git@github.com), not a person.
-    regex:
-      /(?<![A-Za-z0-9._%+-])(?!git@)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g,
+    // "git@" is the user of every SSH remote (git@github.com), not a person. The address ends before
+    // a number from another script, such as a footnote's "²", which the domain can't hold.
+    regex: new RegExp(
+      String.raw`(?<![${EMAIL_CHARACTER}._%+-])(?!git@)[${EMAIL_CHARACTER}._%+-]+${AT_SIGN}` +
+        String.raw`[${EMAIL_CHARACTER}-]+(?:\.[${EMAIL_CHARACTER}-]+)*\.[${TOP_LEVEL_DOMAIN_CHARACTER}]{2,}(?![${TOP_LEVEL_DOMAIN_CHARACTER}0-9_])`,
+      'g',
+    ),
   },
 ];

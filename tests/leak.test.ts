@@ -40,13 +40,15 @@ const plants: Record<SecretKind, () => Plant> = {
   'github-token': () => {
     const classic = fakeSecrets.githubToken();
     const fineGrained = fakeSecrets.githubFineGrainedToken();
+    const installation = fakeSecrets.githubInstallationToken();
     return {
       lines: [
         `remote: Invalid username or token: ${classic}`,
         `Using the release token ${fineGrained}`,
+        `git clone https://x-access-token:${installation}@github.com/example/shop.git`,
       ],
-      secrets: [classic, fineGrained],
-      count: 2,
+      secrets: [classic, fineGrained, installation],
+      count: 3,
     };
   },
   'aws-access-key': () => {
@@ -109,10 +111,14 @@ const plants: Record<SecretKind, () => Plant> = {
   },
   email: () => {
     const email = fakeSecrets.email();
+    const [customer = ''] = fakeSecrets.email().split('@');
     return {
-      lines: [`Author: Jane Doe <${email}>`],
-      secrets: [email],
-      count: 1,
+      lines: [
+        `Author: Jane Doe <${email}>`,
+        `GET /api/v1/customers?email=${customer}%40example.com 404 12ms`,
+      ],
+      secrets: [email, customer],
+      count: 2,
     };
   },
 };

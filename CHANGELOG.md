@@ -51,6 +51,11 @@ What changed for people who use this project, newest first. The format follows
   removed from the log first, like color codes.
 - Redaction finds an AWS or Google key with other text right after it, and the password in a URL with
   a digit right before it. Before, a color code between the two could hide either one.
+- Redaction finds GitHub's current installation token, `ghs_APPID_JWT`, also the `GITHUB_TOKEN` of
+  Actions, as one `github-token`. Before, its prefix stayed, the rest was marked as a JWT, and after
+  a name such as `token:` it was counted twice.
+- Redaction finds an email address written with `%40`, as in a URL, and one with letters, combining
+  accents or digits outside ASCII, such as `josé@example.com` or `max@bücher.de`.
 
 ### Fixed
 
