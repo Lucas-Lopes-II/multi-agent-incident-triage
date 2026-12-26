@@ -77,6 +77,18 @@ const plants: Record<SecretKind, () => Plant> = {
       count: 1,
     };
   },
+  'masked-value': () => {
+    const traced = fakeSecrets.password();
+    const inHeader = `${fakeSecrets.password()} ${fakeSecrets.password()}`;
+    return {
+      lines: [
+        `+ echo '::add-mask::${traced}'`,
+        `##[group]Run echo "::add-mask::${inHeader}" && ./deploy.sh`,
+      ],
+      secrets: [traced, ...inHeader.split(' ')],
+      count: 2,
+    };
+  },
   'authorization-header': () => {
     const credential = fakeSecrets.password();
     return {
@@ -99,14 +111,16 @@ const plants: Record<SecretKind, () => Plant> = {
     const password = fakeSecrets.password();
     const apiKey = fakeSecrets.password();
     const awsSecret = fakeSecrets.awsSecretKey();
+    const escaped = fakeSecrets.password();
     return {
       lines: [
         `DB_PASSWORD=${password}`,
         `{ "api_key": "${apiKey}" }`,
         `AWS_SECRET_ACCESS_KEY: ${awsSecret}`,
+        `{"env":["DB_PASSWORD\\u003d${escaped}","PORT\\u003d8080"]}`,
       ],
-      secrets: [password, apiKey, awsSecret],
-      count: 3,
+      secrets: [password, apiKey, awsSecret, escaped],
+      count: 4,
     };
   },
   email: () => {

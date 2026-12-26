@@ -4,6 +4,7 @@ export type SecretKind =
   | 'aws-access-key'
   | 'google-api-key'
   | 'jwt'
+  | 'masked-value'
   | 'authorization-header'
   | 'url-password'
   | 'secret-variable'
@@ -12,8 +13,9 @@ export type SecretKind =
 export type SecretPattern = {
   kind: SecretKind;
   /**
-   * What to find. When the secret is only recognizable by its context (a header name, a
-   * variable name), a named group `secret` marks the part to replace, and the rest stays.
+   * What to find, in the text without its JSON escapes (see json-escapes.ts). When the secret is
+   * only recognizable by its context (a header name, a variable name), a named group `secret`
+   * marks the part to replace, and the rest stays.
    */
   regex: RegExp;
 };
@@ -21,10 +23,10 @@ export type SecretPattern = {
 // Already-redacted text, so a later pattern doesn't redact a marker again and count it twice.
 const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
 
-// The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
-// \t), the end of the log or the next field. A lone comma is not an end, because a password can
-// hold one.
-const VALUE_END = String.raw`(?:\\+[nrt]|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,\\*["']|&)`;
+// The end of a value: closing quotes and brackets, also after backslashes, then a space (real, or
+// written as \n, \r or \t), the end of the log or the next field. A lone comma is not an end, because
+// a password can hold one.
+const VALUE_END = String.raw`(?:\\+[nrt]|\\*["'\])}]){0,8}\\*(?:[nrt](?<=\\.)|[,;]?(?:\s|$)|[,;]\\+[nrt]|,\\*["']|&)`;
 
 const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
@@ -33,7 +35,7 @@ const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 const NOT_ONLY_A_MARKER = String.raw`(?!b?\\*["']?(?:${AUTH_SCHEME}[ \t]+)?\[REDACTED:[a-z-]+\](?:@|${VALUE_END}))`;
 
 // An escape written as text, such as \n, \t or \u003c. A name can start right after one.
-const WRITTEN_ESCAPE = String.raw`\\(?:[nrt]|u[0-9a-f]{4}|x[0-9a-f]{2})`;
+const WRITTEN_ESCAPE = String.raw`\\(?:[nrt]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})`;
 const AFTER_ESCAPE = `(?<=${WRITTEN_ESCAPE})`;
 
 const SECRET_NAME = [
@@ -83,11 +85,12 @@ const NOT_A_TEST_COUNT =
   String.raw`(?!(?<=${OTHER_COUNT}\d{1,6}[^a-z0-9\r\n]{1,8})${PASS_COUNT}${VALUE_END})`;
 
 // PWD is also the shell's current folder.
-const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*[:=][ \t]*["']?(?:[\/~]|[a-z]:[\\\/]))`;
+const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*[:=][ \t]*(?:\\*["'])?(?:[\/~]|[a-z]:[\\\/]))`;
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-const NOT_A_VALUE = String.raw`(?!(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*')${VALUE_END})`;
+const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*')`;
+const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
 // says that it is missing: "Missing required secret: NPM_TOKEN" or "secret: NPM_TOKEN is not set".
@@ -107,10 +110,11 @@ const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=\b${MISSING}[^\r\n:="']{0
 // - a letter, a digit or another quoted text, which the shell joins to the value, unless it is part
 //   of an escape written as text, as in 'value'\nError;
 // - ": " and a quote, as in "{"api_key": "…"}", where a name would be taken for the value;
-// - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value.
+// - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value, also
+//   when each of their quotes is escaped.
 const CLOSING_QUOTE =
   String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?)\k<quote>` +
-  String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|[ \t]*[:=]+>?[ \t]*b?\\*["']|\\+''|\\*"'\\*")`;
+  String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|[ \t]*[:=]+>?[ \t]*b?\\*["']|\\+''|\\+\k<quote>\k<quote>(?<=')|\\*"(?:'|\k<quote>(?<='))\\*")`;
 
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`;
@@ -175,6 +179,26 @@ const TOP_LEVEL_DOMAIN_CHARACTER = `A-Za-z${codeUnitsOutsideAscii(/[\p{L}\p{M}]/
 // In a URL, an at sign is written %40.
 const AT_SIGN = '(?:@|%40)';
 
+// The runner's command to mask a value, which it takes in any letter case, and its old form.
+const MASK_COMMAND = String.raw`(?:::add-mask::|##\[add-mask\])`;
+
+// A quote that is still open where the command starts. In `echo "a" ::add-mask::…`, both have
+// closed. So it comes after a space or punctuation, and only whole quoted texts and apostrophes are
+// between it and the command. One with nothing but spaces after it is the first of the line. The
+// limits keep a line with many commands fast. When no quote is found, the whole line is hidden.
+const NO_QUOTES = String.raw`[^"'\r\n]{0,200}`;
+const QUOTED_TEXT = String.raw`(?:"[^"\r\n]{0,200}"|'[^'\r\n]{0,200}'|(?<=[a-z])'(?=[a-z]))`;
+const QUOTE_OPENS = String.raw`(?:^|[\s=:,;([{<>|&$"'\`]|\bb)(?<quote>\\*["'])`;
+const OPEN_QUOTE =
+  String.raw`(?<=${QUOTE_OPENS}(?:` +
+  String.raw`(?=\S)${NO_QUOTES}(?:${QUOTED_TEXT}${NO_QUOTES}){0,5}?|(?<!["']${NO_QUOTES}["'])[ \t]{1,20})${MASK_COMMAND})`;
+
+// What stays visible after the command, when it is the whole value: nothing, a word that says
+// there is no value, or a marker.
+const KEPT_MASKED_VALUE = String.raw`[ \t]*(?:(?:${NO_VALUE}|\[REDACTED:[a-z-]+\])[ \t]*)?`;
+const LINE_END = String.raw`(?:[\r\n]|$)`;
+const NOT_KEPT_IN_QUOTES = String.raw`(?!${KEPT_MASKED_VALUE}(?:${LINE_END}|\k<quote>(?:\\*["'\])}]){0,8}(?:[\s,;&|]|\\+[nrt]|$)))`;
+
 // At least `min` characters from `chars`, as {min} then *, never {min,}: V8 runs out of
 // backtracking stack when a {min,} repeat runs over a few megabytes, and redaction fails.
 function atLeast(min: number, chars: string): string {
@@ -199,11 +223,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // Classic tokens (ghp_, gho_, ghu_, ghs_, ghr_) and fine-grained ones (github_pat_). Today's
     // installation token, also the GITHUB_TOKEN of Actions, is ghs_, the app id and a JWT, so its
     // pattern takes dots, dashes and underscores too. It starts a word, or comes after an escape
-    // written as text, because names like test_weighs_items_… hold "ghs_" too. A dot right after
-    // it, such as a sentence's final period, goes into the marker: the token ends in base64url,
-    // which has no dot.
+    // written as text or for a URL (%3D), because names like test_weighs_items_… hold "ghs_" too. A
+    // dot right after it, such as a sentence's final period, goes into the marker: the token ends in
+    // base64url, which has no dot.
     regex: new RegExp(
-      String.raw`gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})ghs_${atLeast(36, '[A-Za-z0-9._-]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
+      String.raw`gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE}|(?<=%[0-9A-Fa-f]{2}))ghs_${atLeast(36, '[A-Za-z0-9._-]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
       'g',
     ),
   },
@@ -224,6 +248,17 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     regex: new RegExp(
       String.raw`eyJ(?<!eyJ[A-Za-z0-9_-]*?eyJ)${atLeast(8, '[A-Za-z0-9_-]')}\.eyJ${atLeast(8, '[A-Za-z0-9_-]')}\.[A-Za-z0-9_-]*`,
       'g',
+    ),
+  },
+  {
+    kind: 'masked-value',
+    // echo "::add-mask::a value" && …, with no other quote in the value. It comes before the
+    // patterns below, because in "::add-mask::TOKEN=value" they would take the closing quote too.
+    // It leaves a word that may be an email address to its own pattern.
+    regex: new RegExp(
+      String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]*(?:@|%40)[^\s"':]*["'])` +
+        String.raw`(?<secret>[^"'\r\n]+)(?<!\\)(?=${CLOSING_QUOTE})`,
+      'gi',
     ),
   },
   // A credential can have several parts, so everything up to the end of the header is replaced:
@@ -337,6 +372,24 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
       String.raw`(?<![${EMAIL_CHARACTER}._%+-])(?!git@)[${EMAIL_CHARACTER}._%+-]+${AT_SIGN}` +
         String.raw`[${EMAIL_CHARACTER}-]+(?:\.[${EMAIL_CHARACTER}-]+)*\.[${TOP_LEVEL_DOMAIN_CHARACTER}]{2,}(?![${TOP_LEVEL_DOMAIN_CHARACTER}0-9_])`,
       'g',
+    ),
+  },
+  {
+    kind: 'masked-value',
+    // Any other value after an open quote, up to the closing one. These two come after the patterns
+    // above, which need the text around the command: https://user:password::add-mask::@host. In
+    // echo "::add-mask::"value, the quote closes before the value, so the whole line goes.
+    regex: new RegExp(
+      String.raw`${MASK_COMMAND}${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`,
+      'gi',
+    ),
+  },
+  {
+    kind: 'masked-value',
+    // ::add-mask::a value, with no quote open before it, up to the end of the line.
+    regex: new RegExp(
+      String.raw`${MASK_COMMAND}(?!${OPEN_QUOTE})(?!${KEPT_MASKED_VALUE}${LINE_END})(?<secret>[^\r\n]+)`,
+      'gi',
     ),
   },
 ];

@@ -204,6 +204,9 @@ is incomplete:
 - Terraform changes (`"old" -> "new"`), table cells, and values in backticks with a space;
 - values next to color codes that lost their escape character;
 - an email address whose at sign is written another way: `%2540`, `&#64;`, `\u0040` or `[at]`;
+- the part of an email address before a JSON escape in it (`jos\u00e9.silva@example.com` shows `jos`);
+- a value without a known format whose separator or quotes are written for a URL
+  (`DB_PASSWORD%3Dvalue`);
 - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
 Do not rely on redaction alone for logs that hold secrets in these shapes.

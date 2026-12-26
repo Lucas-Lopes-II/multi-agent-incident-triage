@@ -1,4 +1,5 @@
 import { splitLines } from '../context/select.ts';
+import { withoutJsonEscapes, writtenPositions } from './json-escapes.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -80,11 +81,13 @@ export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
     let redacted = removeHiddenCharacters(text);
+    let plain = withoutJsonEscapes(redacted);
 
     for (const pattern of SECRET_PATTERNS) {
-      const result = replaceSecrets(redacted, pattern);
-      redacted = result.text;
+      const result = replaceSecrets(redacted, plain, pattern);
       if (result.count > 0) {
+        redacted = result.text;
+        plain = withoutJsonEscapes(redacted);
         counts[pattern.kind] = (counts[pattern.kind] ?? 0) + result.count;
       }
     }
@@ -106,22 +109,30 @@ export function redactLog(text: string): RedactedLog {
   } as unknown as RedactedLog;
 }
 
+/**
+ * Looks for secrets in the plain text, without JSON escapes, so that an escaped line hides and shows
+ * the same as its plain form. It replaces them in the written one, so the rest stays as it is.
+ */
 function replaceSecrets(
   text: string,
+  plain: string,
   { kind, regex }: SecretPattern,
 ): { text: string; count: number } {
   // matchAll needs the global flag (g), and the indices flag (d) gives the position of the
   // `secret` group, so patterns don't have to remember either.
   const search = new RegExp(regex, [...new Set(`${regex.flags}gd`)].join(''));
+  const toWritten = writtenPositions(text, plain);
   let output = '';
   let end = 0;
   let count = 0;
 
-  for (const match of text.matchAll(search)) {
-    const [secretStart, secretEnd] = match.indices?.groups?.secret ?? [
+  for (const match of plain.matchAll(search)) {
+    const [plainStart, plainEnd] = match.indices?.groups?.secret ?? [
       match.index,
       match.index + match[0].length,
     ];
+    const secretStart = toWritten(plainStart);
+    const secretEnd = toWritten(plainEnd);
     output +=
       text.slice(end, secretStart) +
       markLines(text.slice(secretStart, secretEnd), kind);

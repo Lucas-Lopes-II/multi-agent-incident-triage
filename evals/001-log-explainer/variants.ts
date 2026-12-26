@@ -243,6 +243,7 @@ export const VARIANTS: Variant[] = [
   ]),
   secrets('java-releases', [
     'Contact: Sam Roe <{{secret:email}}>',
+    "+ echo '::add-mask::{{secret:password}}'",
     'GET https://maps.googleapis.com/maps/api/geocode/json?address=Porto&key={{secret:google-api-key}}',
     'Signing with the key:',
     '{{secret:private-key}}',
