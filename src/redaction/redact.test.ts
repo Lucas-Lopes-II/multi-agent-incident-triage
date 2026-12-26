@@ -689,6 +689,10 @@ describe('redact: secrets found by their context', () => {
     ],
     ['as a variable', (token: string) => `GITHUB_TOKEN=${token}`],
     [
+      'after a line break written as text',
+      (token: string) => `{"log":"Pushing with\\n${token}"}`,
+    ],
+    [
       'as the password of a URL',
       (token: string) =>
         `git clone https://x-access-token:${token}@github.com/example/shop.git`,
@@ -934,6 +938,14 @@ describe('redact', () => {
     [
       'a token prefix with no token',
       'Set GITHUB_TOKEN to a ghp_ or github_pat_ token',
+    ],
+    [
+      'a word that contains "ghs_"',
+      'tests/test_weighs_items_correctly_when_cart_is_full.py::test_x',
+    ],
+    [
+      'a name that contains "ghs_"',
+      'Run laughs_and_highs_of_the.quarterly-report_generation_job',
     ],
     ['a short AKIA word', 'AKIAWORD is not a key'],
     ['a public key', '-----BEGIN PUBLIC KEY----- (public keys are not secret)'],

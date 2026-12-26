@@ -198,10 +198,12 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'github-token',
     // Classic tokens (ghp_, gho_, ghu_, ghs_, ghr_) and fine-grained ones (github_pat_). Today's
     // installation token, also the GITHUB_TOKEN of Actions, is ghs_, the app id and a JWT, so its
-    // pattern takes dots, dashes and underscores too. A dot right after it, such as a sentence's
-    // final period, goes into the marker: the token ends in base64url, which has no dot.
+    // pattern takes dots, dashes and underscores too. It starts a word, or comes after an escape
+    // written as text, because names like test_weighs_items_… hold "ghs_" too. A dot right after
+    // it, such as a sentence's final period, goes into the marker: the token ends in base64url,
+    // which has no dot.
     regex: new RegExp(
-      String.raw`gh[pour]_${atLeast(36, '[A-Za-z0-9]')}|ghs_${atLeast(36, '[A-Za-z0-9._-]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
+      String.raw`gh[pousr]_${atLeast(36, '[A-Za-z0-9]')}|(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})ghs_${atLeast(36, '[A-Za-z0-9._-]')}|github_pat_${atLeast(22, '[A-Za-z0-9_]')}`,
       'g',
     ),
   },
