@@ -26,6 +26,22 @@ const pemLine = (word: string) =>
 
 export const fakeSecrets = {
   githubToken: () => `ghp_${randomString(ALPHANUMERIC, 36)}`,
+  /**
+   * GitHub's current installation token, also the `GITHUB_TOKEN` of Actions: `ghs_`, the app id and
+   * a JWT, about 520 characters with dots, dashes and underscores.
+   */
+  githubInstallationToken: () =>
+    `ghs_15368_${[
+      base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' })),
+      base64url(
+        JSON.stringify({
+          iss: 'github',
+          installation_id: randomInt(1_000_000, 99_999_999),
+          exp: 1798000000,
+        }),
+      ),
+      randomString(BASE64URL, 342),
+    ].join('.')}`,
   githubFineGrainedToken: () =>
     `github_pat_${randomString(ALPHANUMERIC, 22)}_${randomString(ALPHANUMERIC, 59)}`,
   awsAccessKey: () => `AKIA${randomString(UPPER_AND_DIGITS, 16)}`,

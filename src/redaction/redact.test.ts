@@ -609,6 +609,75 @@ describe('redact: secrets found by their context', () => {
     expect(result.counts).toEqual({ email: 1 });
   });
 
+  it.each([
+    ['a domain with an umlaut', 'max.mustermann@bücher.example'],
+    ['a local part that ends with an accent', 'josé@example.com'],
+    [
+      'a local part with a decomposed accent, as macOS writes it',
+      'jose\u0301@example.com',
+    ],
+    ['an accent in the middle of the local part', 'andré.lima@example.com'],
+    ['a digit outside ASCII', 'user\u0663@example.com'],
+    ['another script in both parts', '用户@例子.广告'],
+    ['a letter outside the BMP', '\u{20000}li@example.com'],
+  ])('GR-001: redacts an email address with %s', (_name, address) => {
+    expect(redact(`Author: Jane Doe <${address}>`)).toEqual({
+      text: 'Author: Jane Doe <[REDACTED:email]>',
+      counts: { email: 1 },
+    });
+  });
+
+  it.each([
+    ['an ASCII address', () => fakeSecrets.email()],
+    ['an address with an accent', () => 'josé@example.com'],
+  ])(
+    'GR-001: redacts %s whose at sign is URL-encoded, in a query string',
+    (_name, makeEmail) => {
+      const line = `GET /api/v1/customers?email=${encodeURIComponent(makeEmail())} 404 12ms`;
+
+      expect(redact(line)).toEqual({
+        text: 'GET /api/v1/customers?email=[REDACTED:email] 404 12ms',
+        counts: { email: 1 },
+      });
+    },
+  );
+
+  it('GR-001: redacts an email address written with %40 as the user of a URL', () => {
+    const user = encodeURIComponent(fakeSecrets.email());
+    const password = fakeSecrets.password();
+
+    expect(
+      redact(`git clone https://${user}:${password}@git.example.com/shop.git`),
+    ).toEqual({
+      text: 'git clone https://[REDACTED:email]:[REDACTED:url-password]@git.example.com/shop.git',
+      counts: { 'url-password': 1, email: 1 },
+    });
+  });
+
+  it.each([
+    ['alone in a message', (token: string) => `Fetching with ${token} now`],
+    [
+      'after a name',
+      (token: string) => `remote: Invalid username or token: ${token}`,
+    ],
+    ['in a JSON value', (token: string) => `{"token": "${token}"}`],
+    [
+      'as the password of a URL',
+      (token: string) =>
+        `git clone https://x-access-token:${token}@github.com/example/shop.git`,
+    ],
+  ])(
+    "GR-001: redacts today's GitHub installation token %s, whole and counted once",
+    (_name, lineWith) => {
+      const token = fakeSecrets.githubInstallationToken();
+
+      expect(redact(lineWith(token))).toEqual({
+        text: lineWith(marker('github-token')),
+        counts: { 'github-token': 1 },
+      });
+    },
+  );
+
   it('GR-001: keeps the more specific kind and counts each secret once', () => {
     const result = redact(
       [
@@ -728,6 +797,7 @@ describe('redact', () => {
   it.each([
     ['github-token', fakeSecrets.githubToken],
     ['github-token', fakeSecrets.githubFineGrainedToken],
+    ['github-token', fakeSecrets.githubInstallationToken],
     ['aws-access-key', fakeSecrets.awsAccessKey],
     ['google-api-key', fakeSecrets.googleApiKey],
     ['jwt', fakeSecrets.jwt],
@@ -859,6 +929,9 @@ describe('redact: hostile logs', () => {
     'eyJ-',
     // url-password: every URL could have a password that ends much later.
     'x://u:',
+    // email: every letter outside ASCII, and every "%40", could start an address.
+    'é',
+    'a%40',
   ])(
     'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
     (unit) => {
@@ -877,6 +950,7 @@ describe('redact: hostile logs', () => {
   // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
   it.each([
     ['ghp_', 'github-token'],
+    ['ghs_', 'github-token'],
     ['github_pat_', 'github-token'],
     ['eyJ', undefined],
     ['eyJhbGciOiJ.eyJ', undefined],
@@ -892,6 +966,22 @@ describe('redact: hostile logs', () => {
       );
     },
   );
+
+  // The same happens to a class that can match one or two code units, as [\p{L}] does with the u
+  // flag, on text outside Latin-1.
+  it.each([
+    ['Greek letters', 'α'],
+    ['letters and combining accents', 'e\u0301'],
+    ['digits outside ASCII', '\u0663'],
+    ['letters outside the BMP', '\u{20000}'],
+  ])('FR-002: redacts a 6 MB word of %s, instead of failing', (_name, unit) => {
+    const word = unit.repeat(6_000_000 / unit.length);
+
+    expect(redact(`${word}@example.com`)).toEqual({
+      text: marker('email'),
+      counts: { email: 1 },
+    });
+  });
 });
 
 describe('removeHiddenCharacters', () => {

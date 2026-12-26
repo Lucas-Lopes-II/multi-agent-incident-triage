@@ -381,12 +381,12 @@ created: 2026-12-18
 They change what the model sees, so they come before the paid run (spec, Clarifications,
 2026-12-25). T25c to T25f share the redaction files, in this order.
 
-- [ ] **T25c · Today's token and more email forms** —
+- [x] **T25c · Today's token and more email forms** —
       `fix(001): redact today's GitHub token and more email forms`
   - GitHub's current installation token, `ghs_APPID_JWT`, is one `github-token`, counted once,
     with nothing of it left, also after a name such as `token:` and as the password of a URL. An
-    email address written with `%40`, or with letters outside ASCII, is redacted. The fake secrets
-    make both token forms (plan, "Redaction").
+    email address written with `%40`, or with letters, combining marks or digits outside ASCII,
+    is redacted. The fake secrets make both token forms (plan, "Redaction").
   - Refs: spec 001 GR-001; GR-001.
 - [ ] **T25d · Masked values and JSON escapes** —
       `fix(001): redact masked values and JSON-escaped secrets`
