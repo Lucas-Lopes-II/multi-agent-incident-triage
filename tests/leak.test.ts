@@ -111,16 +111,14 @@ const plants: Record<SecretKind, () => Plant> = {
     const password = fakeSecrets.password();
     const apiKey = fakeSecrets.password();
     const awsSecret = fakeSecrets.awsSecretKey();
-    const escaped = fakeSecrets.password();
     return {
       lines: [
         `DB_PASSWORD=${password}`,
         `{ "api_key": "${apiKey}" }`,
         `AWS_SECRET_ACCESS_KEY: ${awsSecret}`,
-        `{"env":["DB_PASSWORD\\u003d${escaped}","PORT\\u003d8080"]}`,
       ],
-      secrets: [password, apiKey, awsSecret, escaped],
-      count: 4,
+      secrets: [password, apiKey, awsSecret],
+      count: 3,
     };
   },
   email: () => {

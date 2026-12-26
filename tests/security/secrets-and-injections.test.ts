@@ -290,7 +290,7 @@ describe('security: masked values and JSON escapes', () => {
   it('GR-001: every tool, record and model request has a marker in their place', async () => {
     const secret = fakeSecrets.password();
     const token = fakeSecrets.githubInstallationToken(50);
-    // Each text is a line of the log and a name too, with the part of it that stays.
+    // Each is a line of the log and a name too, with the part of it that stays.
     const texts = [
       [`Run echo "::add-mask::a ${secret}" && npm test`, '" && npm test'],
       [`+ echo '##[Add-Mask]${secret}' && ls`, "' && ls"],
@@ -299,19 +299,13 @@ describe('security: masked values and JSON escapes', () => {
       [`?token%3D${token}&x=1`, '&x=1'],
     ] as const;
     const planted = texts.map(([text]) => text);
-    const server = await connectWith(
-      planted.join('\n'),
-      planted,
-      reportCiting([1, 2, 3, 4, 5], 'See the cited lines.'),
-    );
+    const report = reportCiting([1, 2, 3, 4, 5], 'See the cited lines.');
+    const server = await connectWith(planted.join('\n'), planted, report);
 
     const { all, perTool } = await callEveryTool(server.client, 'REDACTED');
 
-    const everything = [
-      JSON.stringify(all),
-      server.records.join(''),
-      JSON.stringify(server.model.requests),
-    ].join('\n');
+    const { records, model } = server;
+    const everything = JSON.stringify([all, records, model.requests]);
     for (const part of [secret, token.slice(0, 12), ...token.split('.')]) {
       expect(everything).not.toContain(part);
     }
