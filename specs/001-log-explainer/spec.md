@@ -235,7 +235,8 @@ attack. The README's limitations section will say so.
   - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
   - the rest of an unquoted value with spaces, after its first word;
   - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
-  - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`;
+  - short flags and flags with one dash: `curl -u user:value`, `-p value`, `-storepass value`,
+    unless the value is hidden on another line of the log (2026-12-26, below);
   - names without a word from GR-001 (`_auth`), and names that end like a setting
     (`VAULT_SECRET_ID`);
   - a value after `::`, which joins the parts of a test's name, except in a workflow command
@@ -251,7 +252,18 @@ attack. The README's limitations section will say so.
   - a value without a known format whose separator or quotes are written for a URL
     (`DB_PASSWORD%3Dvalue`), added on 2026-12-26;
   - the part of an email address before a character written as a JSON escape: `jos\u00e9.silva@…`
-    shows `jos`, added on 2026-12-26.
+    shows `jos`, added on 2026-12-26;
+  - on the other lines of the log, a hidden value that is shorter than 8 characters, that is one
+    plain word (`postgres`), that looks like the name of a secret (`MY_SECRET_PASS`) or a reference
+    (`$MY_PASS`), or that is written there in URL encoding, in base64 or in another letter case,
+    added on 2026-12-26;
+  - on the other lines of the log, an unquoted value whose first word ends in `:`
+    (`password: abc: value`), a value in an object whose own name doesn't suggest a secret
+    (`secrets: {"npm": "value"}`), and the part after a user name (`credentials: user:value`), added
+    on 2026-12-26;
+  - on the other lines of the log, a value after `::add-mask::` with no quotes and more text after it
+    (`::add-mask::value && npm test`), because the runner takes the whole line as the value too,
+    added on 2026-12-26.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
@@ -266,6 +278,13 @@ attack. The README's limitations section will say so.
   session are paid for: a refusal that is sent again pays twice for the same answer. The length
   of the wait is checked in the API's documentation and written in spec 002's plan before its
   task (T17d) starts. Until that task is merged, the code still retries a refusal at once.
+- 2026-12-26 — _Is a value that was hidden on one line hidden on the others?_ Yes, when it has at
+  least 8 characters, so the model never sees it and the report can't quote it (GR-001, GR-002). The
+  exceptions are in the known misses above, and the exact rules in spec 002's plan, "Redaction".
+  _Why there are exceptions:_ a short value or a plain word, such as the password `postgres`, is
+  also a normal word of the log, and hiding it everywhere can hide the cause of the failure.
+  GR-002's "anything that was redacted" means the hidden places and the values that this rule
+  covers. Until its task (T25e of spec 002) is merged, the code hides only the first place.
 
 ## Open questions
 

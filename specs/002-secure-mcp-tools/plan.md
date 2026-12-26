@@ -282,9 +282,66 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
 - **Today's token after an encoded separator** is hidden whole too, as in `token\u003Dghs_…` and
   `token%3Dghs_…`. Without this, the letter or digit that ends the separator leaves `ghs_` and the
   app id visible. Any other secret after `%3D` is a known miss (spec 001, Clarifications).
-- **A value hidden once is hidden on every line,** with the same marker, when it has at least 8
-  characters: `curl -u deploy:<password>` showed a password that a variable's line had hidden.
-  Refused: shorter values, which would hide common words all over the log.
+- **A value hidden once is hidden on every line,** when it has at least 8 characters:
+  `curl -u deploy:<password>` showed a password that a variable's line had hidden. Refused: shorter
+  values, which would hide common words all over the log.
+  - It is hidden anywhere in the text, also inside a longer word, as in `-p<password>`. The rule
+    covers one text: one log, or one name in the list of failed runs.
+  - A place that a pattern finds keeps its own kind. Any other place gets the kind of the first line
+    where the value was hidden. Every hidden place counts in the report's numbers.
+  - **What counts as the value:** the text that a pattern hides, and also that text without its
+    quotes, without `Bearer`, `Basic` or `Token` before it, without the `.`, `,`, `;`, `)`, `]` or
+    `}` at its end, and only up to its first `&`, except after an unquoted `::add-mask::`. A quote or
+    an `&` around the value can be written as a JSON escape. When it is unclear where a value ends,
+    the long and the short form both count, because a password can end in `)`. The 8 characters are
+    code points, counted on each form without its quotes.
+  - **A list or an object** under a secret name: every item of the list counts too, and in the object
+    every value whose own name suggests a secret, so `"user":"deploy-bot"` stays visible elsewhere.
+    An `Authorization` header is hidden with what follows it, so its credentials count alone too.
+  - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
+    ends in `:`, as in `refresh token: Error: connect ECONNREFUSED`. Only the secrets inside the
+    phrase count, because the phrase is often the error itself. After `::add-mask::` it does count.
+  - **Left out, because they are not secrets and often explain the failure:** a word that means "no
+    value" (`undefined`, `********`), a word that looks like the name of a secret (capitals and
+    underscores, with at least one underscore), whatever the message says, and a reference to a
+    variable that is the whole value, with its name in capitals: `$NAME`, `${NAME}`, `$env:NAME`,
+    `%NAME%` or `${{ secrets.NAME }}`. A name after a bare `$` has digits only next to an underscore
+    (`$DB2_PASSWORD`), because `$X7K2M9QW` can be a password. This holds after `::add-mask::` too.
+    They stay hidden where a pattern hides them.
+  - **A plain word is left out too:** one word of at most 15 letters from `a` to `z`, all lower case,
+    all capitals, or with only a first capital. `POSTGRES_PASSWORD: postgres` would hide the word in
+    `role "postgres" does not exist`, and `Failed to get token: ECONNREFUSED` would hide the cause.
+    After `::add-mask::` a plain word is hidden on every line, because someone declared it a secret.
+    Refused: hiding every word, and hiding a word only when it stands alone, which still hides the
+    cause.
+  - A value is left out when it is one of these as it is written, or without its quotes and the
+    punctuation around it, so `postgres,` and `(expired)` are left out as `postgres` and `expired`
+    are. Then none of its forms count.
+  - **A private key** gives only the base64 lines of a key that has its `END` line, without the time
+    at their start. A key that is cut off hides the rest of the log, whose lines are normal text.
+  - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
+    is a date, and a marker.
+  - **The search compares the text itself, and its work has a limit.** Values are found by their
+    first 8 characters. Those that share them are sorted, so that a few comparisons find the right
+    one: every JWT with the same header starts the same, and comparing each one took over 25 seconds
+    for 20,000 of them. A usual 50 MB log stays within the 10 seconds of `tests/size.test.ts`, also
+    with a million different values, and the worst one ends in under 20 seconds, with an answer or at
+    the limit. Only a log written to be slow reaches it, such as many values with a very long common
+    start. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the caller gets
+    the error of any failed redaction, and the server keeps running (FR-010).
+  - **What the search returns:** places that cover every character of every copy of a value. One that
+    lies inside another can be left out, and places that overlap can be joined. A value shorter than
+    8 characters is an error of the caller, because skipping it would leak in silence.
+  - **The places** are those of the text after its color codes and invisible characters are removed.
+    A secret inside a larger hidden value keeps its own place, so that no value has a marker in it.
+    The places and their values never leave redaction: they are not in a `RedactedLog`, which the
+    cache keeps, in an error or in a log record.
+  - Refused: a search by hashes with no limit, which is long, hard to review, and took a text for a
+    value that it was not in a log written for that; one regular expression with every value, which
+    ran out of memory; and a limit that ignores the other values, which leaks in silence.
+  - T25k covers what JSON escapes still hide from this rule: a value with escapes inside it, on
+    either line, a value with a written `\n` right after it, and the base64 lines of a private key
+    that is written on one line with `\n`.
 
 ### Results
 
