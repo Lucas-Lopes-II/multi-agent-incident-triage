@@ -251,9 +251,14 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   as the `GITHUB_TOKEN` of Actions (GitHub's changelog, 2026-04-24 and 2026-10-02). The pattern
   becomes `ghs_` and 36 or more letters, digits, dots, dashes and underscores, which also covers
   the old form. The token is one `github-token`, counted once, with nothing of it left. The fake
-  secrets make both forms.
+  secrets make both forms. A dot right after the token, such as the final period of a sentence,
+  goes into the marker. Accepted: a real token ends in base64url, which has no dot, so nothing of
+  the token is left either way, and no test depends on where the marker ends.
 - **Email addresses** also count when the at sign is written `%40`, and when either part has
-  letters outside ASCII, such as `josé@example.com` or `max@bücher.de`.
+  letters, combining marks or digits outside ASCII, such as `josé@example.com` or
+  `max@bücher.de`. _Why marks:_ macOS and some tools write `é` as `e` and a combining accent, and
+  with letters alone that address would not match at all. Other forms of the at sign are known
+  misses (spec 001, Clarifications).
 - **The value after `::add-mask::`** is a secret on any line where it appears, such as a `set -x`
   trace or a step header that shows the script.
 - **JSON escapes don't hide a secret.** The characters around a secret also match in the forms
