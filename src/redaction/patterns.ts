@@ -22,20 +22,40 @@ export type SecretPattern = {
 // Already-redacted text, so a later pattern doesn't redact a marker again and count it twice.
 const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
 
+// JSON encoders write the characters around a secret as escapes: Gson's \u003d, \u003e and \u0026,
+// System.Text.Json's \u0022 and \u0027, and PHP's \/. JSON inside JSON adds more backslashes. An
+// escaped quote is a quote of its own, so \k<quote> closes a value only at one written the same way.
+const AFTER_JSON_ESCAPE = String.raw`(?<=\\u00(?:2[267]|3[DdEe]))`;
+const ESCAPED_QUOTE = String.raw`\\+u002[27]`;
+const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
+const DOUBLE_QUOTE = String.raw`(?:\\*"|\\+u0022)`;
+const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
+const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
+// The open repeats are of a class, because one of a group over megabytes fills V8's stack.
+const ASSIGNS = String.raw`(?:[:=]+(?:\\+u003d[:=]*){0,4}|(?:\\+u003d[:=]*){1,4})`;
+const ASSIGNS_OR_ARROW = String.raw`${ASSIGNS}(?:>|\\+u003e)?`;
+const SLASH = String.raw`\\*\/`;
+
 // The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
 // \t), the end of the log or the next field. A lone comma is not an end, because a password can
 // hold one.
-const VALUE_END = String.raw`(?:\\+[nrt]|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,\\*["']|&)`;
+const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|&|\\+u0026)`;
 
 const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
 // A marker that is the whole value, alone or after "Bearer", or a URL's password with the host after
 // "@". One with other text after it may have the rest of a secret there.
-const NOT_ONLY_A_MARKER = String.raw`(?!b?\\*["']?(?:${AUTH_SCHEME}[ \t]+)?\[REDACTED:[a-z-]+\](?:@|${VALUE_END}))`;
+const NOT_ONLY_A_MARKER = String.raw`(?!b?(?:${ESCAPED_QUOTE}|\\*["']?)(?:${AUTH_SCHEME}[ \t]+)?\[REDACTED:[a-z-]+\](?:@|${VALUE_END}))`;
 
 // An escape written as text, such as \n, \t or \u003c. A name can start right after one.
-const WRITTEN_ESCAPE = String.raw`\\(?:[nrt]|u[0-9a-f]{4}|x[0-9a-f]{2})`;
+const WRITTEN_ESCAPE = String.raw`\\(?:[nrt]|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2})`;
 const AFTER_ESCAPE = `(?<=${WRITTEN_ESCAPE})`;
+
+// Where a word starts when only `characters` can be in it. The letters of a JSON escape before it,
+// such as "u003d", are not a part of it.
+function wordStart(characters: string): string {
+  return String.raw`(?:(?<![${characters}])(?!(?<=\\)u00(?:2[267]|3[DdEe]))|${AFTER_JSON_ESCAPE})`;
+}
 
 const SECRET_NAME = [
   'password',
@@ -53,7 +73,7 @@ const SECRET_NAME = [
 
 // "pass" as the whole name, too. In capitals it needs a quote or "=" after it, because Go reports a
 // test as "--- PASS: TestLogin".
-const SECRET_NAME_OR_PASS = String.raw`${SECRET_NAME}|(?:(?<![a-z0-9_.-])|${AFTER_ESCAPE})(?-i:[Pp]ass|PASS(?=\\*["']|[ \t]*=))(?![a-z0-9_.-])`;
+const SECRET_NAME_OR_PASS = String.raw`${SECRET_NAME}|(?:(?<![a-z0-9_.-])|${AFTER_ESCAPE})(?-i:[Pp]ass|PASS(?=${QUOTE}|[ \t]*${EQUALS}))(?![a-z0-9_.-])`;
 
 // Names that end like these hold a path, a name or a setting, not a secret: TOKEN_FILE,
 // SECRET_NAME, --api-key-path, --password-stdin.
@@ -73,22 +93,23 @@ const NOT_A_FILE_LINE = String.raw`(?![A-Za-z0-9_.-]*\.(?:[cm]?[jt]sx?|go|py|rb|
 // method's name, it could also be a setting such as Config.dbPassword:12345.
 const NOT_A_METHOD_LINE =
   String.raw`(?!(?:[a-z0-9_]{1,60}\.){0,20}(?-i:[A-Z])[a-z0-9_]{0,200}\.` +
-  String.raw`(?![a-z0-9_]*?(?:${SECRET_NAME}))(?-i:[a-z])[a-z0-9_]{0,200}:\d{1,5}(?:->|[\s),]|$))`;
+  String.raw`(?![a-z0-9_]*?(?:${SECRET_NAME}))(?-i:[a-z])[a-z0-9_]{0,200}:\d{1,5}(?:-(?:>|\\+u003e)|[\s),]|$))`;
 
 // "pass: 12, fail: 3" counts tests. It needs another count next to it, since a password can be a
 // number too.
-const OTHER_COUNT = String.raw`\b(?:fail(?:ed|s|ures?)?|skip(?:ped|s)?|errors?|total|todo|tests)(?:\\*["'])?[ \t]{0,3}[:=][ \t]{0,3}`;
-const PASS_COUNT = String.raw`pass(?:\\*["'])?[ \t]{0,3}[:=][ \t]{0,3}\d{1,6}`;
+const OTHER_COUNT = String.raw`(?:\b|${AFTER_JSON_ESCAPE})(?:fail(?:ed|s|ures?)?|skip(?:ped|s)?|errors?|total|todo|tests)${QUOTE}?[ \t]{0,3}${COLON_OR_EQUALS}[ \t]{0,3}`;
+const PASS_COUNT = String.raw`pass${QUOTE}?[ \t]{0,3}${COLON_OR_EQUALS}[ \t]{0,3}\d{1,6}`;
+const BETWEEN_COUNTS = String.raw`(?:[^a-z0-9\r\n]|\\+u00(?:2[267]|3[de])){1,8}`;
 const NOT_A_TEST_COUNT =
-  String.raw`(?!${PASS_COUNT}[^a-z0-9\r\n]{1,8}${OTHER_COUNT}\d)` +
-  String.raw`(?!(?<=${OTHER_COUNT}\d{1,6}[^a-z0-9\r\n]{1,8})${PASS_COUNT}${VALUE_END})`;
+  String.raw`(?!${PASS_COUNT}${BETWEEN_COUNTS}${OTHER_COUNT}\d)` +
+  String.raw`(?!(?<=${OTHER_COUNT}\d{1,6}${BETWEEN_COUNTS})${PASS_COUNT}${VALUE_END})`;
 
 // PWD is also the shell's current folder.
-const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*[:=][ \t]*["']?(?:[\/~]|[a-z]:[\\\/]))`;
+const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*${COLON_OR_EQUALS}[ \t]*(?:["']|${ESCAPED_QUOTE})?(?:${SLASH}|~|[a-z]:[\\\/]))`;
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*')`;
+const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
 const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
@@ -96,23 +117,25 @@ const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 // It has only capitals and underscores, and comes after ": " (or in a list there), never after "=".
 // A quoted name needs a message without other quotes before it: {"type":"required","password": "…"}
 // is not such a message.
-const MISSING = String.raw`(?:missing|required|not[ ]set)\b`;
+const MISSING = String.raw`(?:\b|${AFTER_JSON_ESCAPE})(?:missing|required|not[ ]set)\b`;
 const VARIABLE_NAME = '(?-i:(?:[A-Z]{1,40}_){1,10}[A-Z]{1,40})';
 const NOT_A_MISSING_NAME =
-  String.raw`(?!(?<=\b${MISSING}[^\r\n:=]{0,80}:[ ])${VARIABLE_NAME}\.?${VALUE_END})` +
-  String.raw`(?!(?<=\b${MISSING}[^\r\n:="']{0,80}:[ ])\\*["']${VARIABLE_NAME}\\*["']\.?${VALUE_END})` +
-  String.raw`(?!(?<=:[ ])(?:\\*["'])?${VARIABLE_NAME}(?:\\*["'])?[ ](?:(?:is|was|are)[ ])?${MISSING})`;
-const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=\b${MISSING}[^\r\n:="']{0,80}:[ ][^\r\n:=]{0,400})\\*["']${VARIABLE_NAME}\\*["'])`;
+  String.raw`(?!(?<=${MISSING}[^\r\n:=]{0,80}:[ ])${VARIABLE_NAME}\.?${VALUE_END})` +
+  String.raw`(?!(?<=${MISSING}[^\r\n:="']{0,80}:[ ])${QUOTE}${VARIABLE_NAME}${QUOTE}\.?${VALUE_END})` +
+  String.raw`(?!(?<=:[ ])${QUOTE}?${VARIABLE_NAME}${QUOTE}?[ ](?:(?:is|was|are)[ ])?${MISSING})`;
+const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=${MISSING}[^\r\n:="']{0,80}:[ ][^\r\n:=]{0,400})${QUOTE}${VARIABLE_NAME}${QUOTE})`;
 
 // The quote that closes a value is not an escaped one, nor one right after ": ", which opens another
 // value. It has none of these after it:
 // - a letter, a digit or another quoted text, which the shell joins to the value, unless it is part
 //   of an escape written as text, as in 'value'\nError;
 // - ": " and a quote, as in "{"api_key": "…"}", where a name would be taken for the value;
-// - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value.
+// - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value. The
+//   escaped forms end in 7, the last digit of \u0027.
 const CLOSING_QUOTE =
-  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?)\k<quote>` +
-  String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|[ \t]*[:=]+>?[ \t]*b?\\*["']|\\+''|\\*"'\\*")`;
+  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?|(?<!\\)\k<quote>\\+\k<quote>(?<=7)|\k<quote>${DOUBLE_QUOTE}(?=\\+u0027(?:${DOUBLE_QUOTE}\\+u0027|[^\s\\"',;:)\]}&|]))|(?<!\k<quote>${DOUBLE_QUOTE})(?:\k<quote>${DOUBLE_QUOTE}){2}(?=\\+u0027))\k<quote>` +
+  String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|${ESCAPED_QUOTE}[a-z0-9]|[ \t]*${ASSIGNS_OR_ARROW}[ \t]*b?${QUOTE}` +
+  String.raw`|\\+''|\\+\k<quote>\k<quote>(?<=7)|${DOUBLE_QUOTE}(?:'|\k<quote>(?<=7))${DOUBLE_QUOTE})`;
 
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`;
@@ -124,16 +147,16 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=${CLOSING_QUOTE
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>\\*["'])(?:[^\r\n]*?${CLOSING_QUOTE}|[^\r\n]*)` +
-  String.raw`|(?:[{[(]|\S*[:=>{[(](?=[ \t])|\S+(?=[ \t]+[:=]))[^\r\n]*|\S+)`;
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?${CLOSING_QUOTE}|[^\r\n]*)` +
+  String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
 
 // What comes between a name and its value. "::" is not a separator, because it joins the parts of
 // a test's name (test_token.py::test_refresh), except in ::set-output name=token::value.
 const SEPARATOR =
-  String.raw`(?:(?<=\bname=[A-Za-z0-9_.-]{1,100})::` +
-  String.raw`|(?:\\*["'])?[ \t]*(?!::)[:=]+>?[ \t]*(?![:=>\s]))`;
+  String.raw`(?:(?<=\bname${EQUALS}[A-Za-z0-9_.-]{1,100})::` +
+  String.raw`|${QUOTE}?[ \t]*(?!::)${ASSIGNS_OR_ARROW}[ \t]*(?![:=>\s]|(?:\\{1,2}|\\{4})u003[de]))`;
 
 // "Bearer" and the like stay visible, and only the credential after them is replaced.
 const AUTH_NAME = '(?:proxy-)?authorization';
@@ -141,10 +164,10 @@ const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ON
 
 // The web's URLs often have a port and then an "@": http://localhost:4873/@types/node. In other
 // URLs, such as postgres://app:12/rest@db, the same shape is more likely a password.
-const NOT_A_WEB_PORT = String.raw`(?!(?<=https?:\/\/[^\s:\/]*:)\d{1,5}[\/?#])`;
+const NOT_A_WEB_PORT = String.raw`(?!(?<=https?:${SLASH}${SLASH}[^\s:\/]*:)\d{1,5}(?:${SLASH}|[?#]))`;
 
 // In compact JSON, the next field comes right after the port: "redis://localhost:6379","email":…
-const NOT_A_PORT_IN_JSON = String.raw`(?!\d{1,5}(?:\/[^\s"'@:]*)?\\*["'][\])}]{0,8},[{[(]{0,8}\\*["'])`;
+const NOT_A_PORT_IN_JSON = String.raw`(?!\d{1,5}(?:${SLASH}[^\s"'@:]*?)?${QUOTE}[\])}]{0,8},[{[(]{0,8}${QUOTE})`;
 
 // The code units of `property` outside ASCII, as the ranges of a class without the u flag, and
 // every surrogate, which is half of a character outside the BMP. With the u flag, [\p{L}] matches one
@@ -184,19 +207,19 @@ const MASK_COMMAND = String.raw`(?:::add-mask::|##\[add-mask\])`;
 // closed. So it comes after a space or punctuation, and only whole quoted texts and apostrophes are
 // between it and the command. One with nothing but spaces after it is the first of the line. The
 // limits keep a line with many commands fast. When no quote is found, the whole line is hidden.
-const NO_QUOTES = String.raw`[^"'\r\n]{0,200}`;
-const QUOTED_TEXT = String.raw`(?:"[^"\r\n]{0,200}"|'[^'\r\n]{0,200}'|(?<=[a-z])'(?=[a-z]))`;
-const QUOTE_OPENS = String.raw`(?:^|[\s=:,;([{<>|&$"'\`]|\bb)(?<quote>\\*["'])`;
+const NO_QUOTES = String.raw`(?:[^"'\r\n\\]|\\(?!u002[27])){0,200}`;
+const QUOTED_TEXT = String.raw`(?:"[^"\r\n]{0,200}"|'[^'\r\n]{0,200}'|\\+u0022${NO_QUOTES}\\+u0022|\\+u0027${NO_QUOTES}\\+u0027|(?<=[a-z])(?:'|\\+u0027)(?=[a-z]))`;
+const QUOTE_OPENS = String.raw`(?:^|[\s=:,;([{<>|&$"'\`]|\bb|${AFTER_ESCAPE})(?<quote>${QUOTE})`;
 const OPEN_QUOTE =
   String.raw`(?<=${QUOTE_OPENS}(?:` +
-  String.raw`(?=\S)${NO_QUOTES}(?:${QUOTED_TEXT}${NO_QUOTES}){0,5}?|(?<!["']${NO_QUOTES}["'])[ \t]{1,20})${MASK_COMMAND})`;
+  String.raw`(?=\S)${NO_QUOTES}(?:${QUOTED_TEXT}${NO_QUOTES}){0,5}?|(?<!${QUOTE}${NO_QUOTES}${QUOTE})[ \t]{1,20})${MASK_COMMAND})`;
 const NO_OPEN_QUOTE = `(?!${OPEN_QUOTE.replace('?<quote>', '?:')})`;
 
 // What stays visible after the command, when it is the whole value: nothing, a word that says
 // there is no value, or a marker.
 const KEPT_MASKED_VALUE = String.raw`[ \t]*(?:(?:${NO_VALUE}|\[REDACTED:[a-z-]+\])[ \t]*)?`;
 const LINE_END = String.raw`(?:[\r\n]|$)`;
-const NOT_KEPT_IN_QUOTES = String.raw`(?!${KEPT_MASKED_VALUE}(?:${LINE_END}|\k<quote>(?:\\*["'\])}]){0,8}(?:[\s,;&|]|\\+[nrt]|$)))`;
+const NOT_KEPT_IN_QUOTES = String.raw`(?!${KEPT_MASKED_VALUE}(?:${LINE_END}|\k<quote>(?:\\*["'\])}]|${ESCAPED_QUOTE}){0,8}(?:[\s,;&|]|\\+(?:[nrt]|u0026)|$)))`;
 
 // At least `min` characters from `chars`, as {min} then *, never {min,}: V8 runs out of
 // backtracking stack when a {min,} repeat runs over a few megabytes, and redaction fails.
@@ -254,8 +277,8 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // echo "::add-mask::a value" && …, with no other quote in the value. In "::add-mask::TOKEN=value",
     // the patterns below would take the closing quote too. An email address keeps its own kind.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]*(?:@|%40)[^\s"':]*["'])` +
-        String.raw`(?<secret>[^"'\r\n]+)(?<!\\)(?=${CLOSING_QUOTE})`,
+      String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]*(?:@|%40)[^\s"':]*?${QUOTE})` +
+        String.raw`(?<secret>[^"'\r\n]{1,200}?)(?=${CLOSING_QUOTE})`,
       'gi',
     ),
   },
@@ -267,9 +290,9 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // "Authorization":["Bearer …"], up to the "]", since the list can hold several credentials or
     // name the header again, as Node does: authorization: [ 'Authorization', 'Bearer …' ].
     regex: new RegExp(
-      String.raw`${AUTH_NAME}(?:\\*["'])?[ \t]*[:=]+>?[ \t]*\[[ \t]*b?\\*["'](?:${AUTH_SCHEME}[ \t]+){0,3}` +
-        String.raw`(?![\s\\"']|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]\\*["'][ \t]*\])` +
-        String.raw`(?<secret>[^\r\n]+?(?=\\*["'][ \t]*\])|[^\r\n]+)`,
+      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*\[[ \t]*b?${QUOTE}(?:${AUTH_SCHEME}[ \t]+){0,3}` +
+        String.raw`(?![\s\\"']|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]${QUOTE}[ \t]*\])` +
+        String.raw`(?<secret>[^\r\n]+?(?=${QUOTE}[ \t]*\])|[^\r\n]+)`,
       'gi',
     ),
   },
@@ -277,15 +300,15 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // "Authorization": "Bearer …", and ['Authorization', 'Bearer …']
     regex: new RegExp(
-      String.raw`${AUTH_NAME}(?:(?:\\*["'])?[ \t]*[:=]+>?|\\*["'][ \t]*,)[ \t]*b?(?<quote>\\*["'])${AUTH_SECRET_START}${SECRET_TO_CLOSING_QUOTE}`,
+      String.raw`${AUTH_NAME}(?:${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}|${QUOTE}[ \t]*,)[ \t]*b?(?<quote>${QUOTE})${AUTH_SECRET_START}${SECRET_TO_CLOSING_QUOTE}`,
       'gi',
     ),
   },
   {
     kind: 'authorization-header',
-    // curl -H "Authorization: Bearer …"
+    // curl -H "Authorization: Bearer …". An empty one in escaped quotes is left to the next pattern.
     regex: new RegExp(
-      String.raw`(?<!\\)(?<quote>\\*["'])${AUTH_NAME}[ \t]*[:=]+[ \t]*${AUTH_SECRET_START}${SECRET_TO_CLOSING_QUOTE}`,
+      String.raw`(?<!\\)(?<quote>${QUOTE})${AUTH_NAME}[ \t]*${ASSIGNS}[ \t]*${AUTH_SECRET_START}(?!(?=\\+u)\k<quote>)${SECRET_TO_CLOSING_QUOTE}`,
       'gi',
     ),
   },
@@ -293,7 +316,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // Authorization: Bearer …, and Go's map[Authorization:[Bearer …]]
     regex: new RegExp(
-      String.raw`${AUTH_NAME}(?:\\*["'])?[ \t]*[:=]+>?[ \t]*(?:\[[ \t]*)?(?!\\*["']|\[)${AUTH_SECRET_START}(?<secret>[^\r\n]+)`,
+      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*(?:\[[ \t]*)?(?!${QUOTE}|\[)${AUTH_SECRET_START}(?<secret>[^\r\n]+)`,
       'gi',
     ),
   },
@@ -307,8 +330,8 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // The password ends at the last "@" before a space or the next "://", since people forget to
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
-      String.raw`:\/\/(?<=[a-z][a-z0-9+._-]*:\/\/)[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
-        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!\/\/)[^\s:]*)*)@`,
+      String.raw`:${SLASH}${SLASH}(?<=[a-z][a-z0-9+._-]*:${SLASH}${SLASH})[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
+        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)@`,
       'gi',
     ),
   },
@@ -317,7 +340,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // 'NAME=a value with spaces', as "set -x" prints it, and '--from-literal=name=value'. The quote
     // opens before the name, so the value goes to the closing one.
     regex: new RegExp(
-      String.raw`(?<!\\)(?<quote>\\*["'])(?:[A-Za-z0-9_.-]+=)?${nameWith(SECRET_NAME_OR_PASS, NOT_A_FOLDER)}=` +
+      String.raw`(?<!\\)(?<quote>${QUOTE})(?:[A-Za-z0-9_.-]+${EQUALS})?${nameWith(SECRET_NAME_OR_PASS, NOT_A_FOLDER)}${EQUALS}` +
         String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}${SECRET_TO_CLOSING_QUOTE}`,
       'gi',
     ),
@@ -326,17 +349,18 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'secret-variable',
     // NAME=value, NAME: value, "name": "value", "name" => "value" and --name=value.
     regex: new RegExp(
-      String.raw`(?<![A-Za-z0-9_.-])${nameWith(SECRET_NAME_OR_PASS, NOT_A_FILE_LINE + NOT_A_METHOD_LINE + NOT_A_FOLDER + NOT_A_TEST_COUNT)}` +
+      String.raw`${wordStart('A-Za-z0-9_.-')}${nameWith(SECRET_NAME_OR_PASS, NOT_A_FILE_LINE + NOT_A_METHOD_LINE + NOT_A_FOLDER + NOT_A_TEST_COUNT)}` +
         String.raw`${SEPARATOR}${NOT_A_MISSING_NAME}${SECRET_VALUE}`,
       'gi',
     ),
   },
   {
     kind: 'secret-variable',
-    // --name value. What starts with "-" is the next flag, and "|", "<", ">" or "&" is the shell's.
+    // --name value. What starts with "-" is the next flag, and "|", "<", ">" or "&" is the shell's,
+    // but not \&, which JSON writes with three backslashes.
     // The search finds "--" first and only then checks what is before it, which is much faster.
     regex: new RegExp(
-      String.raw`--(?<=(?:(?<![A-Za-z0-9_.-])|${AFTER_ESCAPE})--)${nameWith(SECRET_NAME)}[ \t]+(?![-|<>&\s])${SECRET_VALUE}`,
+      String.raw`--(?<=(?:(?<![A-Za-z0-9_.-])|${AFTER_ESCAPE})--)${nameWith(SECRET_NAME)}[ \t]+(?![-|<>&\s]|(?:\\{1,2}|\\{4})u00(?:26|3e))${SECRET_VALUE}`,
       'gi',
     ),
   },
@@ -346,8 +370,8 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // Kubernetes print settings, and ParameterKey=DbPassword,ParameterValue=… The second field can
     // have any name that ends in "value".
     regex: new RegExp(
-      String.raw`(?:name|key)(?:\\*["'])?[ \t]*[:=][ \t]*(?:b?\\*["'])?${nameWith(`${SECRET_NAME_OR_PASS}|authorization`)}` +
-        String.raw`(?:\\*["'])?(?:[ \t]*[,;][^\r\n{}]{0,100}?|[ \t]+[a-z_]{0,40}?)value(?:\\*["'])?[ \t]*[:=][ \t]*(?=\S)${SECRET_VALUE}`,
+      String.raw`(?:name|key)${QUOTE}?[ \t]*${COLON_OR_EQUALS}[ \t]*(?:b?${QUOTE})?${nameWith(`${SECRET_NAME_OR_PASS}|authorization`)}` +
+        String.raw`${QUOTE}?(?:[ \t]*[,;][^\r\n{}]{0,100}?|[ \t]+[a-z_]{0,40}?)value${QUOTE}?[ \t]*${COLON_OR_EQUALS}[ \t]*(?=\S)${SECRET_VALUE}`,
       'gi',
     ),
   },
@@ -357,8 +381,8 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // only at the start, since 'password', 'email' can also be a list of fields. A "value" field that
     // the pattern above has checked is not an item of a list.
     regex: new RegExp(
-      String.raw`(?<!\\)(?:(?<=[[(][ \t]{0,4})b?|(?=\\*["'][a-z0-9_.]*-))(?<name>\\*["'])${nameWith(SECRET_NAME)}\k<name>` +
-        String.raw`(?:[ \t]*,[ \t]*|[ \t]+)(?=b?\\*["'])(?!\\*["'][a-z_]{0,40}value\\*["'][ \t]*:[ \t]*(?:\[REDACTED:|null\b|\\*"\\*"))${NOT_A_MISSING_NAME_IN_A_LIST}${SECRET_VALUE}`,
+      String.raw`(?<!\\)(?:(?<=[[(][ \t]{0,4})b?|(?=${QUOTE}[a-z0-9_.]*-))(?<name>${QUOTE})${nameWith(SECRET_NAME)}\k<name>` +
+        String.raw`(?:[ \t]*,[ \t]*|[ \t]+)(?=b?${QUOTE})(?!${QUOTE}[a-z_]{0,40}value${QUOTE}[ \t]*:[ \t]*(?:\[REDACTED:|null\b|${DOUBLE_QUOTE}{2}))${NOT_A_MISSING_NAME_IN_A_LIST}${SECRET_VALUE}`,
       'gi',
     ),
   },
@@ -367,19 +391,18 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // "git@" is the user of every SSH remote (git@github.com), not a person. The address ends before
     // a number from another script, such as a footnote's "²", which the domain can't hold.
     regex: new RegExp(
-      String.raw`(?<![${EMAIL_CHARACTER}._%+-])(?!git@)[${EMAIL_CHARACTER}._%+-]+${AT_SIGN}` +
+      String.raw`${wordStart(`${EMAIL_CHARACTER}._%+-`)}(?!git@)[${EMAIL_CHARACTER}._%+-]+${AT_SIGN}` +
         String.raw`[${EMAIL_CHARACTER}-]+(?:\.[${EMAIL_CHARACTER}-]+)*\.[${TOP_LEVEL_DOMAIN_CHARACTER}]{2,}(?![${TOP_LEVEL_DOMAIN_CHARACTER}0-9_])`,
       'g',
     ),
   },
   {
     kind: 'masked-value',
-    // Any other value: after an open quote, up to the closing one, or else up to the end of the line.
-    // It comes after the patterns above, which need the text around the command:
-    // https://user:password::add-mask::@host. Without an open quote, \k<quote> is empty. It is one
-    // pattern, so that the first command of a line hides the others: each would look for its quote.
+    // Any other value, up to the closing quote or else the end of the line. It comes after the patterns
+    // above, which need the text around it: https://user:password::add-mask::@host. Without an open
+    // quote, \k<quote> is empty. One pattern, so that the first command of a line hides the others.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?<!\\u002[27]${NO_QUOTES}${MASK_COMMAND})(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
+      String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
         String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?=${CLOSING_QUOTE})|[^\r\n]+)`,
       'gi',
     ),

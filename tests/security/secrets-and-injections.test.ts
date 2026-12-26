@@ -304,10 +304,9 @@ describe('security: masked values and JSON escapes', () => {
 
     const { all, perTool } = await callEveryTool(server.client, 'REDACTED');
 
-    const { records, model } = server;
-    const everything = JSON.stringify([all, records, model.requests]);
+    const sent = [all, server.records, server.model.requests];
     for (const part of [secret, token.slice(0, 12), ...token.split('.')]) {
-      expect(everything).not.toContain(part);
+      expect(JSON.stringify(sent)).not.toContain(part);
     }
     // Each text did come back, from every tool: its marker, and what is after it.
     for (const result of perTool) {
