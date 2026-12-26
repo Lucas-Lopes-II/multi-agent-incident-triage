@@ -205,9 +205,10 @@ const MASK_COMMAND = String.raw`(?:::add-mask::|##\[add-mask\])`;
 
 // A quote that is still open where the command starts. In `echo "a" ::add-mask::…`, both have
 // closed. So it comes after a space or punctuation, and only whole quoted texts and apostrophes are
-// between it and the command. One with nothing but spaces after it is the first of the line. The
-// limits keep a line with many commands fast. When no quote is found, the whole line is hidden.
-const NO_QUOTES = String.raw`(?:[^"'\r\n\\]|\\(?!u002[27])){0,200}`;
+// between it and the command. One with nothing but spaces after it is the first of the line. When no
+// quote is found, the whole line is hidden. The limits keep a line with many commands fast. So does
+// \(?!\*u…): all the backslashes of an escaped quote are its own, so there is one way to read them.
+const NO_QUOTES = String.raw`(?:[^"'\r\n\\]|\\(?!\\*u002[27])){0,200}`;
 const QUOTED_TEXT = String.raw`(?:"[^"\r\n]{0,200}"|'[^'\r\n]{0,200}'|\\+u0022${NO_QUOTES}\\+u0022|\\+u0027${NO_QUOTES}\\+u0027|(?<=[a-z])(?:'|\\+u0027)(?=[a-z]))`;
 const QUOTE_OPENS = String.raw`(?:^|[\s=:,;([{<>|&$"'\`]|\bb|${AFTER_ESCAPE})(?<quote>${QUOTE})`;
 const OPEN_QUOTE =
@@ -277,7 +278,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // echo "::add-mask::a value" && …, with no other quote in the value. In "::add-mask::TOKEN=value",
     // the patterns below would take the closing quote too. An email address keeps its own kind.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]*(?:@|%40)[^\s"':]*?${QUOTE})` +
+      String.raw`${MASK_COMMAND}(?<=${QUOTE_OPENS}${MASK_COMMAND})${NOT_KEPT_IN_QUOTES}(?![^\s"':@%]{0,200}(?:@|%40)[^\s"':]*?${QUOTE})` +
         String.raw`(?<secret>[^"'\r\n]{1,200}?)(?=${CLOSING_QUOTE})`,
       'gi',
     ),
