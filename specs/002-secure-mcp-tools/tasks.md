@@ -430,6 +430,12 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - Each `explain_job` call in the results file has its model calls: the model, input and output
     tokens, cost, latency and attempt. Never the prompt or the answer.
   - Refs: NFR-005.
+- [ ] **T25k · Hidden values in JSON escapes** —
+      `fix(001): hide a redacted value in JSON escapes on every line`
+  - A value that T25e hides on every line is also hidden there when one of the two places writes it
+    with JSON escapes, such as `\u0026` for `&` or `\"` for `"`, in both directions. The rare forms
+    that T25d's review left open are settled in this task's spec pull request, before its code.
+  - Refs: spec 001 GR-001, GR-002; GR-001.
 
 ### The first run
 

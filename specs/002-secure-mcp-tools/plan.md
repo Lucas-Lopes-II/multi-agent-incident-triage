@@ -282,9 +282,40 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
 - **Today's token after an encoded separator** is hidden whole too, as in `token\u003Dghs_…` and
   `token%3Dghs_…`. Without this, the letter or digit that ends the separator leaves `ghs_` and the
   app id visible. Any other secret after `%3D` is a known miss (spec 001, Clarifications).
-- **A value hidden once is hidden on every line,** with the same marker, when it has at least 8
-  characters: `curl -u deploy:<password>` showed a password that a variable's line had hidden.
-  Refused: shorter values, which would hide common words all over the log.
+- **A value hidden once is hidden on every line,** when it has at least 8 characters:
+  `curl -u deploy:<password>` showed a password that a variable's line had hidden. Refused: shorter
+  values, which would hide common words all over the log.
+  - It is hidden anywhere in the text, also inside a longer word, as in `-p<password>`. The rule
+    covers one text: one log, or one name in the list of failed runs.
+  - A place that a pattern finds keeps its own kind. Any other place gets the kind of the first line
+    where the value was hidden. Every hidden place counts in the report's numbers.
+  - **What counts as the value:** the text that a pattern hides, and also that text without its
+    quotes, without `Bearer`, `Basic` or `Token` before it, without the `,`, `;`, `)`, `]` or `}` at
+    its end, and only up to its first `&`. In a list or an object, each secret inside it counts too.
+    When it is unclear where a value ends, the long and the short form both count, because a password
+    can end in `)`. The 8 characters are code points, counted on each form without its quotes.
+  - **Left out, because they are not secrets and often explain the failure:** a word that means "no
+    value" (`undefined`, `********`), the name of a missing secret (spec 001, Clarifications,
+    2026-12-02), and a reference to a variable that is the whole value, with its name in capitals:
+    `$NAME`, `${NAME}`, `$env:NAME`, `%NAME%` or `${{ secrets.NAME }}`. This holds after
+    `::add-mask::` too. They stay hidden where a pattern hides them.
+  - **A plain word is left out too:** one word of at most 15 letters from `a` to `z`, all lower case,
+    all capitals, or with only a first capital. `POSTGRES_PASSWORD: postgres` would hide the word in
+    `role "postgres" does not exist`, and `Failed to get token: ECONNREFUSED` would hide the cause.
+    After `::add-mask::` a plain word is hidden on every line, because someone declared it a secret.
+    A value is compared with both lists without its quotes and the punctuation at its end, so
+    `postgres,` is left out as `postgres` is. Refused: hiding every word, and hiding a word only when
+    it stands alone, which still hides the cause.
+  - **A private key** gives only the base64 lines of a key that has its `END` line, without the time
+    at their start. A key that is cut off hides the rest of the log, whose lines are normal text.
+  - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
+    is a date, and a marker.
+  - **No limit on the number of values.** The time grows with the size of the log, not with the
+    number or the length of its values: the worst 50 MB log takes under 20 seconds, and the usual one
+    stays within the 10 seconds of `tests/size.test.ts`. Refused: a limit that ignores the other
+    values, which leaks in silence, and one that refuses the log. If redaction can't finish, the log
+    is not used (GR-003 of spec 001), and the server keeps running (FR-010).
+  - The same value written with JSON escapes on the other line comes in its own task (T25k).
 
 ### Results
 
