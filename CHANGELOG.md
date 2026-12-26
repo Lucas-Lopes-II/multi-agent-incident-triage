@@ -56,6 +56,10 @@ What changed for people who use this project, newest first. The format follows
   a name such as `token:` it was counted twice.
 - Redaction finds an email address written with `%40`, as in a URL, and one with letters, combining
   accents or digits outside ASCII, such as `josé@example.com` or `max@bücher.de`.
+- Redaction hides the value after `::add-mask::`, also in a `set -x` trace and in a step header, as a
+  `masked-value`.
+- Redaction finds a secret when a JSON encoder wrote the characters around it as `\u003d`, `\u0022`,
+  `\u0026`, `\u0027`, `\u003e` or `\/`, and GitHub's current installation token after `%3D`.
 
 ### Fixed
 

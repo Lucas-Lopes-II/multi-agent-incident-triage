@@ -388,11 +388,14 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     email address written with `%40`, or with letters, combining marks or digits outside ASCII,
     is redacted. The fake secrets make both token forms (plan, "Redaction").
   - Refs: spec 001 GR-001; GR-001.
-- [ ] **T25d · Masked values and JSON escapes** —
+- [x] **T25d · Masked values and JSON escapes** —
       `fix(001): redact masked values and JSON-escaped secrets`
-  - The value after `::add-mask::` is redacted, also in a `set -x` trace and in a step header. A
-    secret stays hidden when an encoder writes the characters around it as `\u003d`, `\u0022`,
-    `\u0026` or `\/` (Gson, System.Text.Json, PHP).
+  - The value after `::add-mask::` is a `masked-value`, also in a `set -x` trace and in a step
+    header, in any letter case and in the old form `##[add-mask]`. A secret stays hidden when an
+    encoder writes the characters around it as `\u003d`, `\u0022`, `\u0026`, `\u0027`, `\u003e` or
+    `\/` (Gson, System.Text.Json, PHP), and an escaped line shows what its plain form shows.
+    Today's token is hidden whole after `\u003D` and `%3D` too (plan, "Redaction").
+  - The README lists the two new known misses.
   - Refs: spec 001 GR-001; GR-001.
 - [ ] **T25e · Hidden on every line** — `fix(001): hide a redacted value on every line`
   - A value of 8 characters or more that redaction hid on one line is hidden on every other line,

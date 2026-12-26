@@ -286,6 +286,38 @@ describe("security: today's GitHub token and the new email forms", () => {
   });
 });
 
+describe('security: masked values and JSON escapes', () => {
+  it('GR-001: every tool, record and model request has a marker in their place', async () => {
+    const secret = fakeSecrets.password();
+    const token = fakeSecrets.githubInstallationToken(50);
+    // Each is a line of the log and a name too, with the part of it that stays.
+    const texts = [
+      [`Run echo "::add-mask::a ${secret}" && npm test`, '" && npm test'],
+      [`+ echo '##[Add-Mask]${secret}' && ls`, "' && ls"],
+      [`["DB_PASSWORD\\u003d${secret}","CI\\u003d1"]`, '","CI\\u003d1"]'],
+      [`"mysql:\\/\\/root:${secret}@db:3306\\/app"`, '@db:3306\\/app"'],
+      [`?token%3D${token}&x=1`, '&x=1'],
+    ] as const;
+    const planted = texts.map(([text]) => text);
+    const report = reportCiting([1, 2, 3, 4, 5], 'See the cited lines.');
+    const server = await connectWith(planted.join('\n'), planted, report);
+
+    const { all, perTool } = await callEveryTool(server.client, 'REDACTED');
+
+    const sent = [all, server.records, server.model.requests];
+    for (const part of [secret, token.slice(0, 12), ...token.split('.')]) {
+      expect(JSON.stringify(sent)).not.toContain(part);
+    }
+    // Each text did come back, from every tool: its marker, and what is after it.
+    for (const result of perTool) {
+      for (const [, kept] of texts) {
+        const written = JSON.stringify(`]${kept}`).slice(1, -1);
+        expect([result].flat().map(textOf).join('')).toContain(written);
+      }
+    }
+  });
+});
+
 describe('security: instructions in the logs and in the names', () => {
   it('spec 001 injection cases: the instruction comes back only under untrusted', async () => {
     const cases = await casesTagged('injection');

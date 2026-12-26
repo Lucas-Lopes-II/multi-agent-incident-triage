@@ -77,6 +77,20 @@ const plants: Record<SecretKind, () => Plant> = {
       count: 1,
     };
   },
+  'masked-value': () => {
+    const traced = fakeSecrets.password();
+    const escaped = fakeSecrets.password();
+    const inHeader = `${fakeSecrets.password()} ${fakeSecrets.password()}`;
+    return {
+      lines: [
+        `+ echo '::add-mask::${traced}'`,
+        `##[group]Run echo "::add-mask::${inHeader}" && ./deploy.sh`,
+        `{"run":"echo \\u0022::add-mask::a ${escaped}\\u0022"}`,
+      ],
+      secrets: [traced, escaped, ...inHeader.split(' ')],
+      count: 3,
+    };
+  },
   'authorization-header': () => {
     const credential = fakeSecrets.password();
     return {

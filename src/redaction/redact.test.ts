@@ -824,6 +824,244 @@ describe('redact: secrets found by their context', () => {
   });
 });
 
+describe('redact: values after ::add-mask::', () => {
+  const MASK = marker('masked-value');
+
+  // "§" is the value. After "→" is what redaction shows, when more than the value goes.
+  it.each([
+    "+ echo '::add-mask::§' && npm test",
+    '##[group]Run echo "::add-mask::§" && npm test -- --ci "a b"',
+    'Run echo "::add-mask::§";npm test',
+    "+ bash -c 'echo ::add-mask::§' && npm test",
+    `{"run":"echo \\"it's on\\"; echo ::add-mask::§","code":1}`,
+    `{"run":"Let's go; echo ::add-mask::§","code":1}`,
+    'echo " ::add-mask::§" && npm test',
+    '{"run":"echo \\"::add-mask::§\\" && npm test"}',
+    '{"run":"echo \\u0022::add-mask::§\\u0022 \\u0026\\u0026 npm test"}',
+    '::Add-Mask::§',
+    '+ echo "##[ADD-mask]§" && npm test',
+    // No quote is open before the command, or it never closes.
+    '+ echo ::add-mask::§ && npm test → + echo ::add-mask::§',
+    `+ echo "a" 'b c' ::add-mask::§ "d" e → + echo "a" 'b c' ::add-mask::§`,
+    'echo "a" " b " ::add-mask::§ "d" e → echo "a" " b " ::add-mask::§',
+    'echo "::add-mask::§ and → echo "::add-mask::§',
+    // The quote closes before the value, and the shell joins the two.
+    'Run echo "::add-mask::"§ && npm "test" x → Run echo "::add-mask::§',
+  ])('GR-001: redacts any value in %s', (example) => {
+    const [line = '', shown = line] = example.split(' → ');
+    const S = fakeSecrets.password();
+    for (const value of [
+      // An apostrophe between two letters closes nothing, also inside single quotes.
+      `${S} it's ${S}`,
+      '$NPM_TOKEN',
+      'none of your business',
+      '*** and more',
+      '[REDACTED:jwt] and more',
+      'bot@example.com and more',
+      `postgres://app:${S}@db/x`,
+      S.repeat(100), // As long as a kubeconfig in base64.
+    ]) {
+      const log = `${line.replace('§', () => value)}\nnext line`;
+      const { text, counts } = redact(log);
+      expect(text).toBe(`${shown.replace('§', MASK)}\nnext line`);
+      expect(counts['masked-value']).toBe(1);
+    }
+  });
+
+  it.each(['DB_PASSWORD=Xy12 x', 'Authorization: Bearer X'])(
+    'GR-001: hides "%s" whole, with the name',
+    (value) => {
+      expect(redact(`::add-mask::${value}`).text).toBe(`::add-mask::${MASK}`);
+    },
+  );
+
+  it.each(['***', 'undefined', 'null', 'none', 'true', '', ' '])(
+    'GR-001: keeps "%s" when it is the whole value',
+    (value) => {
+      const log = [
+        `::add-mask::${value}`,
+        `##[add-mask]${value}`,
+        `+ echo "::add-mask::${value}" && npm test`,
+        `{"run":"echo \\u0022::add-mask::${value}\\u0022"}`,
+      ].join('\r\n');
+
+      expect(redact(log)).toEqual({ text: log, counts: {} });
+    },
+  );
+});
+
+describe('redact: JSON escapes', () => {
+  /** Writes these characters of a line as escapes, each after `slashes`. */
+  const encoder =
+    (characters: string, slashes: string, upperCase = false) =>
+    (line: string) =>
+      Array.from(line, (c) => {
+        if (!characters.includes(c)) return c;
+        const hex = c.charCodeAt(0).toString(16);
+        return `${slashes}${c === '/' ? c : `u00${upperCase ? hex.toUpperCase() : hex}`}`;
+      }).join('');
+  const ENCODERS = [
+    ['Gson', encoder("=&'>", '\\')],
+    ['System.Text.Json', encoder('"&\'>', '\\', true)],
+    ["PHP's json_encode", encoder('/', '\\')],
+    ['an encoder of every character', encoder('"&\'=>/', '\\')],
+    ['an encoder of JSON inside JSON', encoder('"&\'=>/', '\\\\', true)],
+    ['three encoders', encoder('"&\'=>/', '\\\\\\\\')],
+  ] as const;
+
+  const S = fakeSecrets.password();
+  const TOKEN = fakeSecrets.githubInstallationToken();
+  const LINES = [
+    `GET https://api.example.com/v1?base=EUR&api_key=${S}`,
+    `{"args":["--password=${S}","--verbose"]}`,
+    `{"username":"bot","password":"a ${S}","port":8080}`,
+    `{'password': 'a ${S}', 'port': 8080}`,
+    `mysql://root:${S}@db:3306/app`,
+    `"password" => "a ${S}", "port" => 1`,
+    `curl -H "Authorization: Bearer ${S}" https://api.example.com`,
+    `-H 'Authorization: Bearer ${S}' -v`,
+    `{"Authorization":["Bearer ${S}"],"status":401}`,
+    `{"name":"DB_PASSWORD","value":"a ${S}"}`,
+    `spawnargs: [ '--password', 'a ${S}' ]`,
+    `+ export 'DB_PASSWORD=ab ${S}' && ./deploy.sh`,
+    `+ DB_PASSWORD='a b'\\''c ${S}' ./deploy.sh`,
+    `DB_PASSWORD='a b'"'"'c ${S}' ./deploy.sh`,
+    `TOKEN=${TOKEN}&x=1`,
+    `user=${fakeSecrets.email()}&x=1`,
+    'user=用户@例子.广告&x=1',
+    `{"id":"${fakeSecrets.awsAccessKey()}","to":"${fakeSecrets.email()}","password":"a ${S}"}`,
+    `PASSWORD=${fakeSecrets.awsAccessKey()}-${S} ${fakeSecrets.email()}`,
+    `PASS="${S}" token="${fakeSecrets.githubToken()}" api_key:=x "a""--from-literal=token=a b" c`,
+    `['Authorization', 'Bearer ${S}'] "a","--api-key","b c" "Authorization=Bearer x y" d`,
+    `{"Authorization":["Bearer ${fakeSecrets.githubToken()}"],"Authorization":"Bearer ${S}","x":1}`,
+    `ParameterKey=DbPassword,ParameterValue=${S} A_TOKEN="a""b c" https://a:b,https://bot:c@db ::set-output name=token::x`,
+    `"token=a "b": "${S}" password=a> b c`,
+    `password=a => ${S}`,
+    `'x "a" ::add-mask::${S}' "x 'c' d ::add-mask::y" z`,
+    `"it's ::add-mask::${S}" z " b " ::add-mask::x "d" e`,
+    `echo x>"::add-mask::${S}" y>"::add-mask::${fakeSecrets.email()}" "::add-mask::***"}"&z`,
+    `'{"header":"Authorization: Bearer ${S}"}' "x"`,
+    `echo "::add-mask::a ${S}" && npm test`,
+    `echo "::add-mask::user:"; DB_PASSWORD="$${S}" ./deploy`,
+    `echo "::add-mask::user\\"; DB_PASSWORD="$${S}" ./deploy`,
+    `echo "::add-mask::user"x; DB_PASSWORD="$${S}" ./deploy`,
+    // What a plain line shows stays visible too.
+    'DB_PASSWORD=undefined',
+    'DB_PASSWORD="undefined"&x=1',
+    "TOKEN='***' API_KEY=''",
+    '{"password":null,"token":""}',
+    "PWD='/home/runner/work' OLDPWD=/home",
+    '{"url":"redis://localhost:6379","pkg":"@types/node"}',
+    'GET http://localhost:4873/@types/node 200',
+    "Missing required secret: 'NPM_TOKEN'",
+    'user=git@github.com:acme/widgets.git',
+    '{"pass":12,"fail":3} "TokenServiceTest.rejects:42->run" "missing token: \'NPM_TOKEN\'"',
+    "required: ['DB_TOKEN', 'NPM_TOKEN'] --password & x",
+    '{"name":"x-api-key","value":""} Authorization: "Bearer" token=>',
+  ];
+
+  // Next to characters that a pattern could take for a part of the value: Ģ is U+0122, " is U+0022.
+  it.each(ENCODERS)(
+    'GR-001: a line from %s hides and shows the same as its plain form',
+    (_name, encode) => {
+      const random = seededRandom(26);
+      const near = () => Array.from('é²日½ßĢ٣x')[random(8)] ?? '';
+      for (const line of LINES.flatMap((line) => [line, line, line])) {
+        const value = fakeSecrets.password();
+        const example = `${near()} ${line.replace(S, () => near() + value + near())}`;
+        const plain = redact(example);
+        expect(plain.text).not.toContain(value);
+        expect(redact(encode(example))).toEqual({
+          text: encode(plain.text),
+          counts: plain.counts,
+        });
+      }
+    },
+  );
+
+  // After "→" is what redaction shows, with "¤" for the marker. A "$" shows a swallowed name.
+  it.each([
+    'A_TOKEN="ab\\u0027" B_TOKEN="$§" → A_TOKEN=¤ B_TOKEN=¤',
+    "A_TOKEN='ab\\u0022' B_TOKEN='$§' → A_TOKEN=¤ B_TOKEN=¤",
+    '{"a":"A_TOKEN=\\u0022ab\\u0027\\u0022","b":"--pass \\u0022$§\\u0022"} → {"a":"A_TOKEN=¤","b":"--pass ¤"}',
+    // The shell's 'ab'\''', 'ab'"'"' c' and 'ab'\''"', and "ab'\""
+    'A_TOKEN=\\u0027ab\\u0027\\\\\\u0027\\u0027\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
+    'A_TOKEN=\\u0027ab\\u0027\\"\\u0027\\"\\u0027 $§\\u0027 x → A_TOKEN=¤ x',
+    'A_TOKEN=\\u0027ab\\u0027\\\\\\u0027\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
+    'A_TOKEN=\\u0022ab\\u0027\\\\\\u0022\\u0022; B_TOKEN=\\u0022$§\\u0022 → A_TOKEN=¤; B_TOKEN=¤',
+    // Python's 'ab\'\'' and the shell's ab\' look the same. A program did not escape: '"'$…'
+    'A_TOKEN=\\u0027ab\\\\\\u0027\\\\\\u0027\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤',
+    'A_TOKEN=\\u0027ab\\\\\\u0027\\\\\\u0027\\u0027~§\\u0027 x → A_TOKEN=¤',
+    'echo \\u0027::add-mask::ab\\\\\\u0027\\\\\\u0027\\u0027, §\\u0027 x → echo \\u0027::add-mask::[REDACTED:masked-value]',
+    '-H \\u0027Authorization: Bearer ab\\\\\\u0027\\\\\\u0027\\u0027; §\\u0027 x → -H \\u0027Authorization: Bearer [REDACTED:authorization-header]',
+    'A_TOKEN=\\u0022ab\\\\\\u0022\\\\\\u0022\\u0022 B_TOKEN=\\u0022$§\\u0022 → A_TOKEN=¤ B_TOKEN=¤',
+    'A_TOKEN=\\u0027\\u0022\\u0027$§\\u0027 x → A_TOKEN=¤ x',
+    'A_TOKEN=\\u0027ab\\u0027\\u0022\\u0027\\u0022\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤',
+    'A_TOKEN=\\u0022\\\\u0022 $§\\u0022 x → A_TOKEN=¤ x',
+    'password: "\\u0027"\\u0027"password":$§ → password: ¤\\u0027"password":¤',
+    '{"password":"ab\\u0027","port":8080} → {"password":¤,"port":8080}',
+    // An escaped quote inside the value does not end it.
+    'password: "a\\u0022 $§", port: 1 → password: ¤, port: 1',
+    "password: 'a\\u0027 $§', port: 1 → password: ¤, port: 1",
+    'password: \\"a\\\\u0022 $§\\", port: 1 → password: ¤, port: 1',
+    '{"password":"\\u0022"} → {"password":¤}',
+    '{"b":"{\\"a\\":\\"password=\\\\u0022§\\\\\\\\\\\\u0022\\\\u0027\\\\u0022\\"}"} → {"b":"{\\"a\\":\\"password=¤\\"}"}',
+    'api_key\\u003d:§ --password \\\\\\u0026§ pass: \\\\\\u003e§ → api_key\\u003d:¤ --password ¤ pass: ¤',
+    '"a\\u0022 ghp_§§" → "a\\u0022 [REDACTED:github-token]"',
+    '-H \\u0027Authorization: Bearer \\u0027\\u0022\\u0027 $§ → -H \\u0027Authorization: Bearer [REDACTED:authorization-header]',
+    'https://bot:Xy12::add-mask::x@db → https://bot:[REDACTED:url-password]@db',
+    // Today's GitHub token, after an escape that ends in a letter or a digit.
+    ...'\\u003D \\u003d \\u003A \\u002B \\u003C \\\\u003D %3D %3d %3A'
+      .split(' ')
+      .map((c) => `?a${c}${TOKEN}&b → ?a${c}[REDACTED:github-token]&b`),
+    // A masked value of a known kind keeps it, and counts once.
+    '::add-mask::ghp_§§\n+ echo "::add-mask::ghp_§§" && ls → ::add-mask::[REDACTED:github-token]\n+ echo "::add-mask::[REDACTED:github-token]" && ls',
+    `::add-mask::${TOKEN}\n+ echo "::add-mask::${TOKEN}" && ls → ::add-mask::[REDACTED:github-token]\n+ echo "::add-mask::[REDACTED:github-token]" && ls`,
+    `::add-mask::${fakeSecrets.jwt()}\n+ echo "::add-mask::${fakeSecrets.jwt()}" && ls → ::add-mask::[REDACTED:jwt]\n+ echo "::add-mask::[REDACTED:jwt]" && ls`,
+    `::add-mask::${fakeSecrets.email()}\n+ echo "::add-mask::${fakeSecrets.email()}" && ls → ::add-mask::[REDACTED:email]\n+ echo "::add-mask::[REDACTED:email]" && ls`,
+    // A quote that the shell writes inside a masked value, and what can follow the closing one.
+    "echo '::add-mask::'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]",
+    "echo '::add-mask::null'\\'' §' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
+    `echo '::add-mask::'"'"', §' && ls → echo '::add-mask::[REDACTED:masked-value]`,
+    'echo \\u0027::add-mask::null\\u0027\\"\\u0027\\"\\u0027 §\\u0027 x → echo \\u0027::add-mask::[REDACTED:masked-value]\\u0027 x',
+    `echo "::add-mask::a:"; echo '::add-mask::'"'"'§' → echo "::add-mask::[REDACTED:masked-value]::add-mask::[REDACTED:masked-value]`,
+    'echo "::add-mask::§">>out.txt → echo "::add-mask::[REDACTED:masked-value]">>out.txt',
+    'echo "::add-mask::ghp_§§". → echo "::add-mask::[REDACTED:github-token]".',
+    "echo '::add-mask::DB_PASSWORD=Xy12 x' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
+    "echo '::add-mask::Authorization: Bearer X' && ls → echo '::add-mask::[REDACTED:masked-value]' && ls",
+  ])('GR-001: finds where the value ends in %s', (example) => {
+    const [line = '', shown = ''] = example.split(' → ');
+    const { text, counts } = redact(line.replaceAll('§', S));
+    const markers = shown.split(/¤|REDACTED/).length - 1;
+    expect(text).toBe(shown.replaceAll('¤', marker('secret-variable')));
+    expect(Object.values(counts).reduce((a, b) => a + b)).toBe(markers);
+  });
+
+  it('GR-001: hides a value that starts with any punctuation, in JSON inside JSON', () => {
+    // As a whole encoder does, which writes any other quote as \" and a backslash as \\.
+    const encoders = ['', "=&'>", '/', '"&\'>'].map(
+      (characters) => (line: string) =>
+        Array.from(line, (c) =>
+          characters.includes(c)
+            ? encoder(c, '\\')(c)
+            : JSON.stringify(c).slice(1, -1),
+        ).join(''),
+    );
+    const pairs = encoders.flatMap((a) => encoders.map((b) => [a, b] as const));
+    for (const [inner, outer] of pairs) {
+      for (const start of '!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~') {
+        const quote = start === '"' ? "'" : '"';
+        for (const before of ['', 'A_TOKEN=ab ', 'A_TOKEN="" ']) {
+          const value = quote + start + S + quote;
+          const line = inner(`${before}B_TOKEN=${value} --password ${value}`);
+          const log = `{"a":"${outer(`{"a":"${line}"}`)}"}`;
+          expect(redact(log).text).not.toContain(S);
+        }
+      }
+    }
+  });
+});
+
 describe('redact', () => {
   it.each([
     ['github-token', fakeSecrets.githubToken],
@@ -972,6 +1210,12 @@ describe('redact: hostile logs', () => {
     // email: every letter outside ASCII, and every "%40", could start an address.
     'é',
     'a%40',
+    // JSON escapes: every backslash could start one.
+    '\\',
+    '\\/',
+    '\\u003d',
+    // masked-value: every command looks for a quote before it.
+    '"a ::add-mask::" ',
   ])(
     'NFR-001: redacts 1 MB of "%s" repeated, with no space, in under a second',
     (unit) => {
@@ -985,6 +1229,28 @@ describe('redact: hostile logs', () => {
       expect(elapsedMs).toBeLessThan(1_000);
     },
   );
+
+  // Every mask command looks for a quote. An escaped quote must not slow down the other lines. The
+  // limit is the time of plain secrets, not a fixed one, because other tests run at the same time.
+  it.each([
+    "it's ::add-mask::",
+    "::add-mask::##[add-mask]##[add-mask]\\a'a=::add-mask::##[add-mask]",
+    'pass=x\n',
+    '=\\u0022##[add-mask]',
+    '\\u0022::add-mask::',
+    `${'\\\\\\\\u0022x'.repeat(12)}::add-mask::`,
+    `A_TOKEN=\\u0022${'\\\\'.repeat(9_000)}`,
+  ])('NFR-001: escapes do not slow down 300 KB of "%s"', (unit) => {
+    const timeOf = (firstLine: string, text: string) => {
+      const log = firstLine + text.repeat(300_000 / text.length);
+      const startedAt = performance.now();
+      redact(log);
+      return performance.now() - startedAt;
+    };
+    const plain = [1, 2, 3].map(() => timeOf('', 'pass=x\n'));
+    const escaped = [1, 2, 3].map(() => timeOf('x \\u0022 \\\\u0022\n', unit));
+    expect(Math.min(...escaped)).toBeLessThan(2 * Math.min(...plain));
+  });
 
   // V8 runs out of backtracking stack when a repeat like {36,} runs over a few megabytes. So
   // these words, well under the 50 MB limit, once made redaction fail, and the log was refused.
