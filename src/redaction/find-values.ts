@@ -13,7 +13,7 @@ const MIN_VALUE_LENGTH = 8;
 const MAX_STEPS = 1e9;
 
 /** Two values are far apart in memory, so to start comparing them takes as long as many steps. */
-const STEPS_TO_COMPARE = 10;
+const STEPS_TO_COMPARE = 20;
 
 type Count = (steps: number) => void;
 
@@ -121,8 +121,7 @@ function indexValues(text: string, values: readonly Place[], maxSteps: number) {
     let high = firsts[group + 1] ?? 0;
     if (low === high) return;
     if (high - low === 1) {
-      // The last character first. Otherwise a value with a long run of one letter is compared again
-      // at every letter of the run.
+      // The last character first, or a long run of one letter is compared at each of its letters.
       const last = (lengths[low] ?? 0) - 1;
       if (codes[position + last] !== codes[(starts[low] ?? 0) + last]) return;
     }

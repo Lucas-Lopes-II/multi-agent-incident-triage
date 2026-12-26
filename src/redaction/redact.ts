@@ -130,6 +130,8 @@ function replaceSecrets(
   { kind, regex }: SecretPattern,
 ): HiddenSecrets {
   const { text } = before;
+  // Shared by the secrets without a line break, because a log can have millions of them.
+  const mark = marker(kind);
   const added: Replacement[] = [];
   const replacements: Replacement[] = [];
   let output = '';
@@ -172,7 +174,7 @@ function replaceSecrets(
 
     const shown =
       text.slice(from, secretStart) +
-      markLines(secret, kind) +
+      (/[\r\n]/.test(secret) ? markLines(secret, kind) : mark) +
       text.slice(secretEnd, to);
     output += text.slice(end, from) + shown;
     end = to;

@@ -5,7 +5,7 @@ import { hideSecrets, redactLog, removeHiddenCharacters } from './redact.ts';
 
 describe('hideSecrets', () => {
   const token = fakeSecrets.githubToken();
-  const key = fakeSecrets.awsAccessKey();
+  const [key, email] = [fakeSecrets.awsAccessKey(), fakeSecrets.email()];
   const [first, second] = [fakeSecrets.password(), fakeSecrets.password()];
   const privateKey = fakeSecrets.privateKeyLines().join('\n');
   const phrase = `my ${key} and ${token}!`;
@@ -14,7 +14,7 @@ describe('hideSecrets', () => {
   const log = [
     `\x1b[31m${key}\x1b[0m password=${first}, ${token}`,
     `Authorization: ${first} ${privateKey}`,
-    `{"password": "${phrase}", "pass": "${second}"${key}`,
+    `{"password": "${phrase}", "pass": "${second}"${key}${email}`,
     `Authorization: ${token}`,
     `end of the log, pass=${second}`,
   ].join('\n');
@@ -34,10 +34,10 @@ describe('hideSecrets', () => {
       ['authorization-header', `${first} ${privateKey}`],
       ['authorization-header', token],
       ['secret-variable', `${first},`],
-      // A secret inside a longer one keeps its own place too.
       ['secret-variable', `"${phrase}"`],
       ['secret-variable', `"${second}"`],
       ['secret-variable', second],
+      ['email', email],
     ]);
   });
 

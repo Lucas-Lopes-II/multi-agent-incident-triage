@@ -3,8 +3,6 @@ import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { seededRandom } from '../../tests/support/generated-runs.ts';
 import { findValues, type Place } from './find-values.ts';
 
-type Kind = Place['kind'];
-
 /** Every place where a value starts, found in the simplest way, joined when they overlap. */
 function findSlowly(text: string, values: readonly Place[]): Place[] {
   // From the last to the first, so that the first place of a value decides its kind.
@@ -32,7 +30,7 @@ describe('findValues', () => {
     const secret = fakeSecrets.password().slice(0, 8);
     const text = `-p${secret}x\nPWD=${secret}\n::add-mask::${secret}`;
     const [flag, variable, mask] = [2, text.indexOf('=') + 1, -secret.length];
-    const at = (from: number, kind: Kind) => {
+    const at = (from: number, kind: Place['kind']) => {
       const start = from < 0 ? text.length + from : from;
       return { start, end: start + secret.length, kind };
     };
@@ -47,7 +45,7 @@ describe('findValues', () => {
   // Few letters, so that the values overlap, hold each other and share their start.
   it('GR-001: covers the same characters as a simple search, over generated texts', () => {
     const random = seededRandom(25);
-    const kinds: Kind[] = ['jwt', 'email', 'url-password'];
+    const kinds: Place['kind'][] = ['jwt', 'email', 'url-password'];
     for (let n = 0; n < 2_000; n++) {
       const letters = ['ab', 'aaab', 'a\u{1F600}é'][random(3)] ?? '';
       const length = 10 + random(100);
@@ -55,7 +53,7 @@ describe('findValues', () => {
         { length },
         () => letters[random(letters.length)],
       ).join('');
-      const values = Array.from({ length: random(12) }, () => {
+      const values = Array.from({ length: random(30) }, () => {
         const start = random(length - 8);
         const end = Math.min(length, start + 8 + random(24));
         return { start, end, kind: kinds[random(3)] ?? 'jwt' };
