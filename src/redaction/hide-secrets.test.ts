@@ -14,7 +14,7 @@ describe('hideSecrets', () => {
   const log = [
     `\x1b[31m${key}\x1b[0m password=${first}, ${token}`,
     `Authorization: ${first} ${privateKey}`,
-    `{"password": "${phrase}", "pass": "${second}"} ${key}`,
+    `{"password": "${phrase}", "pass": "${second}"${key}`,
     `Authorization: ${token}`,
     `end of the log, pass=${second}`,
   ].join('\n');
@@ -50,6 +50,7 @@ describe('hideSecrets', () => {
     }
 
     expect(shown + text.slice(copied)).toBe(result.text);
+    expect(result.text.split('\n')).toHaveLength(text.split('\n').length);
   });
 
   it('GR-001: neither the places nor their values leave redaction', () => {

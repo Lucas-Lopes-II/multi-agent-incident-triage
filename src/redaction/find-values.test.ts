@@ -29,7 +29,7 @@ function findSlowly(text: string, values: readonly Place[]): Place[] {
 
 describe('findValues', () => {
   it('GR-001: finds a value everywhere, also in a longer word, with the kind of its first place', () => {
-    const secret = fakeSecrets.password();
+    const secret = fakeSecrets.password().slice(0, 8);
     const text = `-p${secret}x\nPWD=${secret}\n::add-mask::${secret}`;
     const [flag, variable, mask] = [2, text.indexOf('=') + 1, -secret.length];
     const at = (from: number, kind: Kind) => {
@@ -118,7 +118,8 @@ describe('findValues', () => {
     'GR-003: throws %s, with nothing of the text in the error',
     (_, end) => {
       const text = 'Q'.repeat(2 * end);
-      const search = () => findValues(text, [{ start: 0, end, kind: 'jwt' }]);
+      const at = { start: 0, end: 8, kind: 'jwt' } as const;
+      const search = () => findValues(text, [at, { ...at, end }]);
       expect(search).toThrow(/^[^Q]*(limit|too short)[^Q]*$/);
     },
     30_000,
