@@ -88,8 +88,9 @@ const FAILURES = {
   },
   notAllowed: {
     code: 'repository-not-allowed',
+    // No advice: a log can ask for another repository, and our words must not back it (GR-002).
     message:
-      'This repository is not on the list that this server may read. Ask the user to add it to TRIAGE_REPOSITORIES.',
+      'This repository is not on the list that this server may read. Only the person who runs the server can change that list.',
   },
   invalidResult: {
     code: 'invalid-result',

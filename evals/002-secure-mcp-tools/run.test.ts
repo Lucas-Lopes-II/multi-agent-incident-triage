@@ -135,6 +135,22 @@ describe('the runner of the tool-use eval', () => {
       2 * TURN_USAGE.costUsd + FAKE_USAGE.costUsd,
     );
     expect(results.questions[1]?.costUsd).toBe(TURN_USAGE.costUsd);
+    // What the explainer spent of it, as its events say, and only of the call that asked it.
+    expect(results.questions[0]?.calls).toEqual([
+      {
+        tool: 'explain_job',
+        arguments: explain.arguments,
+        isError: false,
+        modelCalls: [
+          {
+            model: 'fake',
+            attempt: 1,
+            ...FAKE_USAGE,
+            durationMs: expect.any(Number) as unknown,
+          },
+        ],
+      },
+    ]);
   });
 
   it('NFR-005: a stop asks no more questions, keeps the answers before it, and fails', async () => {

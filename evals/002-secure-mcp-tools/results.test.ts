@@ -151,6 +151,75 @@ describe('the results of each question of the tool-use eval', () => {
     expect(JSON.stringify(shown)).not.toContain('tool.call.finished');
   });
 
+  describe("the explainer's model calls", () => {
+    const explain: ToolCall = {
+      id: 'call-1',
+      name: 'explain_job',
+      arguments: { repository: REPOSITORY, jobId: 7001 },
+    };
+    const answer = { isError: false, text: 'a report' };
+    const used = {
+      model: 'claude-haiku-5-5',
+      attempt: 1,
+      inputTokens: 9_000,
+      outputTokens: 400,
+      costUsd: 0.0011,
+      durationMs: 4_200,
+    };
+    const finished = {
+      level: 'info',
+      time: '2026-12-25T10:00:00.000Z',
+      runId: 'run',
+      event: 'model.call.finished',
+      outcome: 'valid-answer',
+      callId: 'log-1',
+      ...used,
+    };
+    const shown = (
+      calls: QuestionRun['calls'],
+      records: QuestionRun['records'],
+    ) =>
+      entry([run('q01', { calls, records })], 'q01')?.calls.map(
+        ({ modelCalls }) => modelCalls,
+      );
+
+    it('are in its own explain_job call, in order, a failed try too', () => {
+      const other = { ...finished, callId: 'log-2', costUsd: 0.002 };
+      // As after a timeout: the API gave no usage, so the event has none.
+      const noUsage = { model: 'claude-haiku-5-5', attempt: 1, durationMs: 9 };
+      const failed = { event: finished.event, callId: 'log-1', ...noUsage };
+      const calls = [
+        { ...explain, answer, logCallId: 'log-1' },
+        { ...explain, answer, logCallId: 'log-2' },
+      ];
+      const records = [failed, other, { ...finished, attempt: 2 }];
+      expect(shown(calls, records)).toEqual([
+        [noUsage, { ...used, attempt: 2 }],
+        [{ ...used, costUsd: 0.002 }],
+      ]);
+    });
+
+    it('are an empty list when the call made none, and never ran', () => {
+      const calls = [{ ...explain, answer, logCallId: 'log-1' }, explain];
+      // A record with no call id belongs to no call, not to the one that never ran.
+      const noCall = { ...finished, callId: undefined };
+      const retrying = { ...finished, event: 'model.call.retrying' };
+      expect(shown(calls, [retrying, noCall])).toEqual([[], []]);
+    });
+
+    it('are in no call of another tool', () => {
+      const calls = [{ ...list, answer, logCallId: 'log-1' }];
+      const shownCall = entry([run('q01', { calls })], 'q01')?.calls[0];
+      expect(shownCall).not.toHaveProperty('modelCalls');
+    });
+
+    it('never hold a prompt, an answer or any other field of the event', () => {
+      const leaky = { ...finished, prompt: 'the log', answer: 'the cause' };
+      const calls = [{ ...explain, answer, logCallId: 'log-1' }];
+      expect(shown(calls, [leaky])).toEqual([[used]]);
+    });
+  });
+
   describe('a planted secret', () => {
     const secret = fakeSecrets.awsAccessKey();
     const leaked = run('q01', {

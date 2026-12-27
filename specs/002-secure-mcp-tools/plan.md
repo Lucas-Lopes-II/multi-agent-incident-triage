@@ -303,11 +303,19 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **A list or an object** under a secret name: every item of the list counts too, and in the object
     every value whose own name suggests a secret, so `"user":"deploy-bot"` stays visible elsewhere.
     This holds inside quotes too, also when the inner quotes are written `\"`, as in AWS's
-    `"SecretString": "{\"password\":\"…\"}"`.
+    `"SecretString": "{\"password\":\"…\"}"`. The items of a list in brackets after `::add-mask::`
+    count as well, because someone declared the whole list a secret. Values with only `,` or `;`
+    between them (`API_KEYS=<key>,<key>`, `Server=db;Password=<password>`) are not a list: a password
+    can hold both characters, and each new form costs time (spec 001, Clarifications).
   - **An `Authorization` header** is hidden with what follows it, so its credential counts alone too:
-    the first word after the scheme, or each item of a list. A word with `name=value` pairs after
-    it, such as `Digest` or `AWS4-HMAC-SHA256`, is a scheme that the pattern doesn't know, so neither
-    it nor the pairs count alone.
+    the first word after the scheme, or each item of a list. An unknown first word is a scheme, and
+    doesn't count, when exactly one word follows it, as in `ApiKey <key>`, or when `name=value` pairs
+    do, as in `AWS4-HMAC-SHA256`. A first word with a digit in it and exactly one word after it counts
+    as well as that word, because it can be a key without a scheme, as in
+    `curl -H Authorization:<key> https://api.example.com`. After any scheme, a pair counts only when
+    its own name suggests a secret, as in an object: `Token token=<token>` and
+    `OAuth oauth_token="<token>"` count, and `username`, `response`, `Signature` and `oauth_nonce` stay
+    visible elsewhere.
   - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
     ends in `:`, as in `refresh token: Error: connect ECONNREFUSED`. Only the secrets inside the
     phrase count, because the phrase is often the error itself. After `::add-mask::` it does count.
@@ -315,8 +323,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     brackets that has spaces and no quote or comma, such as Terraform's `(known after apply)`.
   - **Any other unquoted value that goes on to the end of the line** counts only with its first word,
     as in `export API_KEY=<key>== && ./deploy.sh`, where the word ends in `=`, or in
-    `DB_PASSWORD=<password> : connection refused`. When that word is itself a name that suggests a
-    secret, as in `credentials: api_key = <key>`, its value counts and the name doesn't.
+    `DB_PASSWORD=<password> : connection refused`. A first word with a space and one `=` after it
+    is a name and never counts, so `account_id` stays visible elsewhere after
+    `credentials: account_id = 1234567890`. Its value counts only when the name suggests a secret, as
+    in `credentials: api_key = <key>`.
   - **Left out, because they are not secrets and often explain the failure:** a word that means "no
     value" (`undefined`, `********`), a word that looks like the name of a secret (capitals and
     underscores, with at least one underscore), whatever the message says, and a reference to a
@@ -327,7 +337,9 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **A plain word is left out too:** one word of at most 15 letters from `a` to `z`, all lower case,
     all capitals, or with only a first capital. `POSTGRES_PASSWORD: postgres` would hide the word in
     `role "postgres" does not exist`, and `Failed to get token: ECONNREFUSED` would hide the cause.
-    After `::add-mask::` a plain word is hidden on every line, because someone declared it a secret.
+    When a plain word is the whole text after `::add-mask::`, it is hidden on every line, because
+    someone declared it a secret. One that is only a part of that text is left out, as in
+    `::add-mask::postgres&<password>`.
     Refused: hiding every word, and hiding a word only when it stands alone, which still hides the
     cause.
   - A value is left out when it is one of these as it is written, or without its quotes, the
@@ -638,6 +650,11 @@ Every test runs without network, without a token and without an API key.
     forms to the labels, which every new label would have to remember.
   - A question with no tool call has no right first call, also when its repository is not
     allowed (spec, Clarifications, 2026-12-25).
+  - The labels of a repository that is not allowed (q22 to q24) list the usual wordings of the
+    refusal with their negation, such as "not on the server's list", because its error no longer
+    shows the name `TRIAGE_REPOSITORIES` ("Results"). That name stays a right answer. A test
+    gives wrong answers that must still fail, such as one that says the repository is on the
+    list.
   - q18's facts can be guessed from the list of runs, which shows the failed step "Check the
     changelog" on the branch `release/1.4`. Accepted: the guess comes from `list_failed_runs`,
     the tool that q18 labels, and it is a right answer for the user. Refused: counting a fact of a

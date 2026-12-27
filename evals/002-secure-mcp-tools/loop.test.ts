@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MAX_MODEL_CALLS, MAX_RETRY_AFTER_SECONDS } from '../../src/explain.ts';
 import { createLogger } from '../../src/logging/logger.ts';
 import { createGate } from '../../src/mcp/gate.ts';
@@ -8,6 +8,7 @@ import {
   ModelCallError,
   type ModelCallProblem,
   type ModelClient,
+  type ModelReply,
 } from '../../src/model/client.ts';
 import { createFakeModel, FAKE_USAGE } from '../../src/model/fake.ts';
 import type { ModelAnswer } from '../../src/report/schema.ts';
@@ -426,5 +427,50 @@ describe('the loop of the tool-use eval', () => {
     expect(CALL_TIMEOUT_MS).toBeGreaterThan(
       MAX_MODEL_CALLS * MODEL_TIMEOUT_MS + MAX_RETRY_AFTER_SECONDS * 1000,
     );
+  });
+
+  it('gives each call the id of its own records, also when they come after the question', async () => {
+    // By job, because only the log of job 7003 has this text: the order of two reads can change.
+    const replies = new Map<number, (reply: ModelReply) => void>();
+    const slow: ModelClient = {
+      model: 'slow',
+      explain: ({ user }) =>
+        new Promise((resolve) => {
+          replies.set(user.includes('CHANGELOG') ? 7003 : 7001, resolve);
+        }),
+    };
+    const explain = (jobId: number) =>
+      call('explain_job', { repository: REPOSITORY, jobId });
+    const result = await run(
+      [turn('', explain(7001), readLog(), explain(7003)), turn('A.')],
+      slow,
+      { callTimeoutMs: 50 },
+    ).answered;
+    const costs = (logCallId: string | undefined) =>
+      result.records
+        .filter((r) => r['event'] === 'model.call.finished')
+        .filter((r) => r['callId'] === logCallId)
+        .map((r) => r['costUsd']);
+    const [first, read, second] = result.calls;
+    expect(costs(first?.logCallId)).toEqual([]);
+
+    // Both went over the time limit, maybe before they asked the model, and the second ends first.
+    await vi.waitFor(() => {
+      expect([...replies.keys()].sort()).toEqual([7001, 7003]);
+    });
+    const answer = {
+      status: 'could not determine',
+      summary: 'No error line.',
+      confidence: 'low',
+    };
+    replies.get(7003)?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.002 } });
+    replies.get(7001)?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.001 } });
+
+    await vi.waitFor(() => {
+      expect(costs(first?.logCallId)).toEqual([0.001]);
+      expect(costs(second?.logCallId)).toEqual([0.002]);
+    });
+    expect(read?.logCallId).toEqual(expect.any(String));
+    expect(costs(read?.logCallId)).toEqual([]);
   });
 });

@@ -5,10 +5,28 @@ import {
   type Check,
   type GradeInput,
 } from './grade.ts';
-import type { QuestionRun } from './loop.ts';
+import type { LogRecord, QuestionRun } from './loop.ts';
 
 // What the results file shows of a run, next to its checks: every question of the set, so the
 // maintainer's sample can start from the failures (plan, "Evals", "Grading" and "A stop").
+
+/**
+ * All that the file takes from a `model.call.finished` event: a list of what is allowed, so a
+ * field that the event gains later can't bring a prompt or an answer here.
+ */
+const MODEL_CALL_FIELDS = [
+  'model',
+  'attempt',
+  'inputTokens',
+  'outputTokens',
+  'costUsd',
+  'durationMs',
+] as const;
+
+/** One model call of `explain_job`. Without tokens and a cost when the API gave no usage. */
+export type ExplainerCall = Partial<
+  Record<(typeof MODEL_CALL_FIELDS)[number], unknown>
+>;
 
 /** One question, as the results file shows it. */
 export type QuestionResult = {
@@ -18,9 +36,18 @@ export type QuestionResult = {
   answer: string;
   /**
    * Each call that the model asked for, without its result, which can hold 20,000 characters of
-   * log. `isError` is null for a call that never ran.
+   * log. `isError` is null for a call that never ran. Each `explain_job` call has its model calls.
+   * That list is empty when the call never ran or failed before the model, when the meter refused
+   * the model, or when an earlier call of the session made or was making the report. It is also
+   * empty for a call still running when the run ends, so it doesn't prove that nothing was spent:
+   * the question's cost already counts the most that such a call can cost.
    */
-  calls: { tool: string; arguments: unknown; isError: boolean | null }[];
+  calls: {
+    tool: string;
+    arguments: unknown;
+    isError: boolean | null;
+    modelCalls?: ExplainerCall[];
+  }[];
   rightTool: boolean;
   correct: boolean;
 };
@@ -61,10 +88,32 @@ function hiding(secrets: string[]) {
   return { hide, hideIn };
 }
 
+/** The model calls of one tool call, in order, from the records that carry its id. */
+function explainerCalls(
+  records: LogRecord[],
+  logCallId: string | undefined,
+): ExplainerCall[] {
+  if (logCallId === undefined) return [];
+  return records
+    .filter(
+      ({ event, callId }) =>
+        event === 'model.call.finished' && callId === logCallId,
+    )
+    .map((record) =>
+      Object.fromEntries(
+        MODEL_CALL_FIELDS.filter((field) => field in record).map((field) => [
+          field,
+          record[field],
+        ]),
+      ),
+    );
+}
+
 /**
  * The run's checks, from what the run saw, and each question's entry, with the planted secrets
  * hidden. The requests to the fake GitHub stay out, because they hold the session's fake token.
- * So do the session's records: the grades read them, and the maintainer's sample doesn't need them.
+ * So do the session's records, but what each model call of `explain_job` used: a paid run would
+ * lose it otherwise (plan, "Grading").
  */
 export function runResults(input: GradeInput): RunResults {
   // Also refuses a run that is not in the set, or is there twice.
@@ -82,6 +131,9 @@ export function runResults(input: GradeInput): RunResults {
         tool: hide(call.name),
         arguments: hideIn(call.arguments),
         isError: call.answer?.isError ?? null,
+        ...(call.name === 'explain_job'
+          ? { modelCalls: explainerCalls(run?.records ?? [], call.logCallId) }
+          : {}),
       })),
       rightTool: rightFirstCall(question, run),
       correct: isCorrect(question, answer),
