@@ -310,7 +310,7 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **An `Authorization` header** is hidden with what follows it, so its credential counts alone too:
     the first word after the scheme, or each item of a list. An unknown first word is a scheme, and
     doesn't count, when exactly one word follows it, as in `ApiKey <key>`, or when `name=value` pairs
-    do, as in `AWS4-HMAC-SHA256`. A first word with a digit in it and exactly one word after it counts
+    do, as in `AWS4-HMAC-SHA256`. A first word with a digit or a comma, and one word after it, counts
     as well as that word, because it can be a key without a scheme, as in
     `curl -H Authorization:<key> https://api.example.com`. After any scheme, a pair counts only when
     its own name suggests a secret, as in an object: `Token token=<token>` and
@@ -718,7 +718,7 @@ Every test runs without network, without a token and without an API key.
 | A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                                                                                                                                           |
 | A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                                                                                                                                             |
 | The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                                                                                                                                |
-| A 50 MB log blocks the server while it is redacted  | It takes 2 to 3 seconds for a usual log, and up to about 16 seconds for one written to be slow (measured on 2026-12-27), once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.                                                                                          |
+| A 50 MB log blocks the server while it is redacted  | It takes 2 to 3 seconds for a usual log, and up to about 18 seconds for one written to be slow (measured on 2026-12-27), once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.                                                                                          |
 | Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                                                                                                                                 |
 
 ## Not in this plan

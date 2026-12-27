@@ -312,7 +312,8 @@ describe('explainLog', () => {
   });
 
   it('GR-001, GR-002: a value hidden on one line is in no request and no report', async () => {
-    const [secret, item] = [fakeSecrets.password(), fakeSecrets.password()];
+    const secret = fakeSecrets.password();
+    const item = fakeSecrets.password();
     const secretLog = [
       `+ export REGISTRY_PASSWORD=${secret}`,
       `+ curl -fsS -u deploy:${secret} https://registry.example.com/v2/`,

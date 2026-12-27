@@ -131,6 +131,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`tokens: ["[\"①\"]"] | -p «①»`,
     String.raw`::add-mask::["[\"[\\\"①\\\"]\"]"] | -p «①»`,
     'tokens: [{"user":"deploy-bot"},"①"] | -p «①» | deploy-bot is here',
+    '{"tokens":["①"],"msg":"Error: x"} | -p «①» | Error: x',
+    'credentials: [{"user": "deploy-bot"}, "①"] | -p «①» | deploy-bot is here',
+    'API_TOKENS=["①"]: not a valid value | -p «①» | not a valid value',
+    "tokens: [ { env: [] }, '①' ] | -p «①»",
+    'map[Authorization:[①],msg:Error: x] | -p «①» | Error: x',
+    'Authorization: Bearer [①] x | -p «①»',
+    'token: ("①"): credentials: {"id":"②","msg":"a: b"} | -p «①» | «{"id":"②","msg":"a: b"}»',
     // In an object, only what has the name of a secret, at any depth.
     'credentials: {"user":"deploy-bot","password":"①","db":{"tokens":["②"]}} | -p «①» | -p «②» | "user":"deploy-bot"',
     'credentials: [{"user":"deploy-bot","password":"①"}] | -p «①» | deploy-bot is here',
@@ -140,7 +147,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // The credential of an Authorization header, also in a list, but not the pairs of a scheme.
     '> Authorization: Bearer ① status=401 | -p «①» | status=401 ok',
     'map[Authorization:[Bearer ①] X-Api-Key:[②] User-Agent:[agent-12345]] | -p «①» | -p «②» | agent-12345 x',
-    '{"Authorization":["Bearer ①","Bearer ②"]} | -p «①» | -p «②»',
+    '{"Authorization":["Bearer ①","Bearer Bearer ②"]} | -p «①» | -p «②»',
     '{Authorization=Bearer ①,User-Agent=agent-12345} | -p «①» | agent-12345 x',
     'Authorization: Bearer abc1234 status=401 | got «abc1234 status=401» | status=401',
     String.raw`{"Authorization":["Digest username=\"deploy-bot\"","realm=\"abcdefg1\"","Bearer ②"]} | -p «②» | deploy-bot is here | realm=\"abcdefg1\"`,
@@ -149,6 +156,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '+ curl -H Authorization: ①" --user=deploy-bot | -p «①» | deploy-bot is here',
     '+ curl -H Authorization: Bearer "①",x y | -p «①» | x y',
     'Authorization: Bearer Bearer ① x | -p «①»',
+    '{"name":"Authorization","value":"Bearer ①"} | -p «①»',
+    String.raw`{\"name\": \"Authorization\", \"value\": \"ApiKey ①\"} | -p «①» | ApiKey is wrong`,
+    "{ name: 'Authorization', value: 'ApiKey ①' } | -p «①» | ApiKey is wrong",
     // A scheme that the pattern doesn't know. With a digit in it, it can also be a key.
     'Authorization: Api-Key-Auth ① | -p «①» | Api-Key-Auth is wrong',
     '{"Authorization":["Api-Key-Auth ①","Bearer ②"]} | -p «①» | -p «②» | Api-Key-Auth is wrong',
@@ -295,6 +305,12 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
     ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
+    ['short values', 'pass=x\n'.repeat(200_000)],
+    [
+      'spaces in brackets',
+      `token: (${' '.repeat(100_000)}${'a '.repeat(50_000)}`,
+    ],
+    ['spaces before a list', `::add-mask::${' '.repeat(200_000)}abc def`],
   ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {
     expect(() => formsOf(log, 50_000_000)).not.toThrow();
   });
