@@ -29,10 +29,10 @@ const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
 // escaped quote is a quote of its own, so \k<quote> closes a value only at one written the same way.
 const AFTER_JSON_ESCAPE = String.raw`(?<=\\u00(?:2[267]|3[DdEe]))`;
 const ESCAPED_QUOTE = String.raw`\\+u002[27]`;
-const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
+export const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
 const DOUBLE_QUOTE = String.raw`(?:\\*"|\\+u0022)`;
 const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
-const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
+export const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
 // The open repeats are of a class, because one of a group over megabytes fills V8's stack.
 const ASSIGNS = String.raw`(?:[:=]+(?:\\+u003d[:=]*){0,4}|(?:\\+u003d[:=]*){1,4})`;
 const ASSIGNS_OR_ARROW = String.raw`${ASSIGNS}(?:>|\\+u003e)?`;
@@ -88,6 +88,9 @@ function nameWith(secretName: string, exceptions = ''): string {
   return String.raw`(?=[A-Za-z0-9_.-]*?(?:${secretName}))${exceptions}[A-Za-z0-9_.-]+${NOT_A_SETTING}`;
 }
 
+/** A whole name with a secret word in it. */
+export const NAME_OF_A_SECRET = nameWith(SECRET_NAME_OR_PASS);
+
 // src/auth/token.ts:12 is a place in a file, and often the best clue in the log.
 const NOT_A_FILE_LINE = String.raw`(?![A-Za-z0-9_.-]*\.(?:[cm]?[jt]sx?|go|py|rb|java|kts?|cs|php|rs|c|h|cc|cpp|hpp|swift|scala|sh|ya?ml|json|toml|tf|vue|svelte|dart|exs?|sql|s?css|html|xml):\d+(?:[:,)\s]|$))`;
 
@@ -111,7 +114,7 @@ const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*${COLON_OR_EQUALS}[ \t]*(?:[
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
+export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
 const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message

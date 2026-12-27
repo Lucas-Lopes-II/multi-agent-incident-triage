@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fakeSecrets } from '../tests/support/fake-secrets.ts';
 import {
   MAX_MODEL_CALLS,
   MAX_RETRY_AFTER_SECONDS,
@@ -308,6 +309,24 @@ describe('explainLog', () => {
       outcome: 'failure found',
       modelCalls: 2,
     });
+  });
+
+  it('GR-001, GR-002: a value hidden on one line is in no request and no report', async () => {
+    const secret = fakeSecrets.password();
+    const secretLog = [
+      `+ export REGISTRY_PASSWORD=${secret}`,
+      `+ curl -fsS -u deploy:${secret} https://registry.example.com/v2/`,
+      'curl: (22) The requested URL returned error: 401',
+    ].join('\n');
+    const model = createFakeModel([
+      { answer: { ...validAnswer, evidenceLines: [3, 2] } },
+    ]);
+    const logger = createLogger({ destination: { write: () => undefined } });
+
+    const report = await explainLog(secretLog, { model, logger });
+
+    expect(JSON.stringify(report)).toContain('curl -fsS -u deploy:[REDACTED:');
+    expect(JSON.stringify([report, model.requests])).not.toContain(secret);
   });
 });
 

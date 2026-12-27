@@ -1,5 +1,6 @@
 import { splitLines } from '../context/select.ts';
-import type { Place } from './find-values.ts';
+import { findValues, type Place } from './find-values.ts';
+import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
   SECRET_PATTERNS,
   type SecretKind,
@@ -67,23 +68,28 @@ export function removeHiddenCharacters(text: string): string {
     .replace(WRITTEN_COLOR_CODES, '');
 }
 
+// Each one is made once, because a log can have millions of secrets.
+const MARKERS: Partial<Record<SecretKind, string>> = {};
+
 export function marker(kind: SecretKind): string {
-  return `[REDACTED:${kind}]`;
+  return (MARKERS[kind] ??= `[REDACTED:${kind}]`);
 }
 
 /**
  * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
  * codes and invisible characters are removed first: one inside a secret, or between a name and its
- * value, would hide the secret.
+ * value, would hide the secret. A value that a pattern hides is then hidden on every other line too.
  * It returns the whole redacted text or throws a RedactionError: never a partial result.
  */
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    const { text: redacted, places } = hideSecrets(
-      removeHiddenCharacters(text),
-    );
-    for (const { kind } of places) counts[kind] = (counts[kind] ?? 0) + 1;
+    const original = removeHiddenCharacters(text);
+    const hidden = hideSecrets(original);
+    const { text: redacted, copies } = hideCopies(original, hidden);
+    for (const { kind } of [...hidden.places, ...copies]) {
+      counts[kind] = (counts[kind] ?? 0) + 1;
+    }
 
     return { text: redacted, counts };
   } catch (error) {
@@ -108,7 +114,7 @@ export type Replacement = Place & { shown: string };
 export type HiddenSecrets = {
   text: string;
   /** Where each secret was in the original text, also one that is inside a longer one. */
-  places: readonly Place[];
+  places: readonly HiddenPlace[];
   /** What changed in the original text, in order. */
   replacements: readonly Replacement[];
 };
@@ -130,9 +136,7 @@ function replaceSecrets(
   { kind, regex }: SecretPattern,
 ): HiddenSecrets {
   const { text } = before;
-  // Shared by the secrets without a line break, because a log can have millions of them.
-  const mark = marker(kind);
-  const added: Replacement[] = [];
+  const added: (Replacement & HiddenPlace)[] = [];
   const replacements: Replacement[] = [];
   let output = '';
   let end = 0;
@@ -174,12 +178,13 @@ function replaceSecrets(
 
     const shown =
       text.slice(from, secretStart) +
-      (/[\r\n]/.test(secret) ? markLines(secret, kind) : mark) +
+      show(secret, kind) +
       text.slice(secretEnd, to);
     output += text.slice(end, from) + shown;
     end = to;
     const start = from + shiftBefore;
-    const replacement = { start, end: to + shift, kind, shown };
+    const quoted = match.groups?.quote !== undefined;
+    const replacement = { start, end: to + shift, kind, shown, quoted };
     added.push(replacement);
     replacements.push(replacement);
   }
@@ -192,7 +197,69 @@ function replaceSecrets(
   };
 }
 
+// The time that GitHub writes at the start of a line, and a marker that the log already had. They stay
+// when a hidden value looks like a part of one, such as a password that is also a date.
+const NEVER_CHANGED =
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z(?: |$)|\[REDACTED:[a-z-]+\]/gm;
+
+/**
+ * Hides the copies of the hidden values that are still shown. `copies` has the ones that no pattern
+ * found. One that a pattern found in part becomes one replacement, with the pattern's kind.
+ */
+function hideCopies(
+  text: string,
+  { text: shownBefore, places, replacements }: HiddenSecrets,
+): { text: string; copies: readonly Place[] } {
+  const values = valuesOf(text, places);
+  if (values.length === 0) return { text: shownBefore, copies: [] };
+
+  // No value has a line break in it, so one stands for each character that stays.
+  const canChange = text.replace(NEVER_CHANGED, ({ length }) =>
+    '\n'.repeat(length),
+  );
+  const found = findValues(text, values).flatMap((place) => {
+    const copy = canChange.slice(place.start, place.end);
+    if (!copy.includes('\n')) return [place];
+    return Array.from(copy.matchAll(/[^\n]+/g), ({ 0: part, index }) => {
+      const start = place.start + index;
+      return { ...place, start, end: start + part.length };
+    });
+  });
+  const copies: Place[] = [];
+  const all: Replacement[] = [];
+  let next = 0;
+  for (const place of found) {
+    let earlier = replacements[next];
+    for (; earlier && earlier.start < place.end; earlier = replacements[next]) {
+      all.push(earlier);
+      next += 1;
+    }
+    let from = all.length;
+    while ((all[from - 1]?.end ?? 0) > place.start) from -= 1;
+    const touched = all.splice(from);
+    const [first] = touched;
+    if (!first) copies.push(place);
+    const { kind } = first ?? place;
+    const start = Math.min(place.start, first?.start ?? place.start);
+    const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
+    if (first?.start === start && first.end === end) all.push(first);
+    else {
+      const shown = show(text.slice(start, end), kind);
+      all.push({ start, end, kind, shown });
+    }
+  }
+
+  let output = '';
+  let copied = 0;
+  for (const { start, end, shown } of all.concat(replacements.slice(next))) {
+    output += text.slice(copied, start) + shown;
+    copied = end;
+  }
+  return { text: output + text.slice(copied), copies };
+}
+
 // One marker per line, so every later line keeps its original number (FR-004).
-function markLines(secret: string, kind: SecretKind): string {
+function show(secret: string, kind: SecretKind): string {
+  if (!/[\r\n]/.test(secret)) return marker(kind);
   return secret.replace(/[^\r\n]+/g, marker(kind));
 }

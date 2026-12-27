@@ -209,6 +209,17 @@ is incomplete:
   (`DB_PASSWORD%3Dvalue`);
 - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
+A value that is hidden on one line is hidden on every other line too, even in a shape of this list.
+It stays visible on the other lines when it:
+
+- has fewer than 8 characters, is one plain word (`postgres`), or looks like the name of a secret
+  (`MY_SECRET_PASS`) or a reference to one (`$MY_PASS`);
+- is written another way there: in URL encoding, in base64 or in another letter case;
+- was hidden together with other text: after a first word that ends in `:`, after a user name
+  (`credentials: user:value`), before more text after an unquoted `::add-mask::`, or in quotes that
+  never close or that the shell joins (`'ab'\''cd'`);
+- was hidden in a list, an object, a private key or an `Authorization` header with text after it.
+
 Do not rely on redaction alone for logs that hold secrets in these shapes.
 
 ## Project layout

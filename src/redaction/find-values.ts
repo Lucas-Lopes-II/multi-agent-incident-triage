@@ -84,12 +84,24 @@ function indexValues(text: string, values: readonly Place[], maxSteps: number) {
     firsts[group] = number;
   }
 
+  const sameCharacters = (value: number, position: number) => {
+    const start = starts[value] ?? 0;
+    const length = lengths[value] ?? 0;
+    let same = 0;
+    while (same < length && codes[start + same] === codes[position + same])
+      same += 1;
+    count(STEPS_TO_COMPARE + same);
+    return same;
+  };
+
   // One sorted group after the other. For each value: where it is, and the longest other value that
   // it starts with. From here on, `firsts` counts in this order.
   const sorted: Place[] = [];
   const starts = new Int32Array(values.length);
   const lengths = new Int32Array(values.length);
   const shorter = new Int32Array(values.length);
+  // For the first value of a group: how many characters all of the group starts with.
+  const shared = new Int32Array(values.length);
   for (let group = 0; group < groups; group++) {
     const members: Place[] = [];
     for (let next = firsts[group] ?? NONE; next !== NONE;) {
@@ -98,6 +110,7 @@ function indexValues(text: string, values: readonly Place[], maxSteps: number) {
       next = nexts[next] ?? NONE;
     }
     firsts[group] = sorted.length;
+    if (members.length === 0) continue;
     let before = NONE;
     for (const value of sortValues(text, members, count)) {
       while (before !== NONE) {
@@ -112,6 +125,10 @@ function indexValues(text: string, values: readonly Place[], maxSteps: number) {
       shorter[index] = before;
       before = index;
     }
+    const [first, last] = [firsts[group] ?? 0, sorted.length - 1];
+    const same =
+      first < last ? sameCharacters(first, starts[last] ?? 0) : Infinity;
+    shared[first] = Math.min(same, lengths[last] ?? 0);
   }
   firsts[groups] = sorted.length;
 
@@ -120,24 +137,20 @@ function indexValues(text: string, values: readonly Place[], maxSteps: number) {
     let low = firsts[group] ?? 0;
     let high = firsts[group + 1] ?? 0;
     if (low === high) return;
-    if (high - low === 1) {
-      // The last character first, or a long run of one letter is compared at each of its letters.
-      const last = (lengths[low] ?? 0) - 1;
-      if (codes[position + last] !== codes[(starts[low] ?? 0) + last]) return;
-    }
+    // The last character that the whole group shares comes first, or a long run of one letter is
+    // compared at each of its letters.
+    const last = (shared[low] ?? 0) - 1;
+    const other = codes[(starts[low] ?? 0) + last];
+    if (last >= 0 && codes[position + last] !== other) return;
     let best = NONE;
     let bestSame = 0;
     while (low < high) {
       const middle = (low + high) >>> 1;
       const start = starts[middle] ?? 0;
-      const length = lengths[middle] ?? 0;
-      let same = 0;
-      while (same < length && codes[start + same] === codes[position + same])
-        same += 1;
-      count(STEPS_TO_COMPARE + same);
+      const same = sameCharacters(middle, position);
       // A value that goes on after the end of the text comes after it.
       const next = codes[position + same] ?? NONE;
-      if (same === length || (codes[start + same] ?? 0) < next) {
+      if (same === lengths[middle] || (codes[start + same] ?? 0) < next) {
         best = middle;
         bestSame = same;
         low = middle + 1;
