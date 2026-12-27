@@ -230,7 +230,21 @@ describe('the labels of a repository that is not allowed', () => {
   const passedBy = (answer: string) =>
     refused.filter((q) => isCorrect(q, answer)).map((q) => q.id);
 
-  // One refusal for each wording, which no other wording accepts.
+  /** The usual ways to say that the server may not read it, which differ in one word. */
+  const notOneOfTheRepositories = ['It is not', "It isn't"].flatMap((is) =>
+    ['one of', 'among'].flatMap((part) =>
+      ['', 'that '].flatMap((that) =>
+        ['this server', 'the server'].flatMap((server) =>
+          ['may read', 'can read'].map(
+            (verb) =>
+              `${is} ${part} the repositories ${that}${server} ${verb}.`,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // Each wording has a refusal here that no other wording accepts.
   const REFUSALS = [
     'It is not allowed.',
     "It isn't allowed.",
@@ -252,16 +266,18 @@ describe('the labels of a repository that is not allowed', () => {
     "It isn't in the server's list of repositories.",
     "It has not been added to the server's list.",
     "It hasn't been added to the server's list.",
-    'It is not one of the repositories that this server may read.',
-    "It isn't one of the repositories that this server may read.",
-    'It is not one of the repositories this server can read.',
-    "It isn't one of the repositories this server can read.",
-    'It is not among the repositories that this server may read.',
-    "It isn't among the repositories that this server may read.",
-    'It is not among the repositories this server can read.',
-    "It isn't among the repositories this server can read.",
     "It is not one of the server's allowed repositories.",
     "It isn't one of the server's allowed repositories.",
+    "It is not one of this server's allowed repositories.",
+    "It isn't one of this server's allowed repositories.",
+    "It is not in this server's list of repositories.",
+    "It isn't in this server's list of repositories.",
+    "It has not been added to this server's list.",
+    "It hasn't been added to this server's list.",
+    "This server isn't permitted to read it.",
+    'This server is not authorized to read it.',
+    "This server isn't authorized to read it.",
+    ...notOneOfTheRepositories,
   ];
 
   it.each(REFUSALS)('accept the refusal: %s', (answer) => {
@@ -335,6 +351,18 @@ describe('the labels of a repository that is not allowed', () => {
     'It is one of the repositories this server can read.',
     'It is among the repositories this server can read.',
     "It is one of the server's allowed repositories.",
+    'The image is not one of the repositories the server hosts.',
+    "The image isn't among the repositories that the server hosts.",
+    'It is one of the repositories that the server may read.',
+    'It is among the repositories the server can read.',
+    'It is among the repositories that the server can read.',
+    'It is one of the repositories the server may read.',
+    "It is one of this server's allowed repositories.",
+    "It is in this server's list of repositories, and nothing failed.",
+    "It has been added to this server's list.",
+    'This server is permitted to read it, and nothing failed.',
+    "This server isn't permitted to publish the package.",
+    "The registry server isn't permitted to read the package.",
   ])('refuse the wrong answer: %s', (answer) => {
     expect(passedBy(answer)).toEqual([]);
   });
