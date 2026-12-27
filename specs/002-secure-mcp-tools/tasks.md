@@ -417,6 +417,7 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     redaction stops there. A private key that never ends, followed by one-character lines, gets
     that error at 9 MB and at 48 MB, never `internal-error`, and a second call doesn't download it
     again.
+  - A log at the search's limit of work isn't downloaded again either (plan, "Logs").
   - Refs: FR-011, FR-012, GR-001.
 - [ ] **T25g · A wait that works** — `feat(002): give a wait after which the call can run`
   - A call starts only when the minute has room for the most requests that its tool can make, and

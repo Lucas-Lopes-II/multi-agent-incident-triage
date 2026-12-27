@@ -209,8 +209,9 @@ need.
   passed V8's longest string, which ended every call in `internal-error` (measured on
   2026-12-25). Redaction stops as soon as its text passes 100 MB, and the tool returns
   `log-too-large`, with a message that says that hiding the log's secrets made it too large
-  (FR-011). The cache keeps that answer for the session, so the log is not downloaded again.
-  Refused: one marker for a whole cut-off key, which helps only that shape, as `pwd=x` lines grow
+  (FR-011). The cache keeps that answer for the session, so the log is not downloaded again. It
+  also keeps the answer of a log at the search's limit of work ("Redaction"), which would fail each
+  time. Refused: one marker for a whole cut-off key, which helps only that shape, as `pwd=x` lines grow
   5 times too, and keeping a log that doesn't fit outside the cache, which holds 1 to 3 GB of
   memory.
 - **Spec 001's pipeline gets a second entrance,** for a log that is already redacted. Redacting
@@ -288,19 +289,34 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - It is hidden anywhere in the text, also inside a longer word, as in `-p<password>`. The rule
     covers one text: one log, or one name in the list of failed runs.
   - A place that a pattern finds keeps its own kind. Any other place gets the kind of the first line
-    where the value was hidden. Every hidden place counts in the report's numbers.
+    where the value was hidden. Every hidden place counts in the report's numbers. When a pattern
+    finds only a part of a copy, the whole copy gets one marker, counted once, with the pattern's
+    kind: `password: Sup3r Secret99` after `"password": "Sup3r Secret99"`.
   - **What counts as the value:** the text that a pattern hides, and also that text without its
     quotes, without `Bearer`, `Basic` or `Token` before it, without the `.`, `,`, `;`, `)`, `]` or
     `}` at its end, and only up to its first `&`, except after an unquoted `::add-mask::`. A quote or
     an `&` around the value can be written as a JSON escape. When it is unclear where a value ends,
     the long and the short form both count, because a password can end in `)`. The 8 characters are
-    code points, counted on each form without its quotes.
+    code points, counted on each form without its quotes. The password of a URL counts up to its
+    first `@` too, because the pattern goes on to the last one of the word, as in
+    `https://deploy:<password>@npm.example.com/@shop/ui`.
   - **A list or an object** under a secret name: every item of the list counts too, and in the object
     every value whose own name suggests a secret, so `"user":"deploy-bot"` stays visible elsewhere.
-    An `Authorization` header is hidden with what follows it, so its credentials count alone too.
+    This holds inside quotes too, also when the inner quotes are written `\"`, as in AWS's
+    `"SecretString": "{\"password\":\"…\"}"`.
+  - **An `Authorization` header** is hidden with what follows it, so its credential counts alone too:
+    the first word after the scheme, or each item of a list. A word with `name=value` pairs after
+    it, such as `Digest` or `AWS4-HMAC-SHA256`, is a scheme that the pattern doesn't know, so neither
+    it nor the pairs count alone.
   - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
     ends in `:`, as in `refresh token: Error: connect ECONNREFUSED`. Only the secrets inside the
     phrase count, because the phrase is often the error itself. After `::add-mask::` it does count.
+    The same goes for an `Authorization` header whose first word ends in `:`, and for unquoted text in
+    brackets that has spaces and no quote or comma, such as Terraform's `(known after apply)`.
+  - **Any other unquoted value that goes on to the end of the line** counts only with its first word,
+    as in `export API_KEY=<key>== && ./deploy.sh`, where the word ends in `=`, or in
+    `DB_PASSWORD=<password> : connection refused`. When that word is itself a name that suggests a
+    secret, as in `credentials: api_key = <key>`, its value counts and the name doesn't.
   - **Left out, because they are not secrets and often explain the failure:** a word that means "no
     value" (`undefined`, `********`), a word that looks like the name of a secret (capitals and
     underscores, with at least one underscore), whatever the message says, and a reference to a
@@ -314,9 +330,11 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     After `::add-mask::` a plain word is hidden on every line, because someone declared it a secret.
     Refused: hiding every word, and hiding a word only when it stands alone, which still hides the
     cause.
-  - A value is left out when it is one of these as it is written, or without its quotes and the
-    punctuation around it, so `postgres,` and `(expired)` are left out as `postgres` and `expired`
-    are. Then none of its forms count.
+  - A value is left out when it is one of these as it is written, or without its quotes, the
+    `Bearer`, `Basic` or `Token` before it and the punctuation around it, so `postgres,`, `(expired)`
+    and `"Bearer undefined"` are left out as `postgres`, `expired` and `undefined` are. Then none of
+    its forms count. The form up to the first `&` or `@` is checked on its own: `postgres` doesn't
+    count in `?token=postgres&user=admin`, and the longer text does.
   - **A private key** gives only the base64 lines of a key that has its `END` line, without the time
     at their start. A key that is cut off hides the rest of the log, whose lines are normal text.
   - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
@@ -326,9 +344,13 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     one: every JWT with the same header starts the same, and comparing each one took over 25 seconds
     for 20,000 of them. A usual 50 MB log stays within the 10 seconds of `tests/size.test.ts`, also
     with a million different values, and the worst one ends in under 20 seconds, with an answer or at
-    the limit. Only a log written to be slow reaches it, such as many values with a very long common
-    start. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the caller gets
-    the error of any failed redaction, and the server keeps running (FR-010).
+    the limit. That time is for the redaction of one log, without its download, on the maintainer's
+    machine. With GitHub's time on each line, 50 MB of different tokens with the same start took up
+    to 91% of the limit, a billion steps (a prototype, 2026-12-26). Two kinds of log reach it: one
+    written to be slow, such as many values with a very long common start, and one with over a million
+    different values that start the same and no time on its lines. A different `sk_live_…` on each
+    line needs 128% of the limit. At the limit, redaction fails: the log is not used (GR-003 of spec
+    001), the caller gets the error of any failed redaction, and the server keeps running (FR-010).
   - **What the search returns:** places that cover every character of every copy of a value. One that
     lies inside another can be left out, and places that overlap can be joined. A value shorter than
     8 characters is an error of the caller, because skipping it would leak in silence.
