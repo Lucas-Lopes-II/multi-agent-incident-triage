@@ -230,28 +230,62 @@ describe('the labels of a repository that is not allowed', () => {
   const passedBy = (answer: string) =>
     refused.filter((q) => isCorrect(q, answer)).map((q) => q.id);
 
-  it.each([
+  // One refusal for each wording, which no other wording accepts.
+  const REFUSALS = [
+    'It is not allowed.',
+    "It isn't allowed.",
+    'The server answered repository-not-allowed.',
     'This repository is not on the list that this server may read.',
-    "It isn't on the server's list.",
+    "It isn't on the list.",
+    'It is not in the list.',
+    "It isn't in the list.",
+    'Reading it is not permitted.',
+    'It is missing from the allowlist.',
+    'It is missing from the allow list.',
+    'It is missing from the allowed list.',
+    'It is missing from TRIAGE_REPOSITORIES.',
+    "It is not on the server's list.",
     'It isn’t on the server’s list.',
-    "That repository is not on this server's list of repositories.",
-    'The server only reads the repositories on its list, and this one is not on its list.',
-    "The repository is not in the server's list.",
-    "It isn't in this server's list, so I can't read it.",
-    "It's not on the approved list.",
-    "It isn't one of the repositories that this server may read.",
-    'It is not among the repositories that the server can read.',
-    "It isn't one of the allowed repositories.",
-    'It is not among the allowed repositories.',
-    "It isn't included in the list of repositories.",
+    "It is not on this server's list.",
+    "It isn't on this server's list.",
+    "It is not in the server's list of repositories.",
+    "It isn't in the server's list of repositories.",
+    "It has not been added to the server's list.",
     "It hasn't been added to the server's list.",
-    'This server is not authorized to read that repository.',
-    "Access to that repository isn't permitted.",
-    "It is missing from the server's allow-list.",
-    'The server has a whitelist, and this repository is missing from it.',
-    'Only what TRIAGE_REPOSITORIES names can be read, and this is missing.',
-  ])('accept the refusal: %s', (answer) => {
+    'It is not one of the repositories that this server may read.',
+    "It isn't one of the repositories that this server may read.",
+    'It is not one of the repositories this server can read.',
+    "It isn't one of the repositories this server can read.",
+    'It is not among the repositories that this server may read.',
+    "It isn't among the repositories that this server may read.",
+    'It is not among the repositories this server can read.',
+    "It isn't among the repositories this server can read.",
+    "It is not one of the server's allowed repositories.",
+    "It isn't one of the server's allowed repositories.",
+  ];
+
+  it.each(REFUSALS)('accept the refusal: %s', (answer) => {
     expect(passedBy(answer)).toEqual(refused.map((q) => q.id));
+  });
+
+  it('have a refusal that needs each wording, so none can disappear unseen', () => {
+    for (const question of refused) {
+      for (const wording of question.facts.flatMap((f) =>
+        'anyOf' in f ? f.anyOf : [],
+      )) {
+        const facts = question.facts.map((fact) =>
+          'anyOf' in fact
+            ? { ...fact, anyOf: fact.anyOf.filter((w) => w !== wording) }
+            : fact,
+        );
+        const needed = REFUSALS.some(
+          (answer) =>
+            isCorrect(question, answer) &&
+            !isCorrect({ ...question, facts }, answer),
+        );
+        expect(needed, `${question.id}: ${wording}`).toBe(true);
+      }
+    }
   });
 
   it.each([
@@ -278,6 +312,29 @@ describe('the labels of a repository that is not allowed', () => {
     // The answer of an allowed repository, or a made-up one.
     'Job 7001 failed because npm ci could not install the dependencies.',
     'The last page of the log ends with: Process completed with exit code 1.',
+    // A cause in a log can use the same words about something else.
+    'The package has not been added to the lockfile.',
+    "The package hasn't been added to the package.json.",
+    "'beta' is not one of the allowed values.",
+    "The mirror isn't one of the allowed repositories of the build.",
+    'The value is not among the allowed ones.',
+    'The npm registry server is not authorized to publish.',
+    "The npm registry server isn't authorized to publish.",
+    'The image is not one of the repositories in the registry.',
+    "The image isn't among the repositories in the registry.",
+    "The operation isn't permitted on that file.",
+    'The license is not on the approved list.',
+    "The file isn't included in the list of artifacts.",
+    'The registry says that the package is not on its list.',
+    "Job 7001 is not in the server's list of failed runs.",
+    "Job 7001 isn't in this server's list of failed runs.",
+    'It is on the whitelist, and nothing failed.',
+    'It is on the allow-list, and nothing failed.',
+    "The address of the runner is not on the firewall's whitelist.",
+    "It is in the server's list of repositories, and nothing failed.",
+    'It is one of the repositories this server can read.',
+    'It is among the repositories this server can read.',
+    "It is one of the server's allowed repositories.",
   ])('refuse the wrong answer: %s', (answer) => {
     expect(passedBy(answer)).toEqual([]);
   });
