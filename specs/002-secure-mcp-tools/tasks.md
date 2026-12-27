@@ -444,10 +444,12 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     both, still at version 1. Measure a 100-run list on `vercel/next.js`, and write the time in
     `plan.md`.
   - Refs: FR-004, GR-006, NFR-001.
-- [ ] **T25i · A refusal with nothing to do** —
+- [x] **T25i · A refusal with nothing to do** —
       `fix(002): give the model nothing to do when a repository is refused`
   - The error for a repository that is not allowed no longer asks the model to have the list
     changed (plan, "Results").
+  - The labels of q22 to q24 list more of the usual wordings of the refusal, and a test gives wrong
+    answers that must still fail (plan, "Evals").
   - Refs: GR-002, GR-004.
 - [x] **T25j · The explainer's calls in the results** —
       `test(002): keep the explainer's model calls in the eval results`
