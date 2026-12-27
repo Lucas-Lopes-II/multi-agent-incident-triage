@@ -1,5 +1,5 @@
 import { splitLines } from '../context/select.ts';
-import { findValues, type Place } from './find-values.ts';
+import { countTo, findValues, type Place } from './find-values.ts';
 import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
   SECRET_PATTERNS,
@@ -68,17 +68,14 @@ export function removeHiddenCharacters(text: string): string {
     .replace(WRITTEN_COLOR_CODES, '');
 }
 
-// Each one is made once, because a log can have millions of secrets.
-const MARKERS: Partial<Record<SecretKind, string>> = {};
-
 export function marker(kind: SecretKind): string {
-  return (MARKERS[kind] ??= `[REDACTED:${kind}]`);
+  return `[REDACTED:${kind}]`;
 }
 
 /**
  * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
  * codes and invisible characters are removed first: one inside a secret, or between a name and its
- * value, would hide the secret. A value that a pattern hides is then hidden on every other line too.
+ * value, would hide the secret.
  * It returns the whole redacted text or throws a RedactionError: never a partial result.
  */
 export function redact(text: string): RedactionResult {
@@ -136,6 +133,8 @@ function replaceSecrets(
   { kind, regex }: SecretPattern,
 ): HiddenSecrets {
   const { text } = before;
+  // Shared by the secrets without a line break, because a log can have millions of them.
+  const mark = marker(kind);
   const added: (Replacement & HiddenPlace)[] = [];
   const replacements: Replacement[] = [];
   let output = '';
@@ -178,7 +177,7 @@ function replaceSecrets(
 
     const shown =
       text.slice(from, secretStart) +
-      show(secret, kind) +
+      (/[\r\n]/.test(secret) ? markLines(secret, kind) : mark) +
       text.slice(secretEnd, to);
     output += text.slice(end, from) + shown;
     end = to;
@@ -210,16 +209,17 @@ function hideCopies(
   text: string,
   { text: shownBefore, places, replacements }: HiddenSecrets,
 ): { text: string; copies: readonly Place[] } {
-  const values = valuesOf(text, places);
+  const count = countTo();
+  const values = valuesOf(text, places, count);
   if (values.length === 0) return { text: shownBefore, copies: [] };
 
   // No value has a line break in it, so one stands for each character that stays.
   const canChange = text.replace(NEVER_CHANGED, ({ length }) =>
     '\n'.repeat(length),
   );
-  const found = findValues(text, values).flatMap((place) => {
+  const found = findValues(text, values, count).flatMap((place) => {
     const copy = canChange.slice(place.start, place.end);
-    if (!copy.includes('\n')) return [place];
+    if (!copy.includes('\n')) return place;
     return Array.from(copy.matchAll(/[^\n]+/g), ({ 0: part, index }) => {
       const start = place.start + index;
       return { ...place, start, end: start + part.length };
@@ -244,7 +244,7 @@ function hideCopies(
     const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
     if (first?.start === start && first.end === end) all.push(first);
     else {
-      const shown = show(text.slice(start, end), kind);
+      const shown = markLines(text.slice(start, end), kind);
       all.push({ start, end, kind, shown });
     }
   }
@@ -259,7 +259,6 @@ function hideCopies(
 }
 
 // One marker per line, so every later line keeps its original number (FR-004).
-function show(secret: string, kind: SecretKind): string {
-  if (!/[\r\n]/.test(secret)) return marker(kind);
+function markLines(secret: string, kind: SecretKind): string {
   return secret.replace(/[^\r\n]+/g, marker(kind));
 }

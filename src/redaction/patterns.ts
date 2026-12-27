@@ -32,7 +32,7 @@ const ESCAPED_QUOTE = String.raw`\\+u002[27]`;
 export const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
 const DOUBLE_QUOTE = String.raw`(?:\\*"|\\+u0022)`;
 const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
-export const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
+const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
 // The open repeats are of a class, because one of a group over megabytes fills V8's stack.
 const ASSIGNS = String.raw`(?:[:=]+(?:\\+u003d[:=]*){0,4}|(?:\\+u003d[:=]*){1,4})`;
 const ASSIGNS_OR_ARROW = String.raw`${ASSIGNS}(?:>|\\+u003e)?`;
@@ -87,9 +87,6 @@ const NOT_A_SETTING = String.raw`(?<![_.-](?:file|path|dir|url|uri|name|id|type|
 function nameWith(secretName: string, exceptions = ''): string {
   return String.raw`(?=[A-Za-z0-9_.-]*?(?:${secretName}))${exceptions}[A-Za-z0-9_.-]+${NOT_A_SETTING}`;
 }
-
-/** A whole name with a secret word in it. */
-export const NAME_OF_A_SECRET = nameWith(SECRET_NAME_OR_PASS);
 
 // src/auth/token.ts:12 is a place in a file, and often the best clue in the log.
 const NOT_A_FILE_LINE = String.raw`(?![A-Za-z0-9_.-]*\.(?:[cm]?[jt]sx?|go|py|rb|java|kts?|cs|php|rs|c|h|cc|cpp|hpp|swift|scala|sh|ya?ml|json|toml|tf|vue|svelte|dart|exs?|sql|s?css|html|xml):\d+(?:[:,)\s]|$))`;
@@ -147,7 +144,8 @@ const CLOSING_QUOTE =
 const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u0022)\k<quote>(?:${DOUBLE_QUOTE}\k<quote>){2})(?<=7)[^\r\n]*`;
 
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
-const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
+// Every quote starts with one of ["'\], and to look for that first makes the long check rare.
+const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line when the quote never closes. An unquoted one ends at the next space, unless it opens a
@@ -156,7 +154,7 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?:(?=${CLOSING_QU
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
   String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;

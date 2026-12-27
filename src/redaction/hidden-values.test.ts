@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
-import { RedactionError, redact } from './redact.ts';
+import { countTo } from './find-values.ts';
+import { valuesOf } from './hidden-values.ts';
+import { RedactionError, hideSecrets, redact } from './redact.ts';
 
 const TIME = '2026-11-29T10:15:42.1234567Z ';
 const [first, second] = [fakeSecrets.password(), fakeSecrets.password()];
@@ -35,26 +37,16 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'DB_PASSWORD="①" | say "«①»"',
     'token: "Bearer ①" | -p «①» | -p «Bearer ①»',
     'token: Bearer "①" | -p «①»',
+    'token: Bearer ① | -p «①»',
+    'password="Bearer abc12))" | -p «Bearer abc12))» x | -p «Bearer abc12» x',
     'https://deploy:①@example.com | -p «①»',
     'echo "::add-mask::①" && npm test | -p «①» | npm test',
     // The long and the short form, because a password can end in ")".
     'password=①, user=x | -p «①»',
-    '(password=①)) | -p «①))» x | -p «①)» x | -p «①» x',
-    'password=①)))))))))))))))))) | -p «①» x | -p «①)» x',
+    '(password=①)) | -p «①))» x | -p «①») x | -p «①» x',
+    '(password=abcdef!)) | -p «abcdef!))» x | -p «abcdef!)» x | -p abcdef! x',
     '{"cmd":"x --password=①"} | -p «①»',
     String.raw`{"cmd":"x --password=\u0022①)\u0022"} | -p «①)» | -p «①»`,
-    // Up to the first "&", and up to the first "@" of a URL.
-    'GET /?token=①&page=2 | -p «①» | page=2',
-    String.raw`{"url":"/?token=①\\u0026page=2"} | -p «①» | page=2`,
-    'https://x:①@npm.example.com/@shop/ui | -p «①» | npm.example.com',
-    'password=abcdefg1@home99 | abcdefg1 | «abcdefg1@home99»',
-    '::add-mask::①&② | -p «①&②» | -p ①',
-    'echo "::add-mask::①&②" && npm test | -p «①» | npm test',
-    // Only the first word of an unquoted value that goes on to the end of the line.
-    'export API_KEY=①== && ./deploy.sh | -p «①==» | ./deploy.sh',
-    'DB_PASSWORD=① : connection refused | -p «①» | connection refused',
-    'password=(① ./deploy.sh now | -p «(①» | ./deploy.sh now',
-    'passwords: ["①", "x y"] | got «["①", "x y"]»',
     // At least 8 characters, without the quotes. An emoji is one.
     'password: abc1234 | abc1234',
     'password: "abc1234" | "abc1234"',
@@ -83,15 +75,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '::add-mask::${{ secrets.NPM_TOKEN }} | with ${{ secrets.NPM_TOKEN }}',
     'password=$X7K2M9QW | -p «$X7K2M9QW»',
     'password=$MYPASS2, | -p «$MYPASS2»',
-    // A plain word, but not after ::add-mask::. The part before the "&" or the "@" is checked alone.
+    // A plain word, but not after ::add-mask::. Text after it makes it another value.
     'DB_PASSWORD: postgres, | role "postgres" does not exist',
     'DB_PASSWORD: (unauthorized) | (unauthorized)',
     'Failed to get token: ECONNREFUSED | connect ECONNREFUSED',
     'password: postgresdatabase | «postgresdatabase»',
     'password: postGres | «postGres»',
     '::add-mask::postgres | role "«postgres»" does not exist',
-    'GET /?token=postgres&user=admin | role postgres | «postgres&user=admin»',
-    'https://x:postgres@example.com/@shop/ui | role postgres',
     'password: ........ | ........',
     // The time at the start of a line, and a marker that the log already had.
     'password: 2026-11-29 | on «2026-11-29»',
@@ -121,12 +111,14 @@ describe('redact: a value hidden once is hidden on every line', () => {
   });
 
   it('GR-001: a copy that a pattern hides in part gets one marker, counted once', () => {
-    const [value, other] = [`Sup3r ${first}`, `ab${second} x`];
+    const [value, other] = [`Sup3r ${first}`, `ab${second} -----`];
     const log = [
       `::add-mask::${value}`,
       `'API_TOKEN=${other}'`,
       `password: ${value}, ${other}`,
       `got ${value}`,
+      `${other}BEGIN PRIVATE KEY-----`,
+      '-----END PRIVATE KEY-----',
       'password=short',
     ];
 
@@ -136,11 +128,31 @@ describe('redact: a value hidden once is hidden on every line', () => {
         "'API_TOKEN=[REDACTED:secret-variable]'",
         'password: [REDACTED:secret-variable], [REDACTED:secret-variable]',
         'got [REDACTED:masked-value]',
+        '[REDACTED:private-key]',
+        '[REDACTED:private-key]',
         'password=[REDACTED:secret-variable]',
       ].join('\n'),
-      counts: { 'masked-value': 2, 'secret-variable': 4 },
+      counts: { 'private-key': 1, 'masked-value': 2, 'secret-variable': 4 },
     });
   });
+
+  const formsOf = (log: string, maxSteps?: number) =>
+    valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
+  const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
+
+  it('GR-003: a value has few forms, and the limit of work counts them', () => {
+    expect(formsOf(manyForms)).toHaveLength(4);
+    expect(() => formsOf(manyForms.repeat(10), 2_500)).toThrow(/limit/);
+    const simple = `password=${first},\n`.repeat(10);
+    expect(() => formsOf(simple, 1_500)).toThrow(/limit/);
+  });
+
+  it('GR-003: a very long value gets an answer', () => {
+    for (const part of ['Bearer ', 'a1']) {
+      const { counts } = redact(`password="${part.repeat(5_000_000)}"`);
+      expect(counts).toEqual({ 'secret-variable': 1 });
+    }
+  }, 30_000);
 
   it('GR-003: fails at the limit of the search, and never shows the log', () => {
     const long = 'Q'.repeat(60_000);

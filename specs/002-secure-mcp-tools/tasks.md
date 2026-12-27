@@ -402,7 +402,7 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     doesn't change. A search finds every place of many values in a text, by comparing the text
     itself, and fails at its limit of work. T25e uses it (plan, "Redaction").
   - Refs: spec 001 GR-001, GR-003; GR-001.
-- [ ] **T25e · Hidden on every line** — `fix(001): hide a redacted value on every line`
+- [x] **T25e · Hidden on every line** — `fix(001): hide a redacted value on every line`
   - A value of 8 characters or more that redaction hid on one line is hidden on every other line,
     so `curl -u deploy:<password>` after `export REGISTRY_PASSWORD=<password>` sends nothing of it
     to the model, and the report can't quote it. A value after `::add-mask::` counts too. The plan
