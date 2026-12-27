@@ -407,7 +407,8 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     so `curl -u deploy:<password>` after `export REGISTRY_PASSWORD=<password>` sends nothing of it
     to the model, and the report can't quote it. A value after `::add-mask::` counts too. The plan
     says what counts as the value and what is left out, such as a plain word ("Redaction"). What is
-    inside a hidden list, object, header, phrase or private key is T25m.
+    inside a hidden list, object, header, phrase or private key is T25m, and so are the forms that end
+    before the hidden text does: at the first `&` or `@`, or after the first word.
   - The worst 50 MB log ends in under 20 seconds, with an answer or at the limit of work. Write
     the time in the risks of `plan.md`.
   - The README lists the new known misses.
@@ -417,6 +418,9 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - These are hidden on every other line too: the items of a list, the secrets of an object, also
     one in quotes, the credential of an `Authorization` header, the secrets inside a phrase, a masked
     value or another value, and the base64 lines of a whole private key (plan, "Redaction").
+  - So are the forms that end before the hidden text does: up to the first `&`, also written `\u0026`,
+    up to the first `@` of a URL's password, and the first word of an unquoted value that goes on to
+    the end of its line, as in `API_KEY=<key>== && ./deploy.sh`.
   - The worst 50 MB log still ends in under 20 seconds, with a margin: `authorization:` on every line
     took 19.9 seconds in a prototype. Write the time in the risks of `plan.md`.
   - The README drops the known miss about these values.
