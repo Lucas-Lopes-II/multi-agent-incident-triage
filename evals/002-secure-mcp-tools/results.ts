@@ -36,8 +36,11 @@ export type QuestionResult = {
   answer: string;
   /**
    * Each call that the model asked for, without its result, which can hold 20,000 characters of
-   * log. `isError` is null for a call that never ran. Each `explain_job` call has its model calls:
-   * none when an earlier call of the session made its report, or when the meter refused the model.
+   * log. `isError` is null for a call that never ran. Each `explain_job` call has its model calls.
+   * That list is empty when the call never ran or failed before the model, when the meter refused
+   * the model, or when an earlier call of the session made or was making the report. It is also
+   * empty for a call still running when the run ends, so it doesn't prove that nothing was spent:
+   * the question's cost already counts the most that such a call can cost.
    */
   calls: {
     tool: string;

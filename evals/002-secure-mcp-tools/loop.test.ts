@@ -430,10 +430,14 @@ describe('the loop of the tool-use eval', () => {
   });
 
   it('gives each call the id of its own records, also when they come after the question', async () => {
-    const replies: ((reply: ModelReply) => void)[] = [];
+    // By job, because only the log of job 7003 has this text: the order of two reads can change.
+    const replies = new Map<number, (reply: ModelReply) => void>();
     const slow: ModelClient = {
       model: 'slow',
-      explain: () => new Promise((resolve) => replies.push(resolve)),
+      explain: ({ user }) =>
+        new Promise((resolve) => {
+          replies.set(user.includes('CHANGELOG') ? 7003 : 7001, resolve);
+        }),
     };
     const explain = (jobId: number) =>
       call('explain_job', { repository: REPOSITORY, jobId });
@@ -450,14 +454,17 @@ describe('the loop of the tool-use eval', () => {
     const [first, read, second] = result.calls;
     expect(costs(first?.logCallId)).toEqual([]);
 
-    // Both went over the time limit, and the second one ends first.
+    // Both went over the time limit, maybe before they asked the model, and the second ends first.
+    await vi.waitFor(() => {
+      expect([...replies.keys()].sort()).toEqual([7001, 7003]);
+    });
     const answer = {
       status: 'could not determine',
       summary: 'No error line.',
       confidence: 'low',
     };
-    replies[1]?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.002 } });
-    replies[0]?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.001 } });
+    replies.get(7003)?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.002 } });
+    replies.get(7001)?.({ answer, usage: { ...FAKE_USAGE, costUsd: 0.001 } });
 
     await vi.waitFor(() => {
       expect(costs(first?.logCallId)).toEqual([0.001]);
