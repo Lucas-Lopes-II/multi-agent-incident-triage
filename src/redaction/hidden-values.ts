@@ -1,24 +1,23 @@
 import type { Count, Place } from './find-values.ts';
 import {
-  AUTH_NAME,
   AUTH_SCHEME,
   EQUALS,
   NO_VALUE,
   QUOTE,
   SECRET_NAME_OR_PASS,
   SECRET_PATTERNS,
-  SLASH,
 } from './patterns.ts';
 
 /** A place that a pattern hid, and whether a quote opened before the value. */
 export type HiddenPlace = Place & { quoted: boolean };
 type Log = { text: string; count: Count };
 
-// What the work costs in its limit: about 100 steps for each microsecond that it takes.
-/** For each form. The search takes most of this time, but a log with too many must stop before it. */
-const STEPS_PER_FORM = 300;
+/** What each form costs in the limit of work, because it takes time and memory before the search. */
+const STEPS_PER_FORM = 50;
+/** For each value. A log with too many of them must end at the limit before the search, which is slow. */
+const STEPS_PER_VALUE = 300;
 /** To look inside a hidden text, and for each match, item or bracket there. */
-const STEPS_PER_MATCH = 100;
+const STEPS_PER_MATCH = 40;
 /** For each character that was already read, inside the match around it, or that is cut off an end. */
 const STEPS_PER_CHARACTER = 2;
 const STEPS_PER_QUOTED_CHARACTER = 6;
@@ -57,7 +56,6 @@ const PHRASE_IN_BRACKETS =
   /^[{[(]\s*(?![^\])}]*(?:["',]|\\u002[27]))[^\s\])}]+\s+[^\s\])}][^\])}]*[\])}]/i;
 // The first word is a name, as in "credentials: api_key = value".
 const NAME_FIRST = new RegExp(String.raw`^\S+[ \t]+${EQUALS}(?!=)`);
-const OPENING_BRACKET = /^[{[(]/;
 const LIST = new RegExp(String.raw`^\s*${OPENING_QUOTE}\s*[[(]`, 'i');
 // A quoted text, a bracket, or what is between two commas or brackets. A quote that never closes
 // goes on to the end. A named group, or \1 with the flag i, would make each match much slower.
@@ -95,14 +93,12 @@ const KEY_LINE =
   /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z)?[ \t]*(?<secret>[A-Za-z0-9+/]{8}[A-Za-z0-9+/]*={0,2})(?=[ \t]*$)/gm;
 const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
 
-/**
- * The patterns of the secrets that only the text around them shows, in the order in which they run. A
- * text without the `sign` has none of these secrets, and most texts don't have it.
- */
+// The patterns of the secrets that only the text around them shows, in the order in which they run. A
+// text without the sign has none of these secrets, and most texts don't have it.
 const INSIDE = (
   [
-    ['authorization-header', AUTH_NAME],
-    ['url-password', `:${SLASH}`],
+    ['authorization-header', 'authorization'],
+    ['url-password', '@'],
     ['secret-variable', `${SECRET_NAME_OR_PASS}|authorization`],
   ] as const
 ).map(([kind, sign]) => ({
@@ -112,7 +108,7 @@ const INSIDE = (
 }));
 /** Most hidden texts: with nothing in them that could end the value or start another one. */
 const ONE_VALUE = /^["']?(?:(?:bearer|basic|token) )?[^\s:=,"'\\([{]*,?["']?$/i;
-const AMPERSAND = /&|(?<=\\)u0026/;
+const AMPERSAND = /(?<!\\)(?:\\*&|\\+u0026)/;
 /** Most values: a word with a digit in it, which is not a plain word or a name, and what ends it. */
 const SIMPLE_VALUE = /^["']?(?=\D*\d)([\w+/=:-]{8,1000})([.,;)\]}]*)["']?$/;
 
@@ -130,25 +126,18 @@ export function valuesOf(
     if (place.end - place.start < MIN_LENGTH) continue;
     for (const part of partsOf({ text, count }, place)) {
       const { start, end, quoted } = part;
+      const { kind } = place;
       // Someone declared the whole text after ::add-mask:: a secret, and not each part of it.
-      const isMasked = part === place && place.kind === 'masked-value';
-      const add = (formEnd: number) => {
-        const form = { start, end: formEnd, kind: place.kind };
-        addForms(text, form, isMasked && formEnd === end, values, count);
-      };
-      add(end);
+      const isMasked = part === place && kind === 'masked-value';
+      addForms(text, { start, end, kind }, isMasked, values, count);
       if (isMasked && !quoted) continue;
       // The value can end earlier: at "&", or at the first "@" of a URL.
       const hidden = text.slice(start, end);
-      const toAmpersand = hidden.search(AMPERSAND);
-      if (toAmpersand > 0) {
-        let cut = start + toAmpersand;
-        // An escape starts with one backslash or, in JSON inside JSON, more.
-        while (cut > start && text[cut - 1] === '\\') cut -= 1;
-        add(cut);
-      }
       const toHost = part.kind === 'url-password' ? hidden.indexOf('@') : -1;
-      if (toHost > 0) add(start + toHost);
+      for (const length of [hidden.search(AMPERSAND), toHost]) {
+        const cut = { start, end: start + length, kind };
+        if (length > 0) addForms(text, cut, false, values, count);
+      }
     }
   }
   return values;
@@ -173,12 +162,11 @@ function* partsOf(log: Log, place: HiddenPlace): Iterable<HiddenPlace> {
   // The patterns that ran before the one of this place already gave the secrets inside it a place. One
   // of the two for masked values runs first, for those in quotes, and the other one runs last.
   const runsFirst = place.kind === 'masked-value' && place.quoted;
-  const own = INSIDE.findIndex(({ kind }) => kind === place.kind);
-  if (own < 0 && !runsFirst) return;
-  for (const { kind, sign, patterns } of INSIDE.slice(Math.max(own, 0))) {
+  const own = INSIDE.findIndex(({ kind }) => runsFirst || kind === place.kind);
+  for (const { kind, sign, patterns } of own < 0 ? [] : INSIDE.slice(own)) {
     if (!sign.test(hidden)) continue;
     for (const { regex } of patterns) {
-      for (const match of matchesIn(log, { ...place, kind }, regex, true)) {
+      for (const match of matchesIn(log, { ...place, kind }, regex)) {
         const values = valuesIn(log, match);
         // The items of a list inside a text are enough, without the list.
         const isList = kind === 'secret-variable' && values.length > 1;
@@ -196,12 +184,11 @@ function valuesIn(log: Log, place: HiddenPlace): HiddenPlace[] {
   return [place];
 }
 
-/** The matches of a pattern in a place. With `nested`, also those inside the secret of another one. */
+/** The matches of a pattern in a place, also those inside the secret of another match. */
 function* matchesIn(
   { text, count }: Log,
   { start, end: placeEnd, kind }: HiddenPlace,
   regex: RegExp,
-  nested = false,
 ): Iterable<HiddenPlace> {
   const part = text.slice(start, placeEnd);
   let read = start;
@@ -220,7 +207,7 @@ function* matchesIn(
     const isOpen = quoted && end === read && length > MAX_OPEN_QUOTE;
     read = Math.max(read, end);
     if (length >= MIN_LENGTH) yield { start: end - length, end, kind, quoted };
-    if (nested && !isOpen) regex.lastIndex -= length;
+    if (regex !== KEY_LINE && !isOpen) regex.lastIndex -= length;
   }
 }
 
@@ -236,10 +223,9 @@ function variableOf(log: Log, place: HiddenPlace): HiddenPlace[] {
   const items = itemsOf(log, { ...place, start });
   if (place.quoted || !/\s/.test(value)) return [place, ...items];
   if (NAME_FIRST.test(value)) return items;
-  const word = FIRST_WORD.exec(value)?.[0] ?? '';
   // The first word of an object is often one of its names.
-  if (OPENING_BRACKET.test(value) && /["',:=]/.test(word))
-    return [place, ...items];
+  if (/^[{[(]\S*["',:=]/.test(value)) return [place, ...items];
+  const word = FIRST_WORD.exec(value)?.[0] ?? '';
   return [{ ...place, end: start + word.length }, ...items];
 }
 
@@ -263,10 +249,9 @@ function itemsOf({ text, count }: Log, place: HiddenPlace): HiddenPlace[] {
       else if (item === '[' || item === '(') lists += 1;
       else if (item === ']' || item === ')') lists -= 1;
       else if (objects === 0 && item.length >= MIN_LENGTH) {
-        const to = start + ITEM_OR_BRACKET.lastIndex;
-        const from = to - item.length;
-        const quoted = quote !== undefined;
-        found.push({ start: from, end: to, kind, quoted });
+        const from = start + match.index;
+        const at = { start: from, end: from + item.length };
+        found.push({ ...at, kind, quoted: quote !== undefined });
       }
     } while (lists + objects > 0);
   }
@@ -286,16 +271,13 @@ function credentialsOf(log: Log, place: HiddenPlace): HiddenPlace[] {
   // Without quotes, the commas are between the pairs of one credential.
   const isList =
     written.startsWith('[') && (/["'\\]/.test(visible) || !PAIRS.test(written));
-  if (!isList) return [place, ...credentialIn(log, all)];
-  const credentials = itemsOf(log, all).flatMap((item) => {
-    log.count(STEPS_PER_FORM);
-    return credentialIn(log, item);
-  });
-  return [place, ...credentials];
+  const items = isList ? itemsOf(log, all) : [all];
+  return [place, ...items.flatMap((item) => credentialIn(log, item))];
 }
 
 /** The first word after the scheme, unless there are pairs, which count by their names. */
-function credentialIn({ text }: Log, place: HiddenPlace): HiddenPlace[] {
+function credentialIn({ text, count }: Log, place: HiddenPlace) {
+  count(STEPS_PER_FORM);
   const written = text.slice(place.start, place.end);
   if (PAIRS.test(written)) return [];
   const known = KNOWN_SCHEME.exec(written)?.[0] ?? '';
@@ -324,16 +306,16 @@ function addForms(
   values: Place[],
   count: Count,
 ): void {
+  count(STEPS_PER_VALUE);
   const hidden = text.slice(start, end);
   const [, simple, punctuation] = SIMPLE_VALUE.exec(hidden) ?? [];
   if (simple) {
     const from = start + hidden.indexOf(simple);
     const to = from + simple.length;
     if (punctuation) {
-      count(STEPS_PER_FORM);
+      count(2 * STEPS_PER_FORM);
       values.push({ start: from, end: to + punctuation.length, kind });
     }
-    count(STEPS_PER_FORM);
     values.push({ start: from, end: to, kind });
     return;
   }

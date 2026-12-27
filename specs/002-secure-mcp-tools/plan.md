@@ -346,10 +346,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     with a million different values, and the worst one ends in under 20 seconds, with an answer or at
     the limit. That time is for the redaction of one log, without its download, on the maintainer's
     machine. With GitHub's time on each line, 50 MB of different tokens with the same start took up
-    to 98% of the limit, a billion steps (measured on 2026-12-27). Two kinds of log reach it: one
-    written to be slow, such as many values with a very long common start, and one with over a million
-    different values that start the same and no time on its lines. A different `sk_live_…` on each
-    line needs 128% of the limit. At the limit, redaction fails: the log is not used (GR-003 of spec
+    to 78% of the limit, a billion steps, with one on each line (measured on 2026-12-27). Two kinds
+    of log reach it: one made to be slow, such as values that start with a long run of one letter,
+    and one with about a million values, such as a list of two `sk_live_…` on each line. One on each
+    line without time needs 96%. At the limit, redaction fails: the log is not used (GR-003 of spec
     001), the caller gets the error of any failed redaction, and the server keeps running (FR-010).
   - **What the search returns:** places that cover every character of every copy of a value. One that
     lies inside another can be left out, and places that overlap can be joined. A value shorter than

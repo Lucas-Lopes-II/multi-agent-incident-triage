@@ -36,7 +36,7 @@ const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
 // The open repeats are of a class, because one of a group over megabytes fills V8's stack.
 const ASSIGNS = String.raw`(?:[:=]+(?:\\+u003d[:=]*){0,4}|(?:\\+u003d[:=]*){1,4})`;
 const ASSIGNS_OR_ARROW = String.raw`${ASSIGNS}(?:>|\\+u003e)?`;
-export const SLASH = String.raw`\\*\/`;
+const SLASH = String.raw`\\*\/`;
 
 // The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
 // \t), the end of the log or the next field. A lone comma is not an end, because a password can
@@ -166,7 +166,7 @@ const SEPARATOR =
   String.raw`|${QUOTE}?[ \t]*(?!::)${ASSIGNS_OR_ARROW}[ \t]*(?![:=>\s]|(?:\\{1,2}|\\{4})u003[de]))`;
 
 // "Bearer" and the like stay visible, and only the credential after them is replaced.
-export const AUTH_NAME = '(?:proxy-)?authorization';
+const AUTH_NAME = '(?:proxy-)?authorization';
 const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ONLY_A_MARKER}(?!${AUTH_SCHEME}(?:[ \t\r\n\\"'\]]|$))`;
 
 // The web's URLs often have a port and then an "@": http://localhost:4873/@types/node. In other

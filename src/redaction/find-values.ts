@@ -13,7 +13,7 @@ const MIN_VALUE_LENGTH = 8;
 const MAX_STEPS = 1e9;
 
 /** Two values are far apart in memory, so to start comparing them takes as long as many steps. */
-const STEPS_TO_COMPARE = 20;
+const STEPS_TO_COMPARE = 10;
 
 export type Count = (steps: number) => void;
 
@@ -141,14 +141,17 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
     let high = ends[low] ?? 0;
     let best = NONE;
     let bestSame = 0;
+    let highSame = 0;
     while (low < high) {
       const middle = (low + high) >>> 1;
       const start = starts[middle] ?? 0;
       const length = lengths[middle] ?? 0;
-      let same = 0;
+      // Both values around it start like the text up to here, so it does too.
+      const known = Math.min(bestSame, highSame);
+      let same = known;
       while (same < length && codes[start + same] === codes[position + same])
         same += 1;
-      count(STEPS_TO_COMPARE + same);
+      count(STEPS_TO_COMPARE + same - known);
       // A value that goes on after the end of the text comes after it.
       const next = codes[position + same] ?? NONE;
       if (same === length || (codes[start + same] ?? 0) < next) {
@@ -157,6 +160,7 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
         low = middle + 1;
       } else {
         high = middle;
+        highSame = same;
       }
     }
     while (best !== NONE && (lengths[best] ?? 0) > bestSame) {

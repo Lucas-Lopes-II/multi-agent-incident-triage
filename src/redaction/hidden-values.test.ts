@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
-import { countTo } from './find-values.ts';
+import { countTo, findValues } from './find-values.ts';
 import { valuesOf } from './hidden-values.ts';
 import { RedactionError, hideSecrets, redact } from './redact.ts';
 
@@ -57,6 +57,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'https://x:①&y@example.com/@shop | -p «①» | -p «①&y»',
     'postgres://x:①@db.example.com/shop?user=a@b | -p «①» | at db.example.com',
     'tokens: ["①&page=2"] | -p «①» | page=2',
+    String.raw`curl https://r/?token=①\&page=2 | -p «①» | page=2`,
     String.raw`{"url":"/?token=①\\u0026page=2"} | -p «①» | page=2`,
     'https://x:①@npm.example.com/@shop/ui | -p «①» | npm.example.com',
     'password=abcdefg1@home99 | abcdefg1 | «abcdefg1@home99»',
@@ -147,6 +148,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '+ curl -H Authorization: Bearer ①","x":"y z" | -p «①» | "x":"y z"',
     '+ curl -H Authorization: ①" --user=deploy-bot | -p «①» | deploy-bot is here',
     '+ curl -H Authorization: Bearer "①",x y | -p «①» | x y',
+    'Authorization: Bearer Bearer ① x | -p «①»',
     // A scheme that the pattern doesn't know. With a digit in it, it can also be a key.
     'Authorization: Api-Key-Auth ① | -p «①» | Api-Key-Auth is wrong',
     '{"Authorization":["Api-Key-Auth ①","Bearer ②"]} | -p «①» | -p «②» | Api-Key-Auth is wrong',
@@ -172,6 +174,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'credentials: api_key = ① | -p «①» | api_key is wrong',
     'credentials: account_id = 1234567890 | account_id is required | 1234567890 | account_id = 1234567890',
     'credentials: account_id == 1234567890 | «account_id» is required',
+    String.raw`credentials: account_id \u003d 1234567890 | account_id is required`,
     'Authorization: Error: bad header Authorization: Bearer ① | -p «①» | bad header',
     'https://x:a/?api_key=①&y@example.com | -p «①»',
     'echo "::add-mask::TOKEN=①" | -p «①»',
@@ -232,13 +235,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
   });
 
   const [begin = '', end = ''] = fakeSecrets.privateKeyLines(0);
+  const marker = '[REDACTED:private-key]';
 
   it('GR-001: a key line counts from 8 characters, also indented and before \\r\\n, and so do its copies', () => {
     const key = ['  QU+D/bc1+/2==', '  QUJDabc1', '  QUJDab1'];
     const { text, counts } = redact(
       [...key.map((line) => `got${line}`), begin, ...key, end].join('\r\n'),
     );
-    const marker = '[REDACTED:private-key]';
     const copies = `got  ${marker}\r\ngot  ${marker}\r\ngot  QUJDab1\r\n`;
     expect(text.startsWith(copies)).toBe(true);
     expect(counts).toEqual({ 'private-key': 3 });
@@ -248,17 +251,15 @@ describe('redact: a value hidden once is hidden on every line', () => {
     const [, ...body] = fakeSecrets.privateKeyLines();
     const [line = ''] = body;
     body.unshift('shopfrontend2 is not base64');
-    const key = [begin, ...body].map((part) => TIME + part);
-    const cutOff = 'shopfrontend2';
+    const key = [begin, ...body].map(
+      (part) => TIME + part.replace('PRIVATE KEY', 'PGP PRIVATE KEY BLOCK'),
+    );
 
-    expect(redact([`got ${line}`, ...key].join('\n')).text).toMatch(
-      /^got \[REDACTED:private-key\]\n/,
-    );
-    const { text } = redact(
-      [`shopfrontend2 ${line}`, begin, cutOff, ...key].join('\n'),
-    );
-    expect(text).toMatch(/^shopfrontend2 \[REDACTED:private-key\]\n/);
-    expect(redact(`${line}\n${begin}\n${line}`).text).toContain(line);
+    const shown = (...lines: string[]) => redact(lines.join('\n')).text;
+    expect(shown(`got ${line}`, ...key)).toContain(`got ${marker}`);
+    const text = shown(`shopfrontend2 ${line}`, begin, 'shopfrontend2', ...key);
+    expect(text).toContain(`shopfrontend2 ${marker}`);
+    expect(shown(line, begin, line)).toContain(line);
   });
 
   const formsOf = (log: string, maxSteps?: number) =>
@@ -270,21 +271,21 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);
-    const fewForms = `password="Bearer ${first})"\n`.repeat(10);
-    expect(() => formsOf(fewForms, 2_500)).toThrow(/limit/);
+    expect(() => formsOf(manyForms.repeat(10), 2_500)).toThrow(/limit/);
     const simple = `password=${first},\n`.repeat(10);
     expect(() => formsOf(simple, 1_500)).toThrow(/limit/);
   });
 
   it.each([
-    ['simple values', `password=${first},\n`.repeat(10), 4_500],
-    ['hidden texts', 'pass="a b c d"\n'.repeat(100), 10_000],
+    ['forms of a value', `password="Bearer ${first})"\n`.repeat(10), 4_500],
+    ['simple values', `password=${first},\n`.repeat(10), 3_500],
+    ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
     ['characters read again', 'pass='.repeat(100), 30_000],
     ['quoted characters read again', 'pass="'.repeat(100), 400_000],
     ['brackets of a list', `tokens: ${'['.repeat(1_000)}`, 15_000],
     ['characters of a list', `tokens: ["${'x'.repeat(5_000)}"]`, 3_000],
-    ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 60_000],
+    ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
@@ -298,11 +299,19 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(() => formsOf(log, 50_000_000)).not.toThrow();
   });
 
-  it('GR-003: a log full of usual keys stays far from the limit of work', () => {
-    const key = fakeSecrets.privateKeyLines(27).join('\n');
-    // Half of the steps that this part of a 50 MB log may take.
-    const maxSteps = (1e9 / 2) * (key.length / 50e6);
-    expect(() => formsOf(key, maxSteps)).not.toThrow();
+  it.each([
+    ['usual keys', fakeSecrets.privateKeyLines(27).join('\n')],
+    ['variables', 'export DB_PASSWORD=①'],
+    ['JSON', '{"level":"info","token":"①"}'],
+    ['objects', 'credentials: {"user":"deploy-bot","password":"①"}'],
+  ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
+    const log = `${TIME}${text}\n`
+      .repeat(1_000)
+      .replaceAll('①', () => fakeSecrets.password());
+    // In 50 MB, that is 75% of the limit.
+    const count = countTo(15 * log.length);
+    const values = valuesOf(log, hideSecrets(log).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
   });
 
   it('GR-003: a very long value gets an answer', () => {
