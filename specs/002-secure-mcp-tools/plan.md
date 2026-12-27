@@ -310,7 +310,9 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **An `Authorization` header** is hidden with what follows it, so its credential counts alone too:
     the first word after the scheme, or each item of a list. An unknown first word is a scheme, and
     doesn't count, when exactly one word follows it, as in `ApiKey <key>`, or when `name=value` pairs
-    do, as in `AWS4-HMAC-SHA256`. After any scheme, a pair counts only when its own name suggests a
+    do, as in `AWS4-HMAC-SHA256`. A first word with a digit in it and exactly one word after it counts
+    as well as that word, because it can be a key without a scheme, as in
+    `curl -H Authorization:<key> https://api.example.com`. After any scheme, a pair counts only when its own name suggests a
     secret, as in an object: `Token token=<token>` and `OAuth oauth_token="<token>"` count, and
     `username`, `response`, `Signature` and `oauth_nonce` stay visible elsewhere.
   - **A phrase does not count.** An unquoted value goes on to the end of the line when its first word
