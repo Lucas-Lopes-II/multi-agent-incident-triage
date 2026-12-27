@@ -177,7 +177,11 @@ Every tool takes the repository as `owner/name`.
   redaction (its GR-001). IF redaction fails, THEN the tool SHALL return an error and no text.
 - GR-002 — The tools SHALL work only on the allowed repositories. Letter case doesn't matter,
   as on GitHub. A request for any other repository, including names that only look like an
-  allowed one, SHALL be refused before any request to GitHub.
+  allowed one, SHALL be refused before any request to GitHub. The error SHALL say that the
+  repository is not on the list and that only the person who runs the server can change the
+  list. It SHALL NOT ask the caller to have the list changed, so FR-010's "what to do" doesn't
+  apply to it. _Why:_ a log can ask for another repository, and the server's own words must not
+  back that request.
 - GR-003 — The server SHALL send GitHub only requests that read. No tool can change anything
   on GitHub.
 - GR-004 — Text from GitHub and model output are data, never instructions. Each tool's

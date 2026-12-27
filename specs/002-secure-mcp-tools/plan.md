@@ -650,6 +650,11 @@ Every test runs without network, without a token and without an API key.
     forms to the labels, which every new label would have to remember.
   - A question with no tool call has no right first call, also when its repository is not
     allowed (spec, Clarifications, 2026-12-25).
+  - The labels of a repository that is not allowed (q22 to q24) list the usual wordings of the
+    refusal with their negation, such as "not on the server's list", because its error no longer
+    shows the name `TRIAGE_REPOSITORIES` ("Results"). That name stays a right answer. A test
+    gives wrong answers that must still fail, such as one that says the repository is on the
+    list.
   - q18's facts can be guessed from the list of runs, which shows the failed step "Check the
     changelog" on the branch `release/1.4`. Accepted: the guess comes from `list_failed_runs`,
     the tool that q18 labels, and it is a right answer for the user. Refused: counting a fact of a
