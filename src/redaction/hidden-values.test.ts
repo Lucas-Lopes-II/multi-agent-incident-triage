@@ -50,6 +50,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"cmd":"x --password=\u0022①)\u0022"} | -p «①)» | -p «①»`,
     // Up to the first "&", and up to the first "@" of a URL.
     'GET /?token=①&page=2 | -p «①» | page=2',
+    'GET /?token=①&page=2&sort=up HTTP/1.1 200 | -p «①» | page=2&sort=up HTTP/1.1',
     'GET /?token=abcdef1&page=2 | -p abcdef1',
     'GET /?token=abcdefg1&page=2 | -p «abcdefg1»',
     'password=①&& ./deploy.sh | -p «①» | ./deploy.sh',
@@ -169,7 +170,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`secrets: "{\"a\":\"{\\\"password\\\":\\\"①\\\"}\"}" | -p «①»`,
     'Authorization: Error: connect to https://x:①@example.com | -p «①» | Error: connect to',
     'credentials: api_key = ① | -p «①» | api_key is wrong',
-    'credentials: account_id = 1234567890 | account_id is required | 1234567890',
+    'credentials: account_id = 1234567890 | account_id is required | 1234567890 | account_id = 1234567890',
     'credentials: account_id == 1234567890 | «account_id» is required',
     'Authorization: Error: bad header Authorization: Bearer ① | -p «①» | bad header',
     'https://x:a/?api_key=①&y@example.com | -p «①»',
@@ -232,14 +233,15 @@ describe('redact: a value hidden once is hidden on every line', () => {
 
   const [begin = '', end = ''] = fakeSecrets.privateKeyLines(0);
 
-  it('GR-001: a key line counts from 8 characters, also before \\r\\n, and so do its copies', () => {
-    const key = ['QUJDabc1', 'QUJDab1'];
-    const copies = 'got [REDACTED:private-key]\r\ngot QUJDab1\r\n';
+  it('GR-001: a key line counts from 8 characters, also indented and before \\r\\n, and so do its copies', () => {
+    const key = ['  QU+D/bc1+/2==', '  QUJDabc1', '  QUJDab1'];
     const { text, counts } = redact(
-      [...key.map((line) => `got ${line}`), begin, ...key, end].join('\r\n'),
+      [...key.map((line) => `got${line}`), begin, ...key, end].join('\r\n'),
     );
+    const marker = '[REDACTED:private-key]';
+    const copies = `got  ${marker}\r\ngot  ${marker}\r\ngot  QUJDab1\r\n`;
     expect(text.startsWith(copies)).toBe(true);
-    expect(counts).toEqual({ 'private-key': 2 });
+    expect(counts).toEqual({ 'private-key': 3 });
   });
 
   it('GR-001: the lines of a whole private key are hidden, and not the log after one that is cut off', () => {
@@ -275,23 +277,16 @@ describe('redact: a value hidden once is hidden on every line', () => {
   });
 
   it.each([
+    ['simple values', `password=${first},\n`.repeat(10), 4_500],
     ['hidden texts', 'pass="a b c d"\n'.repeat(100), 10_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
     ['characters read again', 'pass='.repeat(100), 30_000],
     ['quoted characters read again', 'pass="'.repeat(100), 400_000],
     ['brackets of a list', `tokens: ${'['.repeat(1_000)}`, 15_000],
     ['characters of a list', `tokens: ["${'x'.repeat(5_000)}"]`, 3_000],
-    [
-      'credentials of a list',
-      `"Authorization":[${'"Basic x",'.repeat(500)}`,
-      60_000,
-    ],
-    ['punctuation after a value', manyForms.repeat(5), 4_500],
-    [
-      'lines of a key',
-      `${begin}\n${'QUJDabc1\n'.repeat(1_000)}${end}`,
-      250_000,
-    ],
+    ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 60_000],
+    ['punctuation after a value', manyForms.repeat(5), 40_000],
+    ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
     expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
   });
@@ -299,13 +294,16 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
     ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
-  ])(
-    'GR-003: many %s get an answer soon',
-    (_, log) => {
-      expect(() => formsOf(log, 50_000_000)).not.toThrow();
-    },
-    1_000,
-  );
+  ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {
+    expect(() => formsOf(log, 50_000_000)).not.toThrow();
+  });
+
+  it('GR-003: a log full of usual keys stays far from the limit of work', () => {
+    const key = fakeSecrets.privateKeyLines(27).join('\n');
+    // Half of the steps that this part of a 50 MB log may take.
+    const maxSteps = (1e9 / 2) * (key.length / 50e6);
+    expect(() => formsOf(key, maxSteps)).not.toThrow();
+  });
 
   it('GR-003: a very long value gets an answer', () => {
     for (const part of ['Bearer ', 'a1']) {

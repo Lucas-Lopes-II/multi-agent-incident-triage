@@ -14,16 +14,15 @@ import {
 export type HiddenPlace = Place & { quoted: boolean };
 type Log = { text: string; count: Count };
 
-/** What each form costs in the limit of work, because it takes time and memory before the search. */
-const STEPS_PER_FORM = 100;
-/** What it costs to look inside a hidden text, and then each match there. */
-const STEPS_PER_TEXT = 200;
-const STEPS_PER_MATCH = 40;
-/** The lines of a key are all different and in no order, so each one takes long to index and to find. */
-const STEPS_PER_KEY_LINE = 500;
-/** What each character costs that was already read, inside the match around it. */
+// What the work costs in its limit: about 100 steps for each microsecond that it takes.
+/** For each form. The search takes most of this time, but a log with too many must stop before it. */
+const STEPS_PER_FORM = 300;
+/** To look inside a hidden text, and for each match, item or bracket there. */
+const STEPS_PER_MATCH = 100;
+/** For each character that was already read, inside the match around it, or that is cut off an end. */
 const STEPS_PER_CHARACTER = 2;
 const STEPS_PER_QUOTED_CHARACTER = 6;
+const STEPS_PER_CUT_CHARACTER = 10;
 
 /** Inside a longer quote that never closes, only the first such quote has its secrets searched. */
 const MAX_OPEN_QUOTE = 10_000;
@@ -100,14 +99,13 @@ const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
  * The patterns of the secrets that only the text around them shows, in the order in which they run. A
  * text without the `sign` has none of these secrets, and most texts don't have it.
  */
-const INSIDE = [
-  { kind: 'authorization-header' as const, sign: AUTH_NAME },
-  { kind: 'url-password' as const, sign: `:${SLASH}` },
-  {
-    kind: 'secret-variable' as const,
-    sign: `${SECRET_NAME_OR_PASS}|authorization`,
-  },
-].map(({ kind, sign }) => ({
+const INSIDE = (
+  [
+    ['authorization-header', AUTH_NAME],
+    ['url-password', `:${SLASH}`],
+    ['secret-variable', `${SECRET_NAME_OR_PASS}|authorization`],
+  ] as const
+).map(([kind, sign]) => ({
   kind,
   sign: new RegExp(sign, 'i'),
   patterns: SECRET_PATTERNS.filter((pattern) => pattern.kind === kind),
@@ -163,7 +161,7 @@ function* partsOf(log: Log, place: HiddenPlace): Iterable<HiddenPlace> {
     yield place;
     return;
   }
-  log.count(STEPS_PER_TEXT);
+  log.count(STEPS_PER_MATCH);
   if (place.kind === 'private-key') {
     // The rest of a log after a key that is cut off can have a whole key in it.
     const start = place.start + hidden.lastIndexOf('-----BEGIN ');
@@ -184,7 +182,7 @@ function* partsOf(log: Log, place: HiddenPlace): Iterable<HiddenPlace> {
         const values = valuesIn(log, match);
         // The items of a list inside a text are enough, without the list.
         const isList = kind === 'secret-variable' && values.length > 1;
-        yield* isList ? values.filter((value) => value !== match) : values;
+        yield* values.filter((value) => !isList || value !== match);
       }
     }
   }
@@ -217,8 +215,7 @@ function* matchesIn(
     const end = start + regex.lastIndex;
     const readAgain = Math.max(0, Math.min(read, end) - (end - length));
     const each = quoted ? STEPS_PER_QUOTED_CHARACTER : STEPS_PER_CHARACTER;
-    const once = kind === 'private-key' ? STEPS_PER_KEY_LINE : STEPS_PER_MATCH;
-    count(once + each * readAgain);
+    count(STEPS_PER_MATCH + each * readAgain);
     // Quotes that never close end at the same place, and each one is read up to there.
     const isOpen = quoted && end === read && length > MAX_OPEN_QUOTE;
     read = Math.max(read, end);
@@ -333,16 +330,17 @@ function addForms(
     const from = start + hidden.indexOf(simple);
     const to = from + simple.length;
     if (punctuation) {
-      count(2 * STEPS_PER_FORM);
+      count(STEPS_PER_FORM);
       values.push({ start: from, end: to + punctuation.length, kind });
     }
+    count(STEPS_PER_FORM);
     values.push({ start: from, end: to, kind });
     return;
   }
   const unquoted = start + (FIRST_QUOTE.exec(hidden)?.[0].length ?? 0);
   const word = start + (BEFORE_VALUE.exec(hidden)?.[0].length ?? 0);
   const { shortest, ends } = possibleEnds(text, word, end);
-  count(end - shortest);
+  count(STEPS_PER_CUT_CHARACTER * (end - shortest));
   const notASecret = isMasked ? LEFT_OUT_WHEN_MASKED : LEFT_OUT;
   const bare = text.slice(word, shortest).replace(OPENING_PUNCTUATION, '');
   if (notASecret.test(bare)) return;
