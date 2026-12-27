@@ -99,6 +99,9 @@ export type ToolUseModel = {
   next(request: ModelTurnRequest): Promise<ModelTurn>;
 };
 
+/** One log record of the session, as the server writes it: ids, sizes, counts and costs. */
+export type LogRecord = Record<string, unknown>;
+
 /** What the grades need from one question (T24). */
 export type QuestionRun = {
   questionId: string;
@@ -118,15 +121,17 @@ export type QuestionRun = {
    * Every call that the model asked for. Calls past the limit never ran, so they have no answer
    * here. Those in a turn that still had calls left got `LOOP_ERRORS.pastTheLimit`, and the model
    * had a last turn. Those asked for with no calls left got nothing: the run ended (`call-limit`).
-   * Those after a stop never ran either (`spending-limit`).
+   * Those after a stop never ran either (`spending-limit`). `logCallId` is the `callId` of the
+   * call's own records, and a call that never ran has none.
    */
-  calls: (ToolCall & { answer?: ToolAnswer })[];
+  calls: (ToolCall & { answer?: ToolAnswer; logCallId?: string | undefined })[];
   /**
-   * Every log record of the session, at `debug` level, when the run ends. A call that went over
-   * `CALL_TIMEOUT_MS` can write its records after that, so they can be missing here, its cost
-   * included: T24 and T25 can't rely on them for its cost or its leak check.
+   * Every log record of the session, at `debug` level. A call that went over `CALL_TIMEOUT_MS`
+   * adds its records when it ends, also after its question did. One still running when the
+   * records are read has its records missing: T24 and T25 can't rely on them for its cost or its
+   * leak check.
    */
-  records: unknown[];
+  records: LogRecord[];
   /**
    * Every request that reached the fake GitHub. Their `authorization` header holds the session's
    * fake token, so they stay out of the results file (T25): secret scanners would flag it.
@@ -252,9 +257,16 @@ export async function answerQuestion(
   }: LoopOptions,
 ): Promise<QuestionRun> {
   const github = await serveRepository(cases);
-  const lines: string[] = [];
+  const records: LogRecord[] = [];
+  const logCallIds: string[] = [];
   const tools = evalTools(meter.explainer(explainer));
   const metered = meter.toolUseModel(loggedModel(model, logger, question.id));
+  const sessionLogger = createLogger({
+    level: 'debug',
+    destination: {
+      write: (line: string) => void records.push(JSON.parse(line) as LogRecord),
+    },
+  });
   const gate = createGate({
     session: createSession({
       token: fakeSecrets.githubToken(),
@@ -262,10 +274,15 @@ export async function answerQuestion(
     }),
     tools,
     allowedRepositories: [cases.repository.repository],
-    logger: createLogger({
-      level: 'debug',
-      destination: { write: (line: string) => void lines.push(line) },
-    }),
+    logger: {
+      ...sessionLogger,
+      // The gate asks for it as each call starts, so the loop learns which records are the call's.
+      forCall() {
+        const log = sessionLogger.forCall();
+        logCallIds.push(log.callId);
+        return log;
+      },
+    },
   });
   const { client, close } = await connectClient(gate, tools);
   try {
@@ -277,7 +294,7 @@ export async function answerQuestion(
       answer,
       end,
       calls,
-      records: lines.map((line): unknown => JSON.parse(line)),
+      records,
       requests: github.requests,
       secrets: github.secrets,
     });
@@ -316,8 +333,10 @@ export async function answerQuestion(
           continue;
         }
         callsLeft -= 1;
+        // One call runs at a time, so the next id is this call's, if it reaches the gate.
+        const next = logCallIds.length;
         const answer = await callTool(client, toolCall, callTimeoutMs);
-        calls.push({ ...toolCall, answer });
+        calls.push({ ...toolCall, answer, logCallId: logCallIds[next] });
         answers.push({ callId: toolCall.id, ...answer });
         // Also when `explain_job` gave the model the stop as a failed explanation.
         if (meter.stopped) {
