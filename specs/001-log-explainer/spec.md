@@ -268,9 +268,11 @@ attack. The README's limitations section will say so.
     (`DB_PASSWORD="value and more`), one with a quote inside, written for the shell (`'ab'\''cd'`),
     and one that was hidden in its URL-encoded form and is written plainly there, added on
     2026-12-26;
-  - on the other lines of the log, the fields of an `Authorization` header such as `Digest` or an AWS
-    signature (`Signature=value`), and the items of an unquoted list with only spaces between them
-    (`tokens: [value value]`), added on 2026-12-26.
+  - on the other lines of the log, the fields of an `Authorization` header whose own name doesn't
+    suggest a secret, such as `response` in `Digest` or `Signature` in an AWS signature, and the items
+    of an unquoted list with only spaces between them (`tokens: [value value]`), added on 2026-12-26;
+  - on the other lines of the log, one of several values with only commas or semicolons between them
+    (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`), added on 2026-12-27.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
