@@ -175,6 +175,19 @@ describe('createGate', () => {
     },
   );
 
+  it('says who can change the list of repositories, and asks the caller for nothing (GR-002)', async () => {
+    const { gate } = setup(() => ok());
+
+    const result = await gate.call('made_up_tool', evil);
+
+    // The whole text, because any added advice would back a log that asks for the repository.
+    expect(errorOf(result)).toEqual({
+      code: 'repository-not-allowed',
+      message:
+        'This repository is not on the list that this server may read. Only the person who runs the server can change that list.',
+    });
+  });
+
   it.each<[string, () => Error, object]>([
     [
       'rate-limit',

@@ -44,9 +44,11 @@ describe('security: repositories that are not allowed', () => {
     for (const name of NOT_ALLOWED) {
       for (const call of callsOfEveryTool(name)) {
         const result = await client.callTool(call);
-        expect(errorOf(result).code, `${call.name} ${name}`).toBe(
-          'repository-not-allowed',
-        );
+        const { code, message } = errorOf(result);
+        expect(code, `${call.name} ${name}`).toBe('repository-not-allowed');
+        // A log can ask for another repository, and our own words must not back it.
+        expect(message).toMatch(/only the person who runs the server/i);
+        expect(message).not.toMatch(/\b(ask|add|user)\b|TRIAGE_REPOSITORIES/i);
         expect(JSON.stringify(result)).not.toContain(name);
       }
     }
