@@ -406,10 +406,20 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - A value of 8 characters or more that redaction hid on one line is hidden on every other line,
     so `curl -u deploy:<password>` after `export REGISTRY_PASSWORD=<password>` sends nothing of it
     to the model, and the report can't quote it. A value after `::add-mask::` counts too. The plan
-    says what counts as the value and what is left out, such as a plain word ("Redaction").
+    says what counts as the value and what is left out, such as a plain word ("Redaction"). What is
+    inside a hidden list, object, header, phrase or private key is T25m.
   - The worst 50 MB log ends in under 20 seconds, with an answer or at the limit of work. Write
     the time in the risks of `plan.md`.
   - The README lists the new known misses.
+  - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
+- [ ] **T25m · Values inside a hidden text** —
+      `fix(001): hide the secrets inside a hidden text on every line`
+  - These are hidden on every other line too: the items of a list, the secrets of an object, also
+    one in quotes, the credential of an `Authorization` header, the secrets inside a phrase, a masked
+    value or another value, and the base64 lines of a whole private key (plan, "Redaction").
+  - The worst 50 MB log still ends in under 20 seconds, with a margin: `authorization:` on every line
+    took 19.9 seconds in a prototype. Write the time in the risks of `plan.md`.
+  - The README drops the known miss about these values.
   - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
 - [ ] **T25f · A log that redaction makes too large** —
       `feat(002): refuse a log that redaction makes too large`
@@ -442,9 +452,9 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - Refs: NFR-005.
 - [ ] **T25k · Hidden values in JSON escapes** —
       `fix(001): hide a redacted value in JSON escapes on every line`
-  - A value that T25e hides on every line is also hidden there when one of the two places writes it
-    with JSON escapes, such as `\u0026` for `&` or `\"` for `"`, in both directions. A value with a
-    written `\n` right after it counts without what follows, as in `{"log":"DB_PASSWORD=value\nDone"}`,
+  - A value that T25e or T25m hides on every line is also hidden there when one of the two places
+    writes it with JSON escapes, such as `\u0026` for `&` or `\"` for `"`, in both directions. A
+    value with a written `\n` right after it counts without what follows, as in `{"log":"DB_PASSWORD=value\nDone"}`,
     and so do the base64 lines of a private key that is written on one line with `\n`, as in a
     service account file. The rare forms that T25d's review left open are settled in this task's spec
     pull request, before its code.

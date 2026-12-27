@@ -291,7 +291,8 @@ attack. The README's limitations section will say so.
   _Why there are exceptions:_ a short value or a plain word, such as the password `postgres`, is
   also a normal word of the log, and hiding it everywhere can hide the cause of the failure.
   GR-002's "anything that was redacted" means the hidden places and the values that this rule
-  covers. Until its task (T25e of spec 002) is merged, the code hides only the first place.
+  covers. Until its tasks (T25e and T25m of spec 002) are merged, the code hides
+  only the first place.
 
 ## Open questions
 
