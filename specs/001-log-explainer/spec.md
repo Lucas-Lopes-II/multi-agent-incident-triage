@@ -263,7 +263,14 @@ attack. The README's limitations section will say so.
     on 2026-12-26;
   - on the other lines of the log, a value after `::add-mask::` with no quotes and more text after it
     (`::add-mask::value && npm test`), because the runner takes the whole line as the value too,
-    added on 2026-12-26.
+    added on 2026-12-26;
+  - on the other lines of the log, a value whose quote never closes, with more text after it
+    (`DB_PASSWORD="value and more`), one with a quote inside, written for the shell (`'ab'\''cd'`),
+    and one that was hidden in its URL-encoded form and is written plainly there, added on
+    2026-12-26;
+  - on the other lines of the log, the fields of an `Authorization` header such as `Digest` or an AWS
+    signature (`Signature=value`), and the items of an unquoted list with only spaces between them
+    (`tokens: [value value]`), added on 2026-12-26.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
@@ -284,7 +291,8 @@ attack. The README's limitations section will say so.
   _Why there are exceptions:_ a short value or a plain word, such as the password `postgres`, is
   also a normal word of the log, and hiding it everywhere can hide the cause of the failure.
   GR-002's "anything that was redacted" means the hidden places and the values that this rule
-  covers. Until its task (T25e of spec 002) is merged, the code hides only the first place.
+  covers. Until its tasks (T25e and T25m of spec 002) are merged, the code hides
+  only the first place.
 
 ## Open questions
 
