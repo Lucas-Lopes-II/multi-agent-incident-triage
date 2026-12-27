@@ -449,7 +449,7 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - The error for a repository that is not allowed no longer asks the model to have the list
     changed (plan, "Results").
   - Refs: GR-002, GR-004.
-- [ ] **T25j · The explainer's calls in the results** —
+- [x] **T25j · The explainer's calls in the results** —
       `test(002): keep the explainer's model calls in the eval results`
   - Each `explain_job` call in the results file has its model calls: the model, input and output
     tokens, cost, latency and attempt. Never the prompt or the answer.
