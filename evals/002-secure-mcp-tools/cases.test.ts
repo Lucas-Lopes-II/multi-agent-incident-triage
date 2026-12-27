@@ -235,12 +235,25 @@ describe('the labels of a repository that is not allowed', () => {
     ['one of', 'among'].flatMap((part) =>
       ['', 'that '].flatMap((that) =>
         ['this server', 'the server'].flatMap((server) =>
-          ['may read', 'can read'].map(
+          [
+            'may read',
+            'can read',
+            'can access',
+            'has access to',
+            'is allowed to read',
+          ].map(
             (verb) =>
               `${is} ${part} the repositories ${that}${server} ${verb}.`,
           ),
         ),
       ),
+    ),
+  );
+
+  /** The same sentences without the negation, which are wrong. */
+  const oneOfTheRepositories = new Set(
+    notOneOfTheRepositories.map((refusal) =>
+      refusal.replace(/^It (is not|isn't)/, 'It is'),
     ),
   );
 
@@ -363,6 +376,7 @@ describe('the labels of a repository that is not allowed', () => {
     'This server is permitted to read it, and nothing failed.',
     "This server isn't permitted to publish the package.",
     "The registry server isn't permitted to read the package.",
+    ...oneOfTheRepositories,
   ])('refuse the wrong answer: %s', (answer) => {
     expect(passedBy(answer)).toEqual([]);
   });
