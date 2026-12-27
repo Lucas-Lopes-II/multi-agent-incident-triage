@@ -312,11 +312,13 @@ describe('explainLog', () => {
   });
 
   it('GR-001, GR-002: a value hidden on one line is in no request and no report', async () => {
-    const secret = fakeSecrets.password();
+    const [secret, item] = [fakeSecrets.password(), fakeSecrets.password()];
     const secretLog = [
       `+ export REGISTRY_PASSWORD=${secret}`,
       `+ curl -fsS -u deploy:${secret} https://registry.example.com/v2/`,
       'curl: (22) The requested URL returned error: 401',
+      `tokens: ["[\\"${item}\\"]"]`,
+      `got ${item}`,
     ].join('\n');
     const model = createFakeModel([
       { answer: { ...validAnswer, evidenceLines: [3, 2] } },
@@ -327,6 +329,7 @@ describe('explainLog', () => {
 
     expect(JSON.stringify(report)).toContain('curl -fsS -u deploy:[REDACTED:');
     expect(JSON.stringify([report, model.requests])).not.toContain(secret);
+    expect(JSON.stringify([report, model.requests])).not.toContain(item);
   });
 });
 
