@@ -29,7 +29,7 @@ const NOT_A_MARKER = String.raw`(?!["']?\[REDACTED:)`;
 // escaped quote is a quote of its own, so \k<quote> closes a value only at one written the same way.
 const AFTER_JSON_ESCAPE = String.raw`(?<=\\u00(?:2[267]|3[DdEe]))`;
 const ESCAPED_QUOTE = String.raw`\\+u002[27]`;
-const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
+export const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
 const DOUBLE_QUOTE = String.raw`(?:\\*"|\\+u0022)`;
 const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
 const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
@@ -111,7 +111,7 @@ const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*${COLON_OR_EQUALS}[ \t]*(?:[
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
 // must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
+export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
 const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
@@ -144,7 +144,8 @@ const CLOSING_QUOTE =
 const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u0022)\k<quote>(?:${DOUBLE_QUOTE}\k<quote>){2})(?<=7)[^\r\n]*`;
 
 // The rest of a value whose quote opened before it, or the rest of the line if it never closes.
-const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
+// Every quote starts with one of ["'\], and to look for that first makes the long check rare.
+const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line when the quote never closes. An unquoted one ends at the next space, unless it opens a
@@ -153,7 +154,7 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?:(?=${CLOSING_QU
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
   String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { MAX_LOG_BYTES } from '../src/input/read-log.ts';
+import { redact } from '../src/redaction/redact.ts';
 import { fakeSecrets } from './support/fake-secrets.ts';
 import { runCli } from './support/run-cli.ts';
 
@@ -62,3 +63,14 @@ it('NFR-001: a 50 MB log is read, redacted and selected well within the time bud
   expect(stdout).toContain(`${String(lineCount)}\t${FAILURE}`);
   expect(elapsedMs).toBeLessThan(BUDGET_MS);
 }, 60_000);
+
+it('GR-001: a 50 MB log of different JWTs, each printed twice, gets an answer', () => {
+  const line = () => {
+    const jwt = fakeSecrets.jwt();
+    return `token=${jwt}. The token was ${jwt}\n`;
+  };
+  const count = Math.ceil(MAX_LOG_BYTES / line().length);
+  const log = Array.from({ length: count }, line).join('');
+
+  expect(redact(log).counts.jwt).toBe(2 * count);
+}, 120_000);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { seededRandom } from '../../tests/support/generated-runs.ts';
-import { findValues, type Place } from './find-values.ts';
+import { countTo, findValues, type Place } from './find-values.ts';
 
 /** Every place where a value starts, found in the simplest way, joined when they overlap. */
 function findSlowly(text: string, values: readonly Place[]): Place[] {
@@ -106,7 +106,7 @@ describe('findValues', () => {
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));
-    expect(() => findValues(text, values, maxSteps)).toThrow(/limit/);
+    expect(() => findValues(text, values, countTo(maxSteps))).toThrow(/limit/);
   });
 
   it.each([
