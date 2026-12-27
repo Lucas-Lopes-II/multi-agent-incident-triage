@@ -35,6 +35,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // The value, also inside a longer word, without its quotes and without the scheme before it.
     '+ export API_PASSWORD=① | curl -u deploy:«①» https://r | mysql -p«①»x',
     'DB_PASSWORD="①" | say "«①»"',
+    String.raw`"env": "{\"password\":\"①\"}" | -p «①»`,
     'token: "Bearer ①" | -p «①» | -p «Bearer ①»',
     'token: Bearer "①" | -p «①»',
     'token: Bearer ① | -p «①»',
@@ -47,6 +48,20 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '(password=abcdef!)) | -p «abcdef!))» x | -p «abcdef!)» x | -p abcdef! x',
     '{"cmd":"x --password=①"} | -p «①»',
     String.raw`{"cmd":"x --password=\u0022①)\u0022"} | -p «①)» | -p «①»`,
+    // Up to the first "&", and up to the first "@" of a URL.
+    'GET /?token=①&page=2 | -p «①» | page=2',
+    String.raw`{"url":"/?token=①\\u0026page=2"} | -p «①» | page=2`,
+    'https://x:①@npm.example.com/@shop/ui | -p «①» | npm.example.com',
+    'password=abcdefg1@home99 | abcdefg1 | «abcdefg1@home99»',
+    '::add-mask::①&② | -p «①&②» | -p ①',
+    'echo "::add-mask::①&②" && npm test | -p «①» | npm test',
+    // Only the first word of an unquoted value that goes on to the end of the line.
+    'export API_KEY=①== && ./deploy.sh | -p «①==» | ./deploy.sh',
+    'export API_KEY=①== ./deploy.sh | -p «①==» | ./deploy.sh',
+    'DB_PASSWORD=① : connection refused | -p «①» | connection refused',
+    'password=(① ./deploy.sh now | -p «(①» | ./deploy.sh now',
+    'passwords: ["①", "x y"] | got «["①", "x y"]»',
+    'password="abc1: ①" | got «abc1: ①»',
     // At least 8 characters, without the quotes. An emoji is one.
     'password: abc1234 | abc1234',
     'password: "abc1234" | "abc1234"',
@@ -77,6 +92,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'password=$MYPASS2, | -p «$MYPASS2»',
     // A plain word, but not after ::add-mask::. Text after it makes it another value.
     'DB_PASSWORD: postgres, | role "postgres" does not exist',
+    'GET /?token=postgres&user=admin | role postgres | «postgres&user=admin»',
+    'https://x:postgres@example.com/@shop/ui | role postgres',
     'DB_PASSWORD: (unauthorized) | (unauthorized)',
     'Failed to get token: ECONNREFUSED | connect ECONNREFUSED',
     'password: postgresdatabase | «postgresdatabase»',
@@ -88,6 +105,64 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'password: secret-variable | [REDACTED:secret-variable] «secret-variable»',
     "'pwd=[REDACTED:jwt]①' | [REDACTED:jwt] | x [REDACTED:jwt]«①»",
   ])('GR-001: what is not a secret stays: %s', expectOtherLines);
+
+  it.each([
+    // Every item of a list, also inside quotes.
+    "passwords: ['①', '②'], user: deploy-bot | -p «①» | -p «②» | deploy-bot is here",
+    'passwords: [ ① ] | -p «①»',
+    'export TOKENS=(①) && ./deploy.sh | -p «①» | ./deploy.sh',
+    String.raw`"tokens": "[\"①\",\"②\"]" | -p «①» | -p «②»`,
+    'tokens: [["①"],[②]] | -p «①» | -p «②»',
+    'tokens: [{"user":"deploy-bot"},"①"] | -p «①» | deploy-bot is here',
+    // In an object, only what has the name of a secret, at any depth.
+    'credentials: {"user":"deploy-bot","password":"①","db":{"tokens":["②"]}} | -p «①» | -p «②» | "user":"deploy-bot"',
+    'credentials: [{"user":"deploy-bot","password":"①"}] | -p «①» | deploy-bot is here',
+    `DB_CREDENTIALS='{"user":"deploy-bot","password":"①"}' | -p «①» | deploy-bot is here`,
+    String.raw`"SecretString": "{\"username\":\"deploy-bot\",\"password\":\"①\"}" | -p «①» | deploy-bot is here`,
+    'secrets: {"a_tokens":["①"],"b_tokens":["②"],"id":7} | -p «①» | -p «②»',
+    // The credential of an Authorization header, also in a list, but not the pairs of a scheme.
+    '> Authorization: Bearer ① status=401 | -p «①» | status=401 ok',
+    'map[Authorization:[Bearer ①] X-Api-Key:[②] User-Agent:[agent-12345]] | -p «①» | -p «②» | agent-12345 x',
+    '{"Authorization":["Bearer ①","Bearer ②"]} | -p «①» | -p «②»',
+    '{Authorization=Bearer ①,User-Agent=agent-12345} | -p «①» | agent-12345 x',
+    'Authorization: Bearer abc1234 status=401 | got «abc1234 status=401» | status=401',
+    String.raw`{"Authorization":["Digest username=\"deploy-bot\"","Bearer ②"]} | -p «②» | deploy-bot is here`,
+    '["Authorization: Bearer ①", "x"] | -p «①» | -p Bearer «①»',
+    '+ curl -H Authorization: Bearer ①","x":"y z" | -p «①» | "x":"y z"',
+    '+ curl -H Authorization: ①" --user=deploy-bot | -p «①» | deploy-bot is here',
+    // A scheme that the pattern doesn't know. With a digit in it, it can also be a key.
+    'Authorization: Api-Key-Auth ① | -p «①» | Api-Key-Auth is wrong',
+    '{"Authorization":["Api-Key-Auth ①","Bearer ②"]} | -p «①» | -p «②» | Api-Key-Auth is wrong',
+    'curl -H Authorization:abcdefg1 https://x.example.com | -p «abcdefg1» | to «https://x.example.com»',
+    'curl -H "Authorization: abcdefg1" https://x.example.com | -p «abcdefg1» | to https://x.example.com',
+    'curl -H "Authorization: Api-Key-Auth ①" https://x.example.com | -p «①» | Api-Key-Auth is wrong',
+    'curl -H "Authorization: [Bearer ①]" https://x.example.com | -p «①»',
+    'Authorization: abcd-efgh, x | -p «abcd-efgh»',
+    'Authorization: abcd-efgh x y | -p «abcd-efgh» | x y',
+    '{Authorization=①, User-Agent=agent-12345} | -p «①» | agent-12345 x',
+    // Of the pairs after a scheme, only what has the name of a secret.
+    'Authorization: Token token=① | -p «①»',
+    'Authorization: OAuth oauth_token="①", oauth_nonce="②" | -p «①» | -p ② | oauth_nonce="②"',
+    'Authorization: Digest username="deploy-bot", uri="/v2/items" | username="deploy-bot" | deploy-bot is here',
+    'map[Authorization:[Digest username="deploy-bot", uri="/v2/items"]] | username="deploy-bot" | deploy-bot is here',
+    'Authorization: AWS4-HMAC-SHA256 SignedHeaders=host;date, Signature=0123456789 | AWS4-HMAC-SHA256 | SignedHeaders=host;date | 0123456789',
+    // The secrets inside a phrase, a masked value or another value.
+    'refresh token: Error: connect ECONNREFUSED api_key=① | -p «①» | Error: connect ECONNREFUSED',
+    'Authorization: Error: connect to https://x:①@example.com | -p «①» | Error: connect to',
+    'credentials: api_key = ① | -p «①» | api_key is wrong',
+    'credentials: account_id = 1234567890 | account_id is required | 1234567890',
+    'credentials: account_id == 1234567890 | «account_id» is required',
+    'Authorization: Error: bad header Authorization: Bearer ① | -p «①» | bad header',
+    'https://x:a/?api_key=①&y@example.com | -p «①»',
+    'echo "::add-mask::TOKEN=①" | -p «①»',
+    "curl --data 'password=①&api_key=②' https://x | -p «①» | -p «②»",
+    'secrets: [{"name":"Authorization","value":"①"}] | -p «①»',
+    'pass=pass=pass=pass=pass=pass=① | -p «①»',
+    '::add-mask::["①","②","postgres"] | -p «①» | -p «②» | role postgres',
+    String.raw`echo "::add-mask::[\"①\",\"②\"]" | -p «①» | -p «②»`,
+    '::add-mask::postgres&① | role postgres | «postgres&①»',
+    "echo '::add-mask::postgres&①' | role postgres | «postgres&①»",
+  ])('GR-001: what is inside a hidden text: %s', expectOtherLines);
 
   it('GR-001: a copy keeps its own kind or gets the one of its first line, and counts', () => {
     const log = [
@@ -136,20 +211,58 @@ describe('redact: a value hidden once is hidden on every line', () => {
     });
   });
 
+  it('GR-001: the lines of a whole private key are hidden, and not the log after one that is cut off', () => {
+    const [begin = '', ...body] = fakeSecrets.privateKeyLines();
+    const [line = ''] = body;
+    body.unshift('shopfrontend2 is not base64');
+    const key = [begin, ...body].map((part) => TIME + part);
+    const cutOff = 'shopfrontend2';
+
+    expect(redact([`got ${line}`, ...key].join('\n')).text).toMatch(
+      /^got \[REDACTED:private-key\]\n/,
+    );
+    const { text } = redact(
+      [`shopfrontend2 ${line}`, begin, cutOff, ...key].join('\n'),
+    );
+    expect(text).toMatch(/^shopfrontend2 \[REDACTED:private-key\]\n/);
+    expect(redact(`${line}\n${begin}\n${line}`).text).toContain(line);
+  });
+
   const formsOf = (log: string, maxSteps?: number) =>
     valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
   const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
-    expect(() => formsOf(manyForms.repeat(10), 2_500)).toThrow(/limit/);
+    const fewForms = `password="Bearer ${first})"\n`.repeat(10);
+    expect(() => formsOf(fewForms, 2_500)).toThrow(/limit/);
     const simple = `password=${first},\n`.repeat(10);
     expect(() => formsOf(simple, 1_500)).toThrow(/limit/);
   });
 
+  it.each([
+    ['hidden texts', 'pass="a b c d"\n'.repeat(100), 10_000],
+    ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
+    ['characters read again', 'pass='.repeat(100), 30_000],
+    ['quoted characters read again', 'pass="'.repeat(100), 400_000],
+    ['brackets of a list', `tokens: ${'['.repeat(1_000)}`, 15_000],
+    ['characters of a list', `tokens: ["${'x'.repeat(5_000)}"]`, 3_000],
+    [
+      'credentials of a list',
+      `"Authorization":[${'"Basic x",'.repeat(500)}`,
+      60_000,
+    ],
+    ['punctuation after a value', manyForms.repeat(5), 4_500],
+  ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
+    expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
+  });
+
   it('GR-003: a very long value gets an answer', () => {
-    for (const part of ['Bearer ', 'a1']) {
-      const { counts } = redact(`password="${part.repeat(5_000_000)}"`);
+    const logs = ['Bearer ', 'a1'].map(
+      (part) => `password="${part.repeat(5_000_000)}"`,
+    );
+    for (const log of [...logs, `tokens: [${'\\'.repeat(1_000_000)}`]) {
+      const { counts } = redact(log);
       expect(counts).toEqual({ 'secret-variable': 1 });
     }
   }, 30_000);

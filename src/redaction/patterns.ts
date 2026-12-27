@@ -31,19 +31,19 @@ const AFTER_JSON_ESCAPE = String.raw`(?<=\\u00(?:2[267]|3[DdEe]))`;
 const ESCAPED_QUOTE = String.raw`\\+u002[27]`;
 export const QUOTE = String.raw`(?:\\*["']|${ESCAPED_QUOTE})`;
 const DOUBLE_QUOTE = String.raw`(?:\\*"|\\+u0022)`;
-const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
+export const EQUALS = String.raw`(?:=|\\+u003[Dd])`;
 const COLON_OR_EQUALS = String.raw`(?:[:=]|\\+u003d)`;
 // The open repeats are of a class, because one of a group over megabytes fills V8's stack.
 const ASSIGNS = String.raw`(?:[:=]+(?:\\+u003d[:=]*){0,4}|(?:\\+u003d[:=]*){1,4})`;
 const ASSIGNS_OR_ARROW = String.raw`${ASSIGNS}(?:>|\\+u003e)?`;
-const SLASH = String.raw`\\*\/`;
+export const SLASH = String.raw`\\*\/`;
 
 // The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
 // \t), the end of the log or the next field. A lone comma is not an end, because a password can
 // hold one.
 const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|&|\\+u0026)`;
 
-const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
+export const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
 // A marker that is the whole value, alone or after "Bearer", or a URL's password with the host after
 // "@". One with other text after it may have the rest of a secret there.
@@ -75,7 +75,7 @@ const SECRET_NAME = [
 
 // "pass" as the whole name, too. In capitals it needs a quote or "=" after it, because Go reports a
 // test as "--- PASS: TestLogin".
-const SECRET_NAME_OR_PASS = String.raw`${SECRET_NAME}|(?:(?<![a-z0-9_.-])|${AFTER_ESCAPE})(?-i:[Pp]ass|PASS(?=${QUOTE}|[ \t]*${EQUALS}))(?![a-z0-9_.-])`;
+export const SECRET_NAME_OR_PASS = String.raw`${SECRET_NAME}|(?:(?<![a-z0-9_.-])|${AFTER_ESCAPE})(?-i:[Pp]ass|PASS(?=${QUOTE}|[ \t]*${EQUALS}))(?![a-z0-9_.-])`;
 
 // Names that end like these hold a path, a name or a setting, not a secret: TOKEN_FILE,
 // SECRET_NAME, --api-key-path, --password-stdin.
@@ -166,7 +166,7 @@ const SEPARATOR =
   String.raw`|${QUOTE}?[ \t]*(?!::)${ASSIGNS_OR_ARROW}[ \t]*(?![:=>\s]|(?:\\{1,2}|\\{4})u003[de]))`;
 
 // "Bearer" and the like stay visible, and only the credential after them is replaced.
-const AUTH_NAME = '(?:proxy-)?authorization';
+export const AUTH_NAME = '(?:proxy-)?authorization';
 const AUTH_SECRET_START = String.raw`(?:${AUTH_SCHEME}[ \t]+){0,3}(?=\S)${NOT_ONLY_A_MARKER}(?!${AUTH_SCHEME}(?:[ \t\r\n\\"'\]]|$))`;
 
 // The web's URLs often have a port and then an "@": http://localhost:4873/@types/node. In other

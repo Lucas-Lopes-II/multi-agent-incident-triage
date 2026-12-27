@@ -215,11 +215,14 @@ It stays visible on the other lines when it:
 - has fewer than 8 characters, is one plain word (`postgres`), or looks like the name of a secret
   (`MY_SECRET_PASS`) or a reference to one (`$MY_PASS`);
 - is written another way there: in URL encoding, in base64 or in another letter case;
-- was hidden together with a user name (`credentials: user:value`), with more text after an unquoted
-  `::add-mask::`, or in quotes that never close or that the shell joins (`'ab'\''cd'`);
-- was hidden in a list, an object, a private key or an `Authorization` header with text after it;
-- was hidden with what comes after it: `?token=value&page=2`, `https://user:value@host/@scope`, or
-  the rest of a line, as in `API_KEY=value== && ./deploy.sh` and `credentials: api_key = value`.
+- was hidden together with a user name (`credentials: user:value`), with a first word that ends in
+  `:` (`password: abc: value`), with more text after an unquoted `::add-mask::`, or in quotes that
+  never close or that the shell joins (`'ab'\''cd'`);
+- was one of several values with only commas, semicolons or spaces between them
+  (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`, `tokens: [value value]`);
+- was in an object or an `Authorization` header under a name that doesn't suggest a secret
+  (`{"npm": "value"}`, `response` in `Digest`);
+- was in a private key that is cut off, or written on one line with `\n`.
 
 Do not rely on redaction alone for logs that hold secrets in these shapes.
 

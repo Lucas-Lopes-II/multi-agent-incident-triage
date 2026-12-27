@@ -61,7 +61,9 @@ What changed for people who use this project, newest first. The format follows
 - Redaction finds a secret when a JSON encoder wrote the characters around it as `\u003d`, `\u0022`,
   `\u0026`, `\u0027`, `\u003e` or `\/`, and GitHub's current installation token after `%3D`.
 - Redaction hides a value on every line once it hid it on one, so `curl -u deploy:value` after
-  `REGISTRY_PASSWORD=value` shows nothing of it. The README lists the values that stay visible.
+  `REGISTRY_PASSWORD=value` shows nothing of it. This includes a value inside a longer hidden
+  text, such as a list, an object, an `Authorization` header, a private key or
+  `?token=value&page=2`. The README lists the values that stay visible.
 
 ### Fixed
 
