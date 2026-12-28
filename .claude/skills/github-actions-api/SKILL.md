@@ -24,10 +24,9 @@ say so.
   Checked on 2026-12-28: of the latest 100 failed runs on `main`, 23 in `python/cpython` and 47 in
   `rust-lang/rust`, where 5 of the 10 newest were of forks. `facebook/react` had none, unless the
   list was also filtered by `event=pull_request`.
-- A run is the repository's own when its `head_repository.id` is its `repository.id`. The
-  `head_repository` was `null` on 5 of those 47, all old `pull_request` runs, probably of deleted
-  forks. The field was present on every run seen, with the API version that our client sends and
-  with the default one (2026-12-28).
+- A run is the repository's own when its `head_repository.id` is its `repository.id`. The first was
+  `null` on 5 of those 47, all old `pull_request` runs, probably of deleted forks. It was never
+  missing, with the API version that our client sends or the default one (2026-12-28).
 - A run carries free text and personal data: `display_title` can be a commit message, and there are
   `actor`, `triggering_actor` and `head_commit`. Read only the fields you need.
 - **Never read a run's `name` or a job's `workflow_name` as the name of the workflow.** When a
@@ -115,9 +114,10 @@ requests, 6.2 s. With direct requests: `vercel/next.js`, 1 to 81 jobs, 33 reques
 lists 1.1 s, the slowest first page of jobs 2.6 s, the slowest later page 3.8 s, one step after
 the other). So repositories with large runs can pass the 5 s that NFR-001 gives to runs of up to 25 jobs, and can come near its 10 s for larger ones.
 
-On a branch, `readFailedRuns` asks for lists of 100 runs, of 1.7 to 2.6 MB each on three public
-repositories. The whole call, through `gh`, on 2026-12-28: `vercel/next.js`, 24 requests, 8.6 to
-9.2 s in six tries (the lists 2.4 to 2.9 s); `nodejs/node`, 14 requests, 2.8 and 3.1 s in two.
+On a branch, `readFailedRuns` asks for lists of 100 runs with `exclude_pull_requests=true`: 1.2 to
+1.4 MB each on three repositories, not 1.7 to 2.6, with the same runs and `head_repository`, null too.
+The whole call, through `gh`, on 2026-12-28: `vercel/next.js`, 7.7 to 8.6 s in six tries, and 8.6 to
+9.2 s without the parameter; `nodejs/node`, 2.2 and 2.7 s in two, and 2.8 and 3.1 s without it.
 
 **Always measure with a token.** Without one, the same requests took 0.12 s, probably from a cache,
 and that wrong number reached a plan once.

@@ -127,7 +127,10 @@ async function readRunList(
     await client.get([...base, 'runs'], {
       status,
       per_page: String(read),
-      ...(branch === undefined ? {} : { branch }),
+      // Nothing here reads the pull requests of a run, which can be half of a large answer.
+      ...(branch === undefined
+        ? {}
+        : { branch, exclude_pull_requests: 'true' }),
     }),
   );
   if (branch === undefined) return { runs, mayBeMissing: false };

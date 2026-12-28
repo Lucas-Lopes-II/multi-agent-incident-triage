@@ -181,6 +181,11 @@ describe('readFailedRuns', () => {
 
   const fork = { head_repository: { id: 2 } };
   const deletedFork = { head_repository: null };
+  /** The whole query of each list of runs. */
+  const listsAsked = (urls: string[]) =>
+    urls
+      .filter((url) => url.includes('/actions/runs?'))
+      .map((url) => Object.fromEntries(new URL(url).searchParams));
 
   it('keeps only the own runs of a branch, from lists of 100', async () => {
     const { runs, urls } = await readRuns({
@@ -201,10 +206,8 @@ describe('readFailedRuns', () => {
       [3, false],
       [2, false],
     ]);
-    const sizes = urls
-      .filter((url) => url.includes('/actions/runs?'))
-      .map((url) => new URL(url).searchParams.get('per_page'));
-    expect(sizes).toEqual(['100', '100']);
+    const asked = { per_page: '100', exclude_pull_requests: 'true' };
+    expect(listsAsked(urls)).toMatchObject([asked, asked]);
   });
 
   it('without a branch, keeps every run and says which are from a fork, from lists of 10', async () => {
@@ -224,10 +227,10 @@ describe('readFailedRuns', () => {
       [1, false],
     ]);
     expect(mayBeMissing).toBe(false);
-    const sizes = urls
-      .filter((url) => url.includes('/actions/runs?'))
-      .map((url) => new URL(url).searchParams.get('per_page'));
-    expect(sizes).toEqual(['10', '10']);
+    expect(listsAsked(urls)).toEqual([
+      { status: 'failure', per_page: '10' },
+      { status: 'timed_out', per_page: '10' },
+    ]);
   });
 
   /** A list with this many runs of forks, and then this many own runs. */
@@ -243,19 +246,13 @@ describe('readFailedRuns', () => {
     ['a full list has no own run', listOf(100, 0), [], 0, true],
     ['a list of 99 has no own run', listOf(99, 0), [], 0, false],
     [
-      'the other list alone fills the 10',
+      'only the other list has 10',
       listOf(100, 0),
       listOf(0, 10, 500),
       10,
       true,
     ],
-    [
-      'the list of runs that timed out is the full one',
-      listOf(0, 10, 500),
-      listOf(100, 0),
-      10,
-      true,
-    ],
+    ['the full list timed out', listOf(0, 10, 500), listOf(100, 0), 10, true],
   ])(
     'on a branch, when %s, says whether runs may be missing',
     async (_name, failure, timedOut, kept, missing) => {
