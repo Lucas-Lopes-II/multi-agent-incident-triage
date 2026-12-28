@@ -474,13 +474,15 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     without its backslashes is a known miss when it is written another way elsewhere.
   - **What is left out** (a plain word, "no value", a name, a reference) is decided on the read form.
     Otherwise `"p\u006fstgres"` would hide `postgres` on every line. For this decision only, a
-    backslash that is not part of an escape and stands between two letters or digits counts as a
-    character. So the password `hunter\dogs` is not a plain word, and stays hidden on every line.
-  - **A quote after a backslash or a colon** can close the value or belong to it, so the hidden text
-    goes on into the next fields: `{"password":"<value>\\","user":"bob"}`, `{"password":"<value>:",…}`
-    or `DB_PASSWORD='<value>\' ./deploy.sh`. Its own line stays as it is, and the value up to that
-    quote counts on the other lines too. Without this, about 1.7% of random passwords with symbols,
-    each before another JSON field, stay visible there.
+    backslash between two letters or digits counts as a character, unless it starts another escape.
+    It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
+    JSON, is not a plain word, and stays hidden on every line.
+  - **A quote after a backslash, a colon, `:b` or `\'`** can close the value or belong to it, so the
+    hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
+    `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
+    have spaces after it. The value's own line stays as it is, and the value up to that quote counts
+    on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
+    another JSON field, stay visible there.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
