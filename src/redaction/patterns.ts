@@ -421,14 +421,15 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
 ];
 
-// What to look for in a value without quotes: a quote with the next field of a compact JSON line after
-// it, as in {"msg":"token=value","level":"info"}, and one that opens inside the value. A quote after a
-// letter, as in it's, opens nothing. The groups have no names, which would take more time.
-const QUOTE_IN_VALUE =
-  String.raw`(?<!\\)(?:(${QUOTE})(?=[\]}]*,(?:${QUOTE}|[[{]))` +
-  String.raw`|(?:(?<![a-z0-9])|(?<=\bb)|${AFTER_ESCAPE})(${QUOTE}))`;
-const END_OF_WORD = new RegExp(String.raw`${QUOTE_IN_VALUE}|\s`, 'gi');
-const END_OF_LINE = new RegExp(String.raw`${QUOTE_IN_VALUE}|[\r\n]`, 'gi');
+// After a quote, the next field of a compact JSON line, as in {"msg":"token=value","level":"info"}.
+const NEXT_FIELD = new RegExp(String.raw`[\]}]*,(?:${QUOTE}|[[{])`, 'iy');
+// Where a quote opens an item of a list, also as Python's rb'…', and where it can open a text in any other value.
+const ITEM_START = /(?<=[[{(,:](?:\s|\\+[nrt])*[a-z]{0,2})/iy;
+const NEW_TEXT = new RegExp(`(?<![a-z0-9])|(?<=\\bb)|${AFTER_ESCAPE}`, 'iy');
+const isAt = (place: RegExp, text: string, index: number) => {
+  place.lastIndex = index;
+  return place.test(text);
+};
 // A word that names another value, as in credentials: api_key = value.
 const GOES_ON = new RegExp(
   String.raw`(?<=[:=>{[(]|\\u003[de])[ \t]|[ \t]+${COLON_OR_EQUALS}`,
@@ -459,22 +460,69 @@ export function nextSecret(regex: RegExp, text: string) {
 /**
  * A word ends at the next space, unless it opens a bracket or names another value: then the secret is
  * further on, and the rest of the line goes too. Both end before the next field of a JSON line, but
- * not at a quote like one that opened inside them, as in tokens: ["value","value"].
+ * only at a quote that is less escaped than those inside the value, as in tokens: ["value","value"].
+ * It reads each character once, without a pattern, because a log can have millions of values.
  */
 function endOfUnquoted(text: string, start: number, isWord: boolean): number {
-  let inside: Set<string> | undefined;
-  let end =
-    isWord && !/[{[(]/.test(text.charAt(start)) ? END_OF_WORD : END_OF_LINE;
-  end.lastIndex = start;
-  for (let match = end.exec(text); match; match = end.exec(text)) {
-    const [, field, opening] = match;
-    if (field && !inside?.has(field)) return match.index;
-    if (opening) (inside ??= new Set()).add(opening);
-    if (field ?? opening) continue;
-    GOES_ON.lastIndex = match.index;
-    if (end === END_OF_LINE || !GOES_ON.test(text)) return match.index;
-    end = END_OF_LINE;
-    end.lastIndex = match.index;
+  // A list or an object can start later too, as in tokens: api: ["value"].
+  const opensList = (at: number) => '[{('.includes(text.charAt(at) || ' ');
+  let isList = opensList(start);
+  let goesOn = !isWord || isList;
+  // How escaped the quotes that opened inside are, for " and ', and the one that is still open.
+  const depths = { '"': Infinity, "'": Infinity };
+  let open: string | undefined;
+  for (let at = start; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    if (code === 10 || code === 13) return at;
+    if (code <= 32 || code >= 128) {
+      isList ||= goesOn && opensList(at + 1);
+      if (goesOn || !/\s/.test(text.charAt(at))) continue;
+      if (!isAt(GOES_ON, text, at)) return at;
+      goesOn = true;
+      isList = opensList(at + 1);
+    }
+    if (code !== 34 && code !== 39 && code !== 92) continue;
+    const first = at;
+    while (text.charCodeAt(at) === 92) at++;
+    const escaped = at > first && /^u002[27]/.test(text.slice(at, at + 5));
+    if (escaped) at += 4;
+    const last = text.charAt(at);
+    const quote = last === '"' || (escaped && last === '2') ? '"' : "'";
+    if (!escaped && last !== quote) {
+      at--;
+      continue;
+    }
+    const backslashes = at - first - (escaped ? 4 : 0);
+    const depth = depthOf(backslashes, escaped);
+    // Inside an item, the other kind of quote is a part of its text.
+    if (isList && open && open !== quote) continue;
+    if (depth >= depths[quote]) {
+      if (depth === depths[quote]) open = open ? undefined : quote;
+      // Python doubles the backslash of \" and not the quote, so it can also be inside the item. Then
+      // no quote of the other kind ends the value.
+      if (isList && backslashes + 1 !== 2 ** depth)
+        depths[quote === '"' ? "'" : '"'] = 0;
+      continue;
+    }
+    const isNew = depths[quote] === Infinity;
+    if (isAt(NEXT_FIELD, text, at + 1)) {
+      if (!(isList && isNew && isAt(ITEM_START, text, first))) return first;
+    } else if (!isList && !isAt(NEW_TEXT, text, first)) continue;
+    depths[quote] = depth;
+    open = quote;
+    isList ||= opensList(first - 1);
   }
   return text.length;
+}
+
+/**
+ * How many times JSON escaped a quote, from the backslashes before it. Those that end the text before
+ * the quote double each time, so they don't change the lowest bit: \" and \\\\\" are both 1. An encoder
+ * that writes \u0022 for the first time doubles its backslash later.
+ */
+function depthOf(backslashes: number, escaped: boolean): number {
+  const lowestBit = (number: number) => 31 - Math.clz32(number & -number);
+  if (!escaped) return lowestBit(backslashes + 1);
+  const later = lowestBit(backslashes);
+  return later + lowestBit((backslashes >> later) + 1);
 }

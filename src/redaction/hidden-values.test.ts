@@ -262,7 +262,14 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'credentials: api: {"a":"①","b":"②"} → credentials: ¤',
     String.raw`tokens: [\n\"①\",\"②\"] → tokens: ¤`,
     '::add-mask::[b"①","②"] → ::add-mask::¤',
+    `::add-mask::a["','","②"] → ::add-mask::¤`,
     String.raw`{"msg":"tokens: [\"①\",\"②\"]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    // The one that the value started in does, also after a comma.
+    '{"msg":"tokens: [①]","n":1} → {"msg":"tokens: ¤","n":1}',
+    String.raw`{"msg":"tokens: [\u0022①\u0022]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    String.raw`{"msg":"tokens: [\"①\"],","n":1} → {"msg":"tokens: ¤","n":1}`,
+    `['tokens: ["①"]','x'] → ['tokens: ¤','x']`,
+    '{"msg":"x token=①,","n":1} → {"msg":"x token=¤","n":1}',
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
   ])('GR-001: where a value ends on its own line: %s', (example) => {
@@ -271,6 +278,27 @@ describe('redact: a value hidden once is hidden on every line', () => {
       .replaceAll('②', second)
       .split(' → ');
     expect(redact(line).text.replace(/\[REDACTED:[a-z-]+\]/g, '¤')).toBe(shown);
+  });
+
+  it.each<[string, (list: string) => string]>([
+    ['as it is', (list) => list],
+    ["quoted by '", (l) => l.replace(/["']/g, (q) => `"'`.replace(q, ''))],
+    ['after \\n and a letter', (list) => list.replace(/(?<=[[:])"/g, '\\n x"')],
+    ['in JSON', (list) => JSON.stringify([JSON.stringify([list, 1]), 'x'])],
+    ['in \\u0022', (l) => JSON.stringify(l).replaceAll('\\"', '\\u0022')],
+    ['in Python', (list) => `{'a': '${list.replace(/[\\']/g, '\\$&')}','b':1}`],
+  ])('GR-001: no item ends a list or an object: %s', (_, write) => {
+    const marks = Array.from('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~');
+    marks.push('', '\\\\', '",', "',", ',"', ",'");
+    for (const mark of marks.flatMap((a) => marks.map((b) => [a, b]))) {
+      const [a, b] = [mark.join(first), mark.toReversed().join(first)];
+      const list = JSON.stringify([a, b, second]);
+      const names = ['tokens: ', 'tokens: api: ', '::add-mask::x '];
+      const texts = names.map((name) => write(name + list));
+      texts.push(write(`tokens: ${JSON.stringify({ a, b, c: second })}`));
+      for (const text of texts)
+        expect(redact(text).text.replace(first, second)).not.toContain(second);
+    }
   });
 
   it('GR-001: a copy keeps its own kind or gets the one of its first line, and counts', () => {
@@ -393,11 +421,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
     ['characters read again', 'pass='.repeat(100), 30_000],
-    [
-      'values without quotes',
-      `token: Error: ${'pass=x '.repeat(1_000)}`,
-      45_000,
-    ],
+    ['unquoted values', `token: Error: ${'pass=x '.repeat(1_000)}`, 45_000],
     ['quoted characters read again', 'pass="'.repeat(100), 400_000],
     ['brackets of a list', `tokens: ${'['.repeat(1_000)}`, 15_000],
     ['characters of a list', `tokens: ["${'x'.repeat(5_000)}"]`, 3_000],
@@ -412,6 +436,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
     ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
+    ['backslashes after a word', `token: a: ${'\\'.repeat(50_000)}`],
     ['spaces in brackets', `token: (${' '.repeat(200_000)}a b`],
     ['spaces before a list', `::add-mask::${' '.repeat(200_000)}abc def`],
   ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {
