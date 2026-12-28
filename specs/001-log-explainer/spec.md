@@ -79,7 +79,8 @@ exactly what will be sent, so that I can trust the explainer with my logs.
 
 - FR-001 — The explainer SHALL accept the log of one GitHub Actions job as a plain-text file.
 - FR-002 — IF the file is empty, is not text, or is larger than 50 MB, THEN the explainer SHALL
-  stop with a clear error before calling the model.
+  stop with a clear error before calling the model. IF hiding its secrets makes the text larger than
+  100 MB, THEN it SHALL stop the same way, with an error that says so, also in the preview.
 
 ### Report
 
@@ -295,6 +296,12 @@ attack. The README's limitations section will say so.
   GR-002's "anything that was redacted" means the hidden places and the values that this rule
   covers. Until its tasks (T25e and T25m of spec 002) are merged, the code hides
   only the first place.
+- 2026-12-28 — _What happens when hiding the secrets makes a log too large?_ The explainer stops at
+  100 MB and asks for a shorter part of the log (FR-002). A marker is longer than a short secret, so
+  a file of 9 MB can grow that much, but only one made of millions of very short lines or secrets.
+  Spec 002's tools stop at the same limit (its FR-011). Refused: no limit here, because from about
+  46 MB such a file fails anyway, with an error that doesn't say why. Until task T25f of spec 002 is
+  merged, the code has no such limit.
 
 ## Open questions
 

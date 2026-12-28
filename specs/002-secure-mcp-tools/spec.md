@@ -155,13 +155,17 @@ Every tool takes the repository as `owner/name`.
   SHALL say that no report was made and that the try counted toward the limit of the session
   (NFR-002).
 - FR-011 — IF a log is larger than 50 MB, THEN the tools SHALL refuse it with a clear error, as
-  spec 001 does. IF its redacted text would be larger than 100 MB, THEN they SHALL refuse it the
-  same way, with an error that says that hiding its secrets made it too large. _Why:_ a marker is
-  longer than what it hides, so a log of 9 MB can pass the cache's 100 MB (FR-012), and from
-  about 46 MB the text can't be built at all (measured on 2026-12-25).
+  spec 001 does. IF its text passes 100 MB at any step of the redaction, THEN they SHALL refuse it
+  the same way, with an error that says that hiding its secrets made it too large. _Why:_ a marker
+  is longer than what it hides, so a log of 9 MB can pass the cache's 100 MB (FR-012), and from
+  about 46 MB the text can't be built at all (measured on 2026-12-25). _Why at any step:_ a later
+  step can hide a long text that an earlier one made longer, so a limit on the last text alone
+  leaves the ones before it without any.
 - FR-012 — The server SHALL reuse a log it has already downloaded for the rest of the session,
   and SHALL keep logs in memory only, never on disk. It SHALL keep at most 100 MB of logs, and
-  drop the least recently used log first.
+  drop the least recently used log first. IF the redaction of a log fails or makes it too large
+  (FR-011), THEN the server SHALL give that error again for the rest of the session, without
+  another download.
 - FR-013 — Reading, paging and searching SHALL work on the redacted log, never on the original.
   _Why:_ otherwise the number of matches for a search would reveal a redacted value, one
   character at a time.
@@ -175,6 +179,8 @@ Every tool takes the repository as `owner/name`.
 - GR-001 — All text that a tool returns from GitHub (log lines, the names of workflows,
   branches, jobs and steps, and the event of a run) SHALL first pass through spec 001's
   redaction (its GR-001). IF redaction fails, THEN the tool SHALL return an error and no text.
+  For a log, that error SHALL say that trying again will not help, because the same text fails
+  each time.
 - GR-002 — The tools SHALL work only on the allowed repositories. Letter case doesn't matter,
   as on GitHub. A request for any other repository, including names that only look like an
   allowed one, SHALL be refused before any request to GitHub. The error SHALL say that the
@@ -444,6 +450,14 @@ No real repository, token or log is used.
   to 52 (NFR-004). The other fixes are inside spec 001's redaction, where its GR-001 and GR-002
   already ask for them. All of them come before the first paid run, because they change what the
   model sees, and a new run costs money again.
+- 2026-12-28 — _What does a caller get for a log that redaction can't finish?_ Over 100 MB at any
+  step, the error of a log that is too large (FR-011). For any other reason, such as the limit of
+  the search for hidden values, an error of its own (GR-001). The session keeps both (FR-012). It
+  keeps no failure from before the redaction, such as a timeout, a job that still runs or a log over
+  50 MB: some of them end, and the others cost only a download. Refused: the general error of the
+  server, whose "try again later" can never help here, and a limit on the last text alone, although
+  it would accept a log that only one step makes too large. Only a log made for it has that shape.
+  Spec 001's command stops at the same limit (its FR-002).
 
 ## Open questions
 
