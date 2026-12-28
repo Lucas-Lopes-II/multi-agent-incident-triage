@@ -25,6 +25,7 @@ const MB = 1024 * 1024;
 
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z /;
 const STAMP = '2026-12-20T10:00:00.1234567Z ';
+const STORAGE = 'https://storage.example.test/';
 
 type Server = Awaited<ReturnType<typeof connectTools>>;
 type Line = { line: number; text: string };
@@ -103,9 +104,7 @@ describe('security: oversized logs', () => {
   );
   const jobLog = jobLogAnswer('unused');
   const answer = (request: RecordedRequest): FakeAnswer | undefined =>
-    request.url.startsWith('https://storage.example.test/')
-      ? { stream: overLimit }
-      : jobLog(request);
+    request.url.startsWith(STORAGE) ? { stream: overLimit } : jobLog(request);
 
   it('FR-011: every job tool refuses a log over 50 MB, and no model is asked', async () => {
     const { client, model } = await connectTools(answer);
@@ -119,6 +118,48 @@ describe('security: oversized logs', () => {
     }
     expect(model.requests).toHaveLength(0);
   }, 30_000);
+});
+
+describe('security: logs that redaction cannot finish', () => {
+  // Built inside each test, so the suite never holds all of them.
+  const begin = fakeSecrets.privateKeyLines()[0] ?? '';
+  const keyWithNoEnd = (megabytes: number) =>
+    `${begin}\n${'x\n'.repeat((megabytes * MB) / 2)}`;
+  const TOO_LARGE = {
+    code: 'log-too-large',
+    message:
+      'Hiding the secrets of this log made it larger than 100 MB, which is the limit. This server cannot read it: open the job on GitHub instead.',
+  };
+  const FAILED = {
+    code: 'redaction-failed',
+    message:
+      'The secrets of this log could not be hidden, so the log is not used. Trying again will not help: open the job on GitHub instead.',
+  };
+  const slowSearch = () =>
+    `pwd=QQQQQQQQ\npwd=${'Q'.repeat(60_000)}\n${'Q'.repeat(120_000)}`;
+
+  it.each([
+    ['FR-011: a 9 MB', TOO_LARGE, () => keyWithNoEnd(9)],
+    ['FR-011: a 48 MB', TOO_LARGE, () => keyWithNoEnd(48)],
+    ['GR-001: a slow', FAILED, slowSearch],
+  ])(
+    '%s log is refused, and downloaded once for every call',
+    async (_, error, log) => {
+      const { client, model, requests } = await connectTools(
+        jobLogAnswer(log()),
+      );
+
+      const calls = jobToolCalls('acme/widgets');
+      for (const call of [...calls, ...calls]) {
+        expect(errorOf(await client.callTool(call)), call.name).toEqual(error);
+      }
+
+      const downloads = requests.filter(({ url }) => url.startsWith(STORAGE));
+      expect(downloads).toHaveLength(1);
+      expect(model.requests).toHaveLength(0);
+    },
+    60_000,
+  );
 });
 
 describe('security: pages of a huge log', () => {
