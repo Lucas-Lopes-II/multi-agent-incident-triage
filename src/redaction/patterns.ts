@@ -113,8 +113,9 @@ const NOT_A_TEST_COUNT =
 const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*${COLON_OR_EQUALS}[ \t]*(?:["']|${ESCAPED_QUOTE})?(?:${SLASH}|~|[a-z]:[\\\/]))`;
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
-// must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
+// must see them: "DB_PASSWORD: undefined" is often the cause of a failure. In "\",{value" the second
+// quote is more escaped, so it doesn't close an empty value.
+export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?(?!(?<escape>\\*)["']\k<escape>\\)(?:\\*"\\*"|\\*'\\*')|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
 const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
@@ -475,16 +476,16 @@ function endOfUnquoted(text: string, start: number, isWord: boolean): number {
     const code = text.charCodeAt(at);
     if (code === 10 || code === 13) return at;
     if (code <= 32 || code >= 128) {
-      isList ||= goesOn && opensList(at + 1);
-      if (goesOn || !/\s/.test(text.charAt(at))) continue;
-      if (!isAt(GOES_ON, text, at)) return at;
+      if (!goesOn && !/\s/.test(text.charAt(at))) continue;
+      if (!goesOn && !isAt(GOES_ON, text, at)) return at;
       goesOn = true;
-      isList = opensList(at + 1);
+      isList ||= opensList(at + 1);
     }
     if (code !== 34 && code !== 39 && code !== 92) continue;
     const first = at;
     while (text.charCodeAt(at) === 92) at++;
-    const escaped = at > first && /^u002[27]/.test(text.slice(at, at + 5));
+    const backslashes = at - first;
+    const escaped = /^u002[27]/.test(text.slice(at, at + 5));
     if (escaped) at += 4;
     const last = text.charAt(at);
     const quote = last === '"' || (escaped && last === '2') ? '"' : "'";
@@ -492,7 +493,6 @@ function endOfUnquoted(text: string, start: number, isWord: boolean): number {
       at--;
       continue;
     }
-    const backslashes = at - first - (escaped ? 4 : 0);
     const depth = depthOf(backslashes, escaped);
     // Inside an item, the other kind of quote is a part of its text.
     if (isList && open && open !== quote) continue;

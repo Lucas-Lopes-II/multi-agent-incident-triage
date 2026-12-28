@@ -215,21 +215,23 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '{"msg":"token: Bearer ①","level":"info"} | -p «①»',
     '{"msg":"password=(①","level":"info"} | -p «(①»',
     '{"msg":"tokens: [①]","level":"info"} | -p «①»',
+    String.raw`tokens: ["①\\","②"] | -p «②»`,
     '{"msg":"> Authorization: Bearer ①","level":"info"} | -p «①»',
     `{"msg":"${'x'.repeat(250)} ::add-mask::①","level":"info"} | -p «①»`,
     '{"url":"https://x:ab@①@example.com","by":"a@localhost"} | -p «ab@①» | example.com',
     // The first word also counts when the quote opened before the name.
     '{"msg":"token=① was refused","level":"info"} | -p «①» | was refused',
     '{"msg":"token=ConnectionError: refused"} | ConnectionError: x',
+    '{"msg":"x token: Error: x y","n":1} | Error: x y',
     `'secrets={"user": "x"}' | {"user": "y"}`,
     `'credentials=account_id = 1234567890' | account_id is required`,
     // A written line break or tab ends the short form.
     String.raw`{"log":"DB_PASSWORD=①\nDone"} | -p «①» | -p «①\nDone» | Done`,
     String.raw`{"log":"DB_PASSWORD=①\nError: x y"} | -p «①» | Error: x y`,
     String.raw`{"log":"DB_PASSWORD=①\r\nDone"} | -p «①»`,
-    String.raw`{"log":"DB_PASSWORD=①\tDone"} | -p «①»`,
+    String.raw`{"log":"DB_PASSWORD=①!\tDone"} | -p «①!»`,
     String.raw`{"log":"DB_PASSWORD=①\\\\nDone"} | -p «①»`,
-    String.raw`{"log":"DB_PASSWORD=①\u000aDone"} | -p «①»`,
+    String.raw`{"log":"DB_PASSWORD=①!\u000aDone"} | -p «①!»`,
     String.raw`{"log":"DB_PASSWORD=①\\u000D\\u0009x"} | -p «①»`,
     String.raw`{"log":"/?token=①&page=2\nDone"} | -p «①» | page=2`,
     String.raw`{"token":"①\n"} | -p «①»`,
@@ -263,13 +265,15 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`tokens: [\n\"①\",\"②\"] → tokens: ¤`,
     '::add-mask::[b"①","②"] → ::add-mask::¤',
     `::add-mask::a["','","②"] → ::add-mask::¤`,
-    String.raw`{"msg":"tokens: [\"①\",\"②\"]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    String.raw`{"msg":"tokens: [\"①\\\\\",\"'②\"]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    'token="\\",{①" → token=¤',
+    '{"password":"\\"},{①"} → {"password":¤}',
     // The one that the value started in does, also after a comma.
     '{"msg":"tokens: [①]","n":1} → {"msg":"tokens: ¤","n":1}',
     String.raw`{"msg":"tokens: [\u0022①\u0022]","n":1} → {"msg":"tokens: ¤","n":1}`,
     String.raw`{"msg":"tokens: [\"①\"],","n":1} → {"msg":"tokens: ¤","n":1}`,
     `['tokens: ["①"]','x'] → ['tokens: ¤','x']`,
-    '{"msg":"x token=①,","n":1} → {"msg":"x token=¤","n":1}',
+    '{"msg":"x token=①\\",②,","n":1} → {"msg":"x token=¤","n":1}',
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
   ])('GR-001: where a value ends on its own line: %s', (example) => {
@@ -292,12 +296,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
     marks.push('', '\\\\', '",', "',", ',"', ",'");
     for (const mark of marks.flatMap((a) => marks.map((b) => [a, b]))) {
       const [a, b] = [mark.join(first), mark.toReversed().join(first)];
-      const list = JSON.stringify([a, b, second]);
-      const names = ['tokens: ', 'tokens: api: ', '::add-mask::x '];
-      const texts = names.map((name) => write(name + list));
-      texts.push(write(`tokens: ${JSON.stringify({ a, b, c: second })}`));
-      for (const text of texts)
-        expect(redact(text).text.replace(first, second)).not.toContain(second);
+      for (const name of ['tokens: ', 'tokens: api: ', '::add-mask::x '])
+        for (const items of [[a, b, second], { a, b, c: second }]) {
+          const { text } = redact(write(name + JSON.stringify(items)));
+          expect(text.replace(first, second)).not.toContain(second);
+        }
     }
   });
 
@@ -383,7 +386,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(shown(line, begin, line)).toContain(line);
   });
 
-  it.each([String.raw`\n`, String.raw`\\r\\n`, String.raw`\u000A`, ' '])(
+  it.each([String.raw`\n`, String.raw`\\\\r\\n`, String.raw`\u000A`, ' '])(
     'GR-001: a private key on one line with "%s" gives its lines',
     (between) => {
       const body = fakeSecrets.privateKeyLines().slice(1, -1);

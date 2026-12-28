@@ -182,8 +182,11 @@ function valuesIn(log: Log, place: HiddenPlace): Place[] {
   const values = valuesInPart(log, place);
   const line = firstLineOf(log, place);
   // When each value ends before the break already, as the first word of a text does, it cuts nothing.
-  const isCut = ({ end }: Place) => end > (line?.end ?? end);
-  if (!line || (values.length > 0 && !values.some(isCut))) return values;
+  if (
+    !line ||
+    (values.length > 0 && values.every(({ end }) => end <= line.end))
+  )
+    return values;
   return values.concat(valuesIn(log, line));
 }
 
@@ -252,14 +255,13 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   const before = BEFORE_VALUE.exec(hidden)?.[0].length ?? 0;
   const value = hidden.slice(before);
   const start = place.start + before;
-  const isText = isPhrase(value);
-  if (!place.quoted && isText) return [];
+  if (!place.quoted && isPhrase(value)) return [];
   const items = itemsOf(log, { ...place, start });
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
   // The first word of an object is often one of its names.
   const isObject = /^[{[(]\S*["',:=]/.test(value);
-  if (inQuotes || !/\s/.test(value) || isObject || isText)
+  if (inQuotes || !/\s/.test(value) || isObject || isPhrase(value))
     return [place, ...items];
   const whole = place.quoted ? [place] : [];
   if (NAME_FIRST.test(value)) return [...whole, ...items];

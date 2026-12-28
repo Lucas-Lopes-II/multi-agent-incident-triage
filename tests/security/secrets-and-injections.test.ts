@@ -318,10 +318,8 @@ describe('security: masked values and JSON escapes', () => {
       }
     }
   });
-});
 
-describe('security: secrets that other text follows in a JSON line', () => {
-  it('GR-001: no tool, record or model request has them, on that line or another one', async () => {
+  it('GR-001: nothing has a secret that other text follows in a JSON line, on any line', async () => {
     const [inField, inLine] = [fakeSecrets.password(), fakeSecrets.password()];
     const key = fakeSecrets.privateKeyLines();
     const secrets = [inField, inLine, ...key.slice(1, -1)];
@@ -331,21 +329,19 @@ describe('security: secrets that other text follows in a JSON line', () => {
       `{"private_key":"${key.join('\\n')}\\n","type":"service_account"}`,
       ...secrets.map((secret) => `got ${secret}`),
     ];
-    const server = await connectWith(
-      log.join('\n'),
-      [`Deploy ${log[0] ?? ''} ${inField}`],
-      reportCiting([1, 2, 3, 4, 5], 'See the cited lines.'),
-    );
+    const names = [`Deploy ${log[0] ?? ''} ${inField}`];
+    const report = reportCiting([1, 2, 3, 4, 5], 'See the cited lines.');
+    const server = await connectWith(log.join('\n'), names, report);
 
     const { all, perTool } = await callEveryTool(server.client, 'REDACTED');
 
     const sent = JSON.stringify([all, server.records, server.model.requests]);
     for (const secret of secrets) expect(sent).not.toContain(secret);
     // The next field did come back, from every tool.
-    for (const result of perTool) {
-      expect(JSON.stringify(result)).toContain('level');
-      expect(JSON.stringify(result)).toContain('[REDACTED:secret-variable]');
-    }
+    for (const result of perTool)
+      expect(JSON.stringify(result)).toMatch(
+        /\[REDACTED:secret-variable\].*level/,
+      );
   });
 });
 
