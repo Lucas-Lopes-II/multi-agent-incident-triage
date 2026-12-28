@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createFakeGithub,
   failedRunsAnswer,
+  OWN_RUN,
   type FakeRuns,
 } from '../../tests/support/fake-github.ts';
 import { connectClient } from '../../tests/support/mcp-client.ts';
@@ -16,6 +17,7 @@ const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
 
 function run(id: number, extra: Record<string, unknown> = {}) {
   return {
+    ...OWN_RUN,
     id,
     workflow_id: 7,
     head_branch: 'main',
@@ -40,7 +42,11 @@ type ListedRun = {
   jobsLeftOut: boolean;
   failedJobs: { id: number }[];
 };
-type Listed = { runs?: ListedRun[]; runsLeftOut?: boolean };
+type Listed = {
+  runs?: ListedRun[];
+  runsLeftOut?: boolean;
+  runsMayBeMissing?: boolean;
+};
 
 /** NFR-003, counted on the text that the caller gets, as the gate counts it. */
 const LIMIT = 20_000;
@@ -117,6 +123,7 @@ describe('list_failed_runs', () => {
         id: 2,
         commit: 'abcdef0',
         time: '2026-12-20T10:00:02Z',
+        fromFork: false,
         jobsLeftOut: false,
         untrusted: { workflow: null, branch: 'main', event: 'push' },
         failedJobs: [
@@ -194,6 +201,46 @@ describe('list_failed_runs', () => {
       ['failure'],
       ['timed_out'],
     ]);
+  });
+
+  it('says that a run is from a fork, and never whose, outside the untrusted fields', async () => {
+    const owner = { login: 'jane-doe' };
+    const fork = { id: 2, full_name: 'jane-doe/widgets', owner };
+    const { list, records } = await setup({
+      failure: [run(2, { head_repository: fork }), run(1)],
+    });
+    const { data } = await list();
+    expect(data.runs).toMatchObject([
+      { id: 2, fromFork: true },
+      { id: 1, fromFork: false },
+    ]);
+    expect(data.runsMayBeMissing).toBe(false);
+    // Nor in the error of an answer that can't be read, or in the record of either call.
+    const malformed = { head_repository: { ...fork, id: 'x' } };
+    const failing = await setup({ failure: [run(1, malformed)] });
+    const refused = await failing.list();
+    expect(refused.data).toMatchObject({ error: { code: 'unexpected-runs' } });
+    const all = [data, refused.result, records, failing.records];
+    expect(JSON.stringify(all).match(/tool.call.finished/g)).toHaveLength(2);
+    expect(JSON.stringify(all)).not.toContain('jane-doe');
+  });
+
+  it('gives an empty list for a branch full of fork runs, and says that runs may be missing', async () => {
+    const fork = { head_repository: { id: 2 } };
+    const { list } = await setup({
+      failure: Array.from({ length: 100 }, (_, i) =>
+        run(i + 1, { ...fork, created_at: '2026-12-20T10:00:00Z' }),
+      ),
+    });
+    const { result, data } = await list({ branch: 'main' });
+    expect(result.isError).not.toBe(true);
+    expect(data).toEqual({
+      formatVersion: 1,
+      repository: 'acme/widgets',
+      runsLeftOut: false,
+      runsMayBeMissing: true,
+      runs: [],
+    });
   });
 
   it('sends no branch to GitHub when none is given', async () => {
@@ -276,8 +323,39 @@ describe('list_failed_runs', () => {
     );
   });
 
+  it('says in its description what a branch leaves out, and what fromFork and runsMayBeMissing mean', async () => {
+    const { client } = await setup({});
+    const [tool] = (await client.listTools()).tools;
+    for (const sentence of [
+      "Give branch, the exact name of 1 to 255 characters, to list only the repository's own runs on that branch: runs of pull requests from forks whose branch has the same name are left out. ",
+      'Without branch, fromFork is true for a run whose code comes from another repository, such as a pull request from a fork. ',
+      'When runsMayBeMissing is true, GitHub had more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ',
+    ]) {
+      expect(tool?.description).toContain(sentence);
+    }
+  });
+
   describe('to fit the size limit', () => {
     const newestFirst = Array.from({ length: 10 }, (_, i) => 10 - i);
+
+    it('says that runs were left out and that others may be missing, both at once', async () => {
+      const wide = '\u001c'.repeat(200);
+      const { list } = await setup({
+        // A full list, with 9 own runs that don't fit together.
+        failure: Array.from({ length: 100 }, (_, i) =>
+          run(100 - i, {
+            head_repository: { id: i < 91 ? 2 : 1 },
+            head_branch: wide,
+            event: wide,
+            created_at: '2026-12-20T10:00:00Z',
+          }),
+        ),
+        workflows: { 7: wide },
+      });
+      const { data } = await list({ branch: 'main' });
+      expect(data).toMatchObject({ runsLeftOut: true, runsMayBeMissing: true });
+      expect(data.runs?.[0]?.id).toBe(9);
+    });
 
     it('keeps 10 runs of 100 failed jobs, each with some of its first ones', async () => {
       const long = (id: number) => `job ${String(id)} ${'x'.repeat(140)}`;

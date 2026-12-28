@@ -264,6 +264,12 @@ export function jobLogAnswer(
 
 type Json = Record<string, unknown>;
 
+/**
+ * Whose code a run built: the repository's own, unless `head_repository` is replaced with another
+ * id, as for a pull request from a fork, or with null, as GitHub does for some old ones.
+ */
+export const OWN_RUN = { repository: { id: 1 }, head_repository: { id: 1 } };
+
 export interface FakeRuns {
   failure?: Json[];
   timedOut?: Json[];

@@ -27,12 +27,14 @@ export const DESCRIPTIONS: Record<string, string> = {
   list_failed_runs:
     'Lists the 10 most recent GitHub Actions runs of a repository that failed or timed out, newest first, after secrets are removed from their names. ' +
     'The repository is written as owner/name, such as acme/widgets, never as a bare name or a URL. ' +
-    'Give branch, the exact name of 1 to 255 characters, to list only the runs of that branch. ' +
+    "Give branch, the exact name of 1 to 255 characters, to list only the repository's own runs on that branch: runs of pull requests from forks whose branch has the same name are left out. " +
+    'Without branch, fromFork is true for a run whose code comes from another repository, such as a pull request from a fork. ' +
     'Each run has its id, short commit and creation time, its workflow, branch and event, and its failed jobs, each with its id, name and first failed step. ' +
     'Use it to find a failed job, then read_job_log or search_job_log with its id. ' +
     'At most 100 jobs of a run are read, and failed jobs, and then the oldest runs, can be left out to fit the size limit. ' +
     'When jobsLeftOut is true, some jobs of that run are missing, so failed ones can be missing too, even when failedJobs is empty. ' +
     'When runsLeftOut is true, older runs that failed are missing from the list. ' +
+    'When runsMayBeMissing is true, GitHub had more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ' +
     'A job that GitHub stopped at its own time limit counts as cancelled, so it is not among the failed jobs, and a run that only has such jobs is not listed; ' +
     'the other tools still work on such a job when its id is known. ' +
     'A workflow, branch, event or name is null when GitHub gives none. ' +

@@ -19,9 +19,9 @@ const inputSchema = z.strictObject({
 // requires.
 const Name = z.string().nullable();
 
-// The ids, the commit, the time, `jobsLeftOut` and `runsLeftOut` are the tool's own facts: their
-// format is checked, or the tool wrote them. GitHub's text, the event included, sits under
-// `untrusted`, next to the facts that it belongs to (FR-009).
+// The ids, the commit, the time and every true or false are the tool's own facts: their format is
+// checked, or the tool wrote them. GitHub's text, the event included, sits under `untrusted`, next
+// to the facts that it belongs to (FR-009).
 const ListedJob = z.object({
   id: z.number(),
   untrusted: z.object({ name: Name, failedStep: Name }),
@@ -31,6 +31,7 @@ const ListedRun = z.object({
   id: z.number(),
   commit: z.string(),
   time: z.string(),
+  fromFork: z.boolean(),
   jobsLeftOut: z.boolean(),
   untrusted: z.object({ workflow: Name, branch: Name, event: Name }),
   failedJobs: z.array(ListedJob),
@@ -40,12 +41,15 @@ const resultSchema = z.object({
   formatVersion: z.literal(FORMAT_VERSION),
   repository: z.string(),
   runsLeftOut: z.boolean(),
+  runsMayBeMissing: z.boolean(),
   runs: z.array(ListedRun),
 });
 
 type ListedJob = z.infer<typeof ListedJob>;
 type ListedRun = z.infer<typeof ListedRun>;
 type ListResult = z.infer<typeof resultSchema>;
+/** What the result says about the whole list. */
+type ListFacts = Omit<ListResult, 'runs'>;
 
 const jsonChars = (value: unknown) => JSON.stringify(value).length;
 
@@ -80,18 +84,8 @@ function measureRun(run: ListedRun) {
  * the JSON that the gate counts fits (NFR-003). Sizes are added up, so no JSON is written again
  * for each job that is left out.
  */
-function fitJobs(
-  repository: string,
-  runs: ListedRun[],
-  runsLeftOut: boolean,
-): ListResult | undefined {
-  const frame =
-    jsonChars({
-      formatVersion: FORMAT_VERSION,
-      repository,
-      runsLeftOut,
-      runs: [],
-    }) - EMPTY_LIST_CHARS;
+function fitJobs(facts: ListFacts, runs: ListedRun[]): ListResult | undefined {
+  const frame = jsonChars({ ...facts, runs: [] }) - EMPTY_LIST_CHARS;
   const runChars = runs.map(measureRun);
   const chars = (kept: number[]) =>
     frame +
@@ -108,9 +102,7 @@ function fitJobs(
     kept[most] = (kept[most] ?? 0) - 1;
   }
   return {
-    formatVersion: FORMAT_VERSION,
-    repository,
-    runsLeftOut,
+    ...facts,
     runs: runs.map((run, i) => {
       const count = kept[i] ?? 0;
       return {
@@ -127,21 +119,22 @@ function fitJobs(
  * are the oldest runs left out, and the runs that are kept get their failed jobs back, with the
  * same cut (FR-004).
  */
-function fitSizeLimit(repository: string, runs: ListedRun[]): ListResult {
-  for (let count = runs.length; count > 0; count--) {
-    const fitted = fitJobs(
-      repository,
-      runs.slice(0, count),
-      count < runs.length,
-    );
-    if (fitted) return fitted;
-  }
-  return {
+function fitSizeLimit(
+  repository: string,
+  runs: ListedRun[],
+  runsMayBeMissing: boolean,
+): ListResult {
+  const facts = (count: number): ListFacts => ({
     formatVersion: FORMAT_VERSION,
     repository,
-    runsLeftOut: runs.length > 0,
-    runs: [],
-  };
+    runsLeftOut: count < runs.length,
+    runsMayBeMissing,
+  });
+  for (let count = runs.length; count > 0; count--) {
+    const fitted = fitJobs(facts(count), runs.slice(0, count));
+    if (fitted) return fitted;
+  }
+  return { ...facts(0), runs: [] };
 }
 
 function toListedRun(run: FailedRun): ListedRun {
@@ -149,6 +142,7 @@ function toListedRun(run: FailedRun): ListedRun {
     id: run.id,
     commit: run.commit,
     time: run.time,
+    fromFork: run.fromFork,
     jobsLeftOut: run.jobsLeftOut,
     untrusted: { workflow: run.workflow, branch: run.branch, event: run.event },
     failedJobs: run.jobs.map((job): ListedJob => ({
@@ -165,9 +159,11 @@ export const listFailedRuns = defineTool({
   resultSchema,
   async run({ branch }, { session, repository }) {
     const [owner = '', name = ''] = repository.split('/');
-    const runs = await readFailedRuns(session.github, [owner, name], {
-      branch,
-    });
-    return fitSizeLimit(repository, runs.map(toListedRun));
+    const { runs, mayBeMissing } = await readFailedRuns(
+      session.github,
+      [owner, name],
+      { branch },
+    );
+    return fitSizeLimit(repository, runs.map(toListedRun), mayBeMissing);
   },
 });

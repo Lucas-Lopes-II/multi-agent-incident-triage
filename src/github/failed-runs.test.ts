@@ -2,11 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   createFakeGithub,
+  OWN_RUN,
   type FakeAnswer,
 } from '../../tests/support/fake-github.ts';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { createGithubClient, GithubRequestError } from './client.ts';
-import { readFailedRuns, type FailedRun } from './failed-runs.ts';
+import {
+  readFailedRuns,
+  type FailedRun,
+  type FailedRuns,
+} from './failed-runs.ts';
 import { createRequestLimit, monotonicClock } from './request-limit.ts';
 
 const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
@@ -14,6 +19,7 @@ type Json = Record<string, unknown>;
 
 function run(id: number, extra: Json = {}): Json {
   return {
+    ...OWN_RUN,
     id,
     workflow_id: 7,
     head_branch: 'main',
@@ -105,7 +111,8 @@ function readRuns(setup: Setup) {
     branch: setup.branch,
   }).catch((error: unknown) => error as GithubRequestError);
   return done.then((result) => ({
-    runs: result as FailedRun[],
+    runs: (result as FailedRuns).runs,
+    mayBeMissing: (result as FailedRuns).mayBeMissing,
     urls: github.requests.map((request) => request.url),
     error: result as GithubRequestError,
   }));
@@ -160,6 +167,7 @@ describe('readFailedRuns', () => {
         commit: 'abcdef0',
         event: 'pull_request',
         time: '2026-12-20T10:00:01Z',
+        fromFork: false,
         jobs: [{ id: 11, name: 'job 11', failedStep: 'Run tests' }],
         jobsLeftOut: false,
       },
@@ -169,6 +177,109 @@ describe('readFailedRuns', () => {
     expect(
       lists.every((url) => new URL(url).searchParams.get('branch') === 'fix/x'),
     ).toBe(true);
+  });
+
+  const fork = { head_repository: { id: 2 } };
+  const deletedFork = { head_repository: null };
+  /** The whole query of each list of runs. */
+  const listsAsked = (urls: string[]) =>
+    urls
+      .filter((url) => url.includes('/actions/runs?'))
+      .map((url) => Object.fromEntries(new URL(url).searchParams));
+
+  it('keeps only the own runs of a branch, from lists of 100', async () => {
+    const { runs, urls } = await readRuns({
+      branch: 'main',
+      // The newest ones are of forks, and 11 more of them come before the last own run.
+      failure: [
+        run(50, fork),
+        run(49, deletedFork),
+        run(48),
+        ...Array.from({ length: 11 }, (_, i) => run(40 - i, fork)),
+        run(2),
+      ],
+      timedOut: [run(47, fork), run(3)],
+    });
+
+    expect(runs.map((item) => [item.id, item.fromFork])).toEqual([
+      [48, false],
+      [3, false],
+      [2, false],
+    ]);
+    const asked = { per_page: '100', exclude_pull_requests: 'true' };
+    expect(listsAsked(urls)).toMatchObject([asked, asked]);
+  });
+
+  it('without a branch, keeps every run and says which are from a fork, from lists of 10', async () => {
+    // The repository can be a fork itself: only the ids say whose the code is.
+    const ownFork = {
+      repository: { id: 9, fork: true },
+      head_repository: { id: 9, fork: true },
+    };
+    const { runs, urls, mayBeMissing } = await readRuns({
+      failure: [run(4, fork), run(3, deletedFork), run(2, ownFork), run(1)],
+    });
+
+    expect(runs.map((item) => [item.id, item.fromFork])).toEqual([
+      [4, true],
+      [3, true],
+      [2, false],
+      [1, false],
+    ]);
+    expect(mayBeMissing).toBe(false);
+    expect(listsAsked(urls)).toEqual([
+      { status: 'failure', per_page: '10' },
+      { status: 'timed_out', per_page: '10' },
+    ]);
+  });
+
+  /** A list with this many runs of forks, and then this many own runs. */
+  const listOf = (forks: number, own: number, firstId = 1) =>
+    Array.from({ length: forks + own }, (_, i) =>
+      run(firstId + i, i < forks ? fork : {}),
+    );
+
+  it.each([
+    ['a full list has 9 own runs', listOf(91, 9), [], 9, true],
+    ['a full list has 10 own runs', listOf(90, 10), [], 10, false],
+    ['a full list has only own runs', listOf(0, 100), [], 10, false],
+    ['a full list has no own run', listOf(100, 0), [], 0, true],
+    ['a list of 99 has no own run', listOf(99, 0), [], 0, false],
+    [
+      'only the other list has 10',
+      listOf(100, 0),
+      listOf(0, 10, 500),
+      10,
+      true,
+    ],
+    ['the full list timed out', listOf(0, 10, 500), listOf(100, 0), 10, true],
+  ])(
+    'on a branch, when %s, says whether runs may be missing',
+    async (_name, failure, timedOut, kept, missing) => {
+      const result = await readRuns({ branch: 'main', failure, timedOut });
+
+      expect(result.runs).toHaveLength(kept);
+      expect(result.mayBeMissing).toBe(missing);
+    },
+  );
+
+  it.each([
+    ['no head repository field', { head_repository: undefined }],
+    ['a head repository with no id', { head_repository: {} }],
+    ['a head repository whose id is a text', { head_repository: { id: '1' } }],
+    ['no repository', { repository: undefined }],
+    ['a null repository', { repository: null }],
+    ['a repository with no id', { repository: {} }],
+  ])('refuses a run with %s, with a branch or not', async (_name, extra) => {
+    for (const branch of ['main', undefined]) {
+      const { error } = await readRuns({
+        branch,
+        failure: [run(2), run(1, extra)],
+      });
+
+      expect(error).toBeInstanceOf(GithubRequestError);
+      expect(error.failure).toBe('unexpected-runs');
+    }
   });
 
   it('gives null for a missing branch, event or workflow name', async () => {
@@ -258,6 +369,11 @@ describe('readFailedRuns', () => {
 
   it('reads the workflow name from the workflow, once each, and never what a run carries', async () => {
     const carried = {
+      head_repository: {
+        id: 2,
+        full_name: 'jane-doe/widgets',
+        owner: { login: 'jane-doe' },
+      },
       name: 'RUN-NAME',
       display_title: 'DISPLAY-TITLE jane@example.test',
       actor: { login: 'jane-doe', email: 'jane@example.test' },
@@ -324,6 +440,23 @@ describe('readFailedRuns', () => {
       );
       expect(item.jobsLeftOut).toBe(true);
     }
+  });
+
+  it('asks nothing about the runs of forks on a branch, and sends 52 requests at most', async () => {
+    const { runs, urls } = await readRuns({
+      branch: 'main',
+      // Forks have the odd ids, each newer than an own run, and every run has its own workflow.
+      failure: Array.from({ length: 20 }, (_, i) =>
+        run(39 - i, { workflow_id: 39 - i, ...(i % 2 === 0 ? fork : {}) }),
+      ),
+      jobs: jobsOfRun,
+    });
+
+    const ofFork = /\/(runs|workflows)\/\d[13579](\/|$)/;
+    expect(urls.filter((url) => ofFork.test(url))).toEqual([]);
+    expect(urls).toHaveLength(52);
+    const own = [38, 36, 34, 32, 30, 28, 26, 24, 22, 20];
+    expect(runs.map((item) => item.id)).toEqual(own);
   });
 
   it.each([
