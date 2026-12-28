@@ -216,6 +216,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '{"msg":"password=(①","level":"info"} | -p «(①»',
     '{"msg":"tokens: [①]","level":"info"} | -p «①»',
     String.raw`tokens: ["①\\","②"] | -p «②»`,
+    String.raw`tokens: ["①!\n","②!\nx"] | -p «①!» | -p «②!»`,
     '{"msg":"> Authorization: Bearer ①","level":"info"} | -p «①»',
     `{"msg":"${'x'.repeat(250)} ::add-mask::①","level":"info"} | -p «①»`,
     '{"url":"https://x:ab@①@example.com","by":"a@localhost"} | -p «ab@①» | example.com',
@@ -410,7 +411,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
-    expect(formsOf(String.raw`tokens: ["${first}\n"]`)).toHaveLength(4);
+    expect(formsOf(String.raw`tokens: ["abcdefg1\n"]`)).toHaveLength(4);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);

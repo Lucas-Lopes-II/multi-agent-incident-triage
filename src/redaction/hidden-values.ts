@@ -178,27 +178,28 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
 
 /** The values of one secret, without the secrets that have a name of their own inside it. */
 function valuesIn(log: Log, place: HiddenPlace): Place[] {
-  if (isOneValue(log.text.slice(place.start, place.end))) return [place];
+  const hidden = log.text.slice(place.start, place.end);
+  if (isOneValue(hidden)) return [place];
   const values = valuesInPart(log, place);
+  if (LIST.test(hidden))
+    return values.concat(values.flatMap((one) => firstLineOf(log, one) ?? []));
   const line = firstLineOf(log, place);
   // When each value ends before the break already, as the first word of a text does, it cuts nothing.
-  if (
-    !line ||
-    (values.length > 0 && values.every(({ end }) => end <= line.end))
-  )
-    return values;
+  const isCut = ({ end }: Place) => end > (line?.end ?? end);
+  if (!line || (values.length && !values.some(isCut))) return values;
   return values.concat(valuesIn(log, line));
 }
 
 /**
  * The part of a value before its first written line break or tab, which counts like a line that ends
- * there. So the phrase of token: Error:\nrefused doesn't count. The items of a list end by themselves.
+ * there. So the phrase of token: Error:\nrefused doesn't count. A list has one for each of its items.
  */
-function firstLineOf({ text }: Log, place: HiddenPlace) {
+function firstLineOf<T extends Place>({ text }: Log, place: T) {
   const { start, end, kind } = place;
   const hidden = text.slice(start, end);
   const length = hidden.includes('\\') ? hidden.search(WRITTEN_BREAK) : 0;
   if (length < MIN_LENGTH || LIST.test(hidden)) return;
+  if (SIMPLE_LINE.test(hidden)) return; // addForms adds its short form.
   const isText = kind === 'masked-value' || startsWithQuote(hidden);
   if (!isText && PHRASE.test(`${hidden.slice(0, length)} `)) return;
   return { ...place, end: start + length };
