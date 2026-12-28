@@ -62,13 +62,26 @@ export class RedactionError extends Error {
  * marker is longer than a short secret: a whole step could fill the memory first.
  */
 class StepText {
-  text = '';
+  private counted = '';
   private bytes = 0;
+  /** Counted together, because to count each part takes seconds in a log full of secrets. */
+  private parts = '';
 
   add(part: string): void {
-    this.bytes += Buffer.byteLength(part);
+    this.parts += part;
+    if (this.parts.length > PIECE_CHARS) this.countParts();
+  }
+
+  get text(): string {
+    return this.countParts();
+  }
+
+  private countParts(): string {
+    this.bytes += Buffer.byteLength(this.parts);
     if (this.bytes > MAX_REDACTED_BYTES) throw new RedactionError('too-large');
-    this.text += part;
+    this.counted += this.parts;
+    this.parts = '';
+    return this.counted;
   }
 }
 

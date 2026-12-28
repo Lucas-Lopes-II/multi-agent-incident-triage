@@ -407,6 +407,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
+    expect(formsOf(String.raw`tokens: ["${first}\n"]`)).toHaveLength(4);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);
@@ -448,6 +449,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['variables', 'export DB_PASSWORD=①'],
     ['JSON', '{"level":"info","token":"①"}'],
     ['objects', 'credentials: {"user":"deploy-bot","password":"①"}'],
+    ['values before a line break', String.raw`pass=①\n pass=①\n`],
     ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(9)],
   ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
     const log = `${TIME}${text}\n`
