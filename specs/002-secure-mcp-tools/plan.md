@@ -207,13 +207,29 @@ need.
   with no end line is hidden up to the end of the log, one marker per line. So a log can grow 5 to
   11 times: 9 MB of short lines became 103.5 MB, too large to keep, and from about 46 MB the text
   passed V8's longest string, which ended every call in `internal-error` (measured on
-  2026-12-25). Redaction stops as soon as its text passes 100 MB, and the tool returns
-  `log-too-large`, with a message that says that hiding the log's secrets made it too large
-  (FR-011). The cache keeps that answer for the session, so the log is not downloaded again. It
-  also keeps the answer of a log at the search's limit of work ("Redaction"), which would fail each
-  time. Refused: one marker for a whole cut-off key, which helps only that shape, as `pwd=x` lines grow
-  5 times too, and keeping a log that doesn't fit outside the cache, which holds 1 to 3 GB of
-  memory.
+  2026-12-25). Redaction stops as soon as the text that one of its steps has written passes 100 MB,
+  and the tool returns `log-too-large`: "Hiding the secrets of this log made it larger than 100 MB,
+  which is the limit. This server cannot read it: open the job on GitHub instead." (FR-011). The part
+  of the log that the step hasn't read yet doesn't count. Refused: one marker for a whole cut-off key,
+  which helps only that shape, as `pwd=x` lines grow 5 times too, and keeping a log that doesn't fit
+  outside the cache, which holds 1 to 3 GB of memory.
+- **Redaction and the cache count the 100 MB the same way,** from one constant: bytes of UTF-8, with
+  1 MB as 1,048,576 bytes. A text of exactly 100 MB is accepted, so every log that redaction accepts
+  fits the cache. Refused: counting characters in redaction, which lets through a log with many
+  accents that the cache can't keep: 36.5 MB became 89.8 million characters and 104.7 MB (measured on
+  2026-12-28).
+- **Any other failed redaction of a log is `redaction-failed`,** such as one at the search's limit of
+  work ("Redaction"): "The secrets of this log could not be hidden, so the log is not used. Trying
+  again will not help: open the job on GitHub instead." (GR-001). A name that can't be redacted in
+  `list_failed_runs` keeps `internal-error`.
+- **The cache keeps both answers for the session,** whatever the reason of the failure, so the log is
+  not downloaded and redacted again (FR-012). They hold no text of the log and count as no bytes. A
+  failure from before the redaction is not kept: an error of GitHub or of the download, a job that
+  still runs, and a log over 50 MB, empty or not text.
+- **Spec 001's command has the same limit,** with and without `--preview`, because it uses the same
+  redaction. Its message fits a file: "Hiding the secrets of this log made it larger than 100 MB, so
+  it was not used. Cut the log to the part with the failure and try again." Any other failed redaction
+  keeps the message that it has.
 - **Spec 001's pipeline gets a second entrance,** for a log that is already redacted. Redacting
   twice gives the same text but loses the counts in the report. `explainLog` keeps its behavior.
 - **Timestamps are removed from the lines,** as in spec 001. They take about 30 characters per
@@ -362,7 +378,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     of log reach it: one made to be slow, such as values that start with a long run of one letter,
     and one with about a million values, such as a list of two `sk_live_…` on each line. One on each
     line without time needs 96%. At the limit, redaction fails: the log is not used (GR-003 of spec
-    001), the caller gets the error of any failed redaction, and the server keeps running (FR-010).
+    001), the caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the
+    server keeps running (FR-010).
   - **What the search returns:** places that cover every character of every copy of a value. One that
     lies inside another can be left out, and places that overlap can be joined. A value shorter than
     8 characters is an error of the caller, because skipping it would leak in silence.
