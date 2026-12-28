@@ -84,7 +84,12 @@ describe('a read request', () => {
     expect(request?.headers['accept']).toBe('application/vnd.github+json');
     expect(request?.headers['user-agent']).toBe('multi-agent-incident-triage');
     expect(request?.headers['x-github-api-version']).toBe('2026-03-10');
-    expect(Object.keys(client)).toEqual(['get', 'checkToken', 'downloadLog']);
+    expect(Object.keys(client).sort()).toEqual([
+      'checkToken',
+      'downloadLog',
+      'forCall',
+      'get',
+    ]);
   });
 
   it('adds query values, encoded, and stays on the API host', async () => {

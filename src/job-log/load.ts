@@ -7,6 +7,9 @@ import {
   type RedactedLog,
 } from '../redaction/redact.ts';
 
+/** The job and its log. The download comes from another host, so it doesn't count (NFR-004). */
+const MAX_REQUESTS = 2;
+
 export type JobLogFailure =
   | 'job-not-found'
   | 'job-running'
@@ -127,12 +130,13 @@ function redactJobLog(text: string): RedactedLog {
  * leaves it. Nothing is written to disk.
  */
 export async function loadJobLog(
-  client: Pick<GithubClient, 'get' | 'downloadLog'>,
+  client: Pick<GithubClient, 'forCall'>,
   repository: string,
   jobId: number,
 ): Promise<RedactedLog> {
   const [owner = '', name = ''] = repository.split('/');
-  const job = await readJob(client, owner, name, jobId);
+  const call = client.forCall(MAX_REQUESTS);
+  const job = await readJob(call, owner, name, jobId);
 
   // GitHub answers 404 for a job of another repository, but its documentation does not promise
   // it, so the repository in the answer is compared too (FR-008).
@@ -143,7 +147,7 @@ export async function loadJobLog(
 
   // The job exists and is ours, so a 404 here means that it has no log.
   const bytes = await on404(
-    client.downloadLog([owner, name], jobId),
+    call.downloadLog([owner, name], jobId),
     'log-missing',
   );
   return redactJobLog(decode(bytes));

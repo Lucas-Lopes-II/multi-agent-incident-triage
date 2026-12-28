@@ -9,10 +9,11 @@ export const monotonicClock = (): number => performance.now();
 
 export interface RequestLimit {
   /**
-   * Counts one request that is about to be sent. Returns nothing when it may go, or the
-   * whole seconds to wait (at least 1) when it may not. A refused request is not counted.
+   * Counts one request that is about to be sent. Returns nothing when it may go. When it may
+   * not, returns the whole seconds (at least 1) until there is room for `mostRequests`, the most
+   * that its call can send, so that the same call can run then. A refused request is not counted.
    */
-  take(): number | undefined;
+  take(mostRequests?: number): number | undefined;
 }
 
 /**
@@ -29,7 +30,7 @@ export function createRequestLimit(
   let latest = -Infinity;
 
   return {
-    take() {
+    take(mostRequests = 1) {
       // A clock that goes back must not make old requests look newer than they are, or let
       // the window reopen: time only moves forward here.
       latest = Math.max(latest, clock());
@@ -38,10 +39,11 @@ export function createRequestLimit(
       while (sent[0] !== undefined && sent[0] + windowMs <= latest)
         sent.shift();
 
-      const oldest = sent[0];
-      if (oldest !== undefined && sent.length >= limit) {
-        // The oldest request leaves the window at `oldest + windowMs`, and then one may go.
-        return Math.ceil((oldest + windowMs - latest) / 1000);
+      if (sent.length >= limit) {
+        // The window is full, so there is room for `mostRequests` when that many have left it. A
+        // call that needs more than the whole window waits until it is empty.
+        const lastToLeave = sent[mostRequests - 1] ?? latest;
+        return Math.ceil((lastToLeave + windowMs - latest) / 1000);
       }
       sent.push(latest);
       return undefined;

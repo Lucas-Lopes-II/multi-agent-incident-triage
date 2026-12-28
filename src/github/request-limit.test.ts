@@ -49,6 +49,31 @@ describe('the request limit, as a sliding window', () => {
     expect(limit.take()).toBeUndefined();
   });
 
+  // More than 60 can never have room: the time until the minute is empty.
+  it.each([
+    [1, 1],
+    [2, 2],
+    [52, 52],
+    [60, 60],
+    [61, 60],
+  ])(
+    'for a call of at most %i requests, gives the time until %i may go',
+    (most, room) => {
+      const { clock, limit } = limitAt();
+      // One request each second, so one leaves the minute each second.
+      for (let i = 0; i < 60; i += 1) {
+        limit.take();
+        clock.ms += 1000;
+      }
+      clock.ms -= 500;
+
+      expect(limit.take(most)).toBe(room);
+      clock.ms += room * 1000;
+      const accepted = takeMany(limit, 60).filter((r) => r === undefined);
+      expect(accepted).toHaveLength(room);
+    },
+  );
+
   it('does not restart at a full minute: 60 at 0:59 and a request at 1:01 is refused', () => {
     const { clock, limit } = limitAt();
     clock.ms += 59_000;
@@ -251,6 +276,24 @@ describe('the GitHub client', () => {
           (r.reason as GithubRequestError).failure === 'request-limit',
       ),
     ).toHaveLength(40);
+  });
+
+  it('sends nothing more for a call that met the limit, and does not stop another call', async () => {
+    const { clock, client, github, get } = setup();
+    for (let i = 0; i < 60; i += 1) await get();
+    const [refused, other] = [client.forCall(52), client.forCall(52)];
+    const path = ['repos', 'acme', 'widgets'];
+    const error = await failureOf(refused.get(path));
+
+    // There is room again before another branch of the call asks.
+    clock.tick += MINUTE;
+
+    expect(await failureOf(refused.get(path))).toBe(error);
+    const download = refused.downloadLog(['acme', 'widgets'], 1);
+    expect(await failureOf(download)).toBe(error);
+    expect(github.requests).toHaveLength(60);
+    await other.get(path);
+    expect(github.requests).toHaveLength(61);
   });
 
   it('is not moved by a jump of the computer clock, forward or back', async () => {
