@@ -3,6 +3,7 @@ import {
   failedRunsAnswer,
   FAKE_REPOSITORY,
   jobLogAnswer,
+  OWN_RUN,
   type FakeAnswer,
   type RecordedRequest,
 } from '../../tests/support/fake-github.ts';
@@ -29,6 +30,7 @@ export async function serveRepository({ repository, logOf }: Cases) {
     failure: repository.runs
       .filter((run) => branch === null || run.branch === branch)
       .map((run) => ({
+        ...OWN_RUN,
         id: run.id,
         workflow_id: workflowId(run.workflow),
         head_branch: run.branch,

@@ -19,7 +19,9 @@ What changed for people who use this project, newest first. The format follows
   person who runs the server can change the list, and that asks for nothing.
 - The MCP server offers `list_failed_runs`: the 10 newest runs of a repository that failed or timed
   out, optionally on one branch, with their failed jobs. A run says when some of its jobs were not
-  read, so an empty list of failed jobs never looks like a run where none failed.
+  read, so an empty list of failed jobs never looks like a run where none failed. On a branch, runs
+  of forks whose branch has the same name are left out, and `runsMayBeMissing` says when they may
+  hide failures of the branch. Without one, `fromFork` marks each run that comes from a fork.
 - `list_failed_runs` fits its result in 20,000 characters instead of failing. It keeps every run and
   leaves out the last failed jobs of the runs that have the most, and each run that lost some says
   so. Only when the runs alone don't fit are the oldest ones left out, and `runsLeftOut` says so.

@@ -440,12 +440,15 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     otherwise sends none. After 30 log reads in 30 seconds, `list_failed_runs` gets a wait, and the
     same call after that wait gets its list.
   - Refs: NFR-004.
-- [ ] **T25h · Fork runs** — `feat(002): keep fork runs out of a branch's failed runs`
-  - On a branch, the list holds only the repository's own runs, from pages of 100, and says when
-    older runs may be missing. Without a branch, each run has `fromFork`. The description says
-    both, still at version 1. Measure a 100-run list on `vercel/next.js`, and write the time in
-    `plan.md`.
-  - Refs: FR-004, GR-006, NFR-001.
+- [x] **T25h · Fork runs** — `feat(002): keep fork runs out of a branch's failed runs`
+  - On a branch, the list holds only the repository's own runs, from lists of 100.
+    `runsMayBeMissing` is true when a full list had fewer than 10 of them, also when the result is
+    empty. Each run has `fromFork`. A run whose head repository is null counts as a fork's, and an
+    answer without that field fails the call (plan, "GitHub").
+  - The description says all three, still at version 1. Measure the whole call on `vercel/next.js`
+    with the final code, and write the time in `plan.md`. If it usually passes 10 seconds, stop and
+    ask.
+  - Refs: FR-004, FR-009, GR-006, NFR-001, NFR-003, NFR-004.
 - [x] **T25i · A refusal with nothing to do** —
       `fix(002): give the model nothing to do when a repository is refused`
   - The error for a repository that is not allowed no longer asks the model to have the list

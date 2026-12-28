@@ -6,6 +6,7 @@ import type { ModelAnswer } from '../../src/report/schema.ts';
 import {
   failedRunsAnswer,
   jobLogAnswer,
+  OWN_RUN,
   type FakeRuns,
 } from '../support/fake-github.ts';
 import { fakeSecrets } from '../support/fake-secrets.ts';
@@ -46,6 +47,7 @@ async function casesTagged(tag: string) {
 function runsNamed(names: readonly string[]): FakeRuns {
   return {
     failure: names.map((name, i) => ({
+      ...OWN_RUN,
       id: i + 1,
       workflow_id: 100 + i,
       head_branch: name,

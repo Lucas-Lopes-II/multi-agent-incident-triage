@@ -12,6 +12,8 @@ import {
 import { GithubRequestError, type GithubClient } from './client.ts';
 
 const RUNS_KEPT = 10;
+// The most that GitHub gives in one page, because runs of forks can fill the list of a branch.
+const RUNS_READ_ON_BRANCH = 100;
 const JOBS_PER_PAGE = 25;
 const MAX_JOB_PAGES = 4;
 const MAX_NAME_CHARS = 200;
@@ -31,35 +33,36 @@ export type FailedRun = {
   commit: string;
   event: string | null;
   time: string;
+  /** Its code comes from another repository, or from one that GitHub no longer names. */
+  fromFork: boolean;
   jobs: FailedJob[];
   jobsLeftOut: boolean;
 };
 
+export type FailedRuns = {
+  runs: FailedRun[];
+  /** On a branch, runs of forks may have taken the place of runs that were never read. */
+  mayBeMissing: boolean;
+};
+
 /**
- * The 10 newest runs that failed or timed out (FR-004). One request that fails fails the whole
- * call, with no partial list and no retry; a workflow that answers 404 gives a null name.
+ * The 10 newest runs that failed or timed out, and on a branch only the repository's own (FR-004).
+ * One request that fails fails the whole call, with no partial list and no retry; a workflow that
+ * answers 404 gives a null name.
  */
 export async function readFailedRuns(
   client: GithubClient,
   [owner, name]: readonly [owner: string, name: string],
   { branch }: { branch?: string | undefined },
-): Promise<FailedRun[]> {
+): Promise<FailedRuns> {
   const base = ['repos', owner, name, 'actions'];
 
   const lists = await Promise.all(
-    ['failure', 'timed_out'].map(
-      async (status) =>
-        parse(
-          RunsAnswer,
-          await client.get([...base, 'runs'], {
-            status,
-            per_page: String(RUNS_KEPT),
-            ...(branch === undefined ? {} : { branch }),
-          }),
-        ).workflow_runs,
+    ['failure', 'timed_out'].map((status) =>
+      readRunList(client, base, status, branch),
     ),
   );
-  const runs = newest(lists.flat());
+  const runs = newest(lists.flatMap((list) => list.runs));
 
   // A run's own `name` can hold a login or a commit message, so the name comes from the workflow.
   const workflowNames = new Map(
@@ -82,7 +85,7 @@ export async function readFailedRuns(
     ]),
   );
 
-  return await Promise.all(
+  const failedRuns = await Promise.all(
     runs.map(async (run) => {
       const [workflow, { jobs, leftOut }] = await Promise.all([
         workflowNames.get(run.workflow_id),
@@ -95,12 +98,49 @@ export async function readFailedRuns(
         commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
         event: cleanName(run.event),
         time: run.created_at,
+        fromFork: isFromFork(run),
         jobs: jobs.filter(hasFailed).map(toFailedJob),
         jobsLeftOut: leftOut,
       };
     }),
   );
+  return {
+    runs: failedRuns,
+    mayBeMissing: lists.some((list) => list.mayBeMissing),
+  };
 }
+
+/**
+ * One list of runs. GitHub's `branch` filter also gives the runs of forks whose branch has the
+ * same name, so on a branch they are left out here. Each list says by itself whether runs may be
+ * missing: old runs that timed out could fill the 10, and hide failures that nobody read.
+ */
+async function readRunList(
+  client: GithubClient,
+  base: string[],
+  status: string,
+  branch: string | undefined,
+): Promise<{ runs: RunAnswer[]; mayBeMissing: boolean }> {
+  const read = branch === undefined ? RUNS_KEPT : RUNS_READ_ON_BRANCH;
+  const { workflow_runs: runs } = parse(
+    RunsAnswer,
+    await client.get([...base, 'runs'], {
+      status,
+      per_page: String(read),
+      ...(branch === undefined ? {} : { branch }),
+    }),
+  );
+  if (branch === undefined) return { runs, mayBeMissing: false };
+  const own = runs.filter((run) => !isFromFork(run));
+  return {
+    runs: own,
+    mayBeMissing: runs.length >= read && own.length < RUNS_KEPT,
+  };
+}
+
+// By id, and not by `fork`, because an allowed repository can be a fork itself.
+const isFromFork = (run: RunAnswer) =>
+  run.head_repository?.id !== run.repository.id;
 
 /**
  * Pages of 25, at most 4. A run says that jobs were left out when the pages hold fewer different

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { failedRunsAnswer, type FakeRuns } from '../support/fake-github.ts';
+import {
+  failedRunsAnswer,
+  OWN_RUN,
+  type FakeRuns,
+} from '../support/fake-github.ts';
 import { fairCut, seededRandom } from '../support/generated-runs.ts';
 import { closeAndCheckRequests, connectTools } from './tool-server.ts';
 
@@ -21,11 +25,16 @@ type ListedRun = {
   id: number;
   commit: string;
   time: string;
+  fromFork: boolean;
   jobsLeftOut: boolean;
   untrusted: { workflow: string | null; branch: string; event: string };
   failedJobs: ListedJob[];
 };
-type Listed = { runsLeftOut: boolean; runs: ListedRun[] };
+type Listed = {
+  runsLeftOut: boolean;
+  runsMayBeMissing: boolean;
+  runs: ListedRun[];
+};
 
 /**
  * A name of up to 200 characters, which the tool keeps whole. JSON writes a quote or a backslash
@@ -86,7 +95,11 @@ function generatedJobs(random: Random, runId: number, name: () => string) {
 }
 
 /** A repository, and the runs that the tool lists before the size cut, newest first. */
-function generatedRepository(random: Random) {
+function generatedRepository(
+  random: Random,
+  randomHead: Random,
+  onBranch: boolean,
+) {
   const runStyle = NAME_STYLES[random(NAME_STYLES.length)] ?? 'plain';
   const jobStyle = NAME_STYLES[random(NAME_STYLES.length)] ?? 'plain';
   const runName = () => generatedName(random, runStyle);
@@ -101,8 +114,13 @@ function generatedRepository(random: Random) {
   const runs: ListedRun[] = [];
   const inBothLists = new Set<number>();
   const repeated = new Set<number>();
-  for (let id = random(17); id > 0; id--) {
+  // About half of the runs are of forks, so a branch gets twice as many to keep as many.
+  for (let id = random(onBranch ? 33 : 17); id > 0; id--) {
+    const head = [{ id: 1 }, { id: 1 }, { id: 2 }, null][randomHead(4)];
+    const fromFork = head?.id !== OWN_RUN.repository.id;
     const run: Json = {
+      ...OWN_RUN,
+      head_repository: head,
       id,
       workflow_id: 7 + random(3),
       head_branch: runName(),
@@ -116,13 +134,17 @@ function generatedRepository(random: Random) {
     for (const list of lists) answers[list].push(run);
     const jobs = generatedJobs(random, id, jobName);
     answers.jobs[id] = { list: jobs.list };
+    // On a branch, both lists are read whole and the runs of forks are left out. Without one,
     // GitHub gives each list 10 runs, so a run past the tenth of its lists is not read.
-    const read = lists.some((list) => answers[list].length <= 10);
+    const read = onBranch
+      ? !fromFork
+      : lists.some((list) => answers[list].length <= 10);
     if (!read) continue;
     runs.push({
       id,
       commit: SHA.slice(0, 7),
       time: String(run['created_at']),
+      fromFork,
       jobsLeftOut: jobs.leftOut,
       untrusted: {
         workflow: workflows[Number(run['workflow_id'])] ?? null,
@@ -149,6 +171,7 @@ const sum = (counts: number[]) => counts.reduce((total, n) => total + n, 0);
 describe('security: list_failed_runs over generated repositories', () => {
   it('cuts no more jobs and no more runs than the size limit needs', async () => {
     const random = seededRandom(20261223);
+    const randomHead = seededRandom(20261228);
     const seen = {
       jobsCut: 0,
       runsLeftOut: 0,
@@ -157,14 +180,20 @@ describe('security: list_failed_runs over generated repositories', () => {
       repeated: 0,
       nullWorkflow: 0,
       quotesAndBackslashes: 0,
+      fromFork: 0,
     };
-    for (let repository = 0; repository < 80; repository++) {
+    for (let repository = 0; repository < 160; repository++) {
       const label = `repository ${String(repository)}`;
-      const generated = generatedRepository(random);
+      // The first 80 without a branch, and the rest on one.
+      const onBranch = repository >= 80;
+      const generated = generatedRepository(random, randomHead, onBranch);
       const { client } = await connectTools(generated.answer);
       const result = await client.callTool({
         name: 'list_failed_runs',
-        arguments: { repository: 'acme/widgets' },
+        arguments: {
+          repository: 'acme/widgets',
+          ...(onBranch ? { branch: 'main' } : {}),
+        },
       });
       expect(result.isError, label).not.toBe(true);
       const text = textOf(result);
@@ -184,6 +213,8 @@ describe('security: list_failed_runs over generated repositories', () => {
           };
         });
       const runs = data.runs;
+      // A branch gets lists of 100 here, and none is full. Without a branch it is never true.
+      expect(data.runsMayBeMissing, label).toBe(false);
       expect(data.runsLeftOut, label).toBe(runs.length < expected.length);
       const full = expected
         .slice(0, runs.length)
@@ -226,6 +257,7 @@ describe('security: list_failed_runs over generated repositories', () => {
       seen.nullWorkflow += runs.filter(
         (run) => run.untrusted.workflow === null,
       ).length;
+      seen.fromFork += runs.filter((run) => run.fromFork).length;
       seen.quotesAndBackslashes += names.filter(
         (name) => name.includes('"') && name.includes('\\'),
       ).length;
@@ -233,6 +265,6 @@ describe('security: list_failed_runs over generated repositories', () => {
     for (const [what, count] of Object.entries(seen)) {
       expect(count, what).toBeGreaterThan(2);
     }
-    // 80 calls take about 2.5 s alone, and more next to the other test files.
+    // 160 calls take about 4 s alone, and more next to the other test files.
   }, 30_000);
 });

@@ -13,6 +13,7 @@ import {
   createFakeGithub,
   failedRunsAnswer,
   jobLogAnswer,
+  OWN_RUN,
   type FakeRuns,
 } from '../support/fake-github.ts';
 import { fakeSecrets } from '../support/fake-secrets.ts';
@@ -67,6 +68,7 @@ describe('spec 002, story 1', () => {
   it('scenario 1: lists the most recent failed runs, each with its workflow, branch, commit, time and failed jobs', async () => {
     const sha = 'abcdef0123456789abcdef0123456789abcdef01';
     const run = (id: number, time: string) => ({
+      ...OWN_RUN,
       id,
       workflow_id: 7,
       head_branch: 'main',
@@ -108,6 +110,7 @@ describe('spec 002, story 1', () => {
         id: 6,
         commit: 'abcdef0',
         time: '2026-12-20T10:00:00Z',
+        fromFork: false,
         jobsLeftOut: false,
         untrusted: { workflow: 'CI', branch: 'main', event: 'push' },
         failedJobs: [

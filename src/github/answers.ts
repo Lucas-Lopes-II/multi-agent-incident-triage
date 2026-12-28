@@ -14,6 +14,9 @@ export type JobAnswer = z.infer<typeof JobAnswer>;
 
 const Id = z.number().int().positive();
 
+// Only the id: a repository's name holds a login, which can be of a person with a fork (GR-006).
+const RepositoryId = z.object({ id: Id });
+
 // `name` can hold a login or a commit message (`run-name`): the name comes from the workflow.
 export const RunAnswer = z.object({
   id: Id,
@@ -22,6 +25,10 @@ export const RunAnswer = z.object({
   head_sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
   event: z.string().nullish(),
   created_at: z.iso.datetime(),
+  repository: RepositoryId,
+  // GitHub gives null on some old runs of forks. A missing field is refused: read as a fork, it
+  // would empty the list of every branch in silence.
+  head_repository: RepositoryId.nullable(),
 });
 
 export type RunAnswer = z.infer<typeof RunAnswer>;
