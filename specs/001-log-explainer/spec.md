@@ -273,7 +273,18 @@ attack. The README's limitations section will say so.
     suggest a secret, such as `response` in `Digest` or `Signature` in an AWS signature, and the items
     of an unquoted list with only spaces between them (`tokens: [value value]`), added on 2026-12-26;
   - on the other lines of the log, one of several values with only commas or semicolons between them
-    (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`), added on 2026-12-27.
+    (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`), added on 2026-12-27;
+  - on the other lines of the log, added on 2026-12-28: the second and later lines of a quoted value
+    with written line breaks (`"value\nvalue"`), an unquoted value in a JSON list before an item that
+    has no quotes (`["--token=value",5]`), the values after `printf '::add-mask::%s\n'`, the rest of a
+    quoted value that starts with a known token, and a private key that is cut off, that is on one
+    line with nothing between its base64 lines, or whose every line is in a JSON object of its own;
+  - a value written there with an escape that is not JSON (`\x26`, `\u{26}`, `&amp;`), and a password
+    of 8 or 9 characters with a real backslash that is written another way there, added on
+    2026-12-28;
+  - a password that starts with two apostrophes, written by `printf %q` and then by .NET's JSON
+    encoder, the text after a known token in an `Authorization` header, and a short flag after an
+    empty setting (`DB_PASSWORD= -p value`), added on 2026-12-28.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
@@ -296,6 +307,10 @@ attack. The README's limitations section will say so.
   GR-002's "anything that was redacted" means the hidden places and the values that this rule
   covers. Until its tasks (T25e and T25m of spec 002) are merged, the code hides
   only the first place.
+- 2026-12-28 — _Is a value hidden when a line writes it with JSON escapes, or puts other text right
+  after it?_ Yes, on every line (GR-001, GR-002). A value ends at the next field of a JSON line and at
+  a written `\n`, and `\u0026` and `&` are the same character. The exact rules are in spec 002's plan,
+  "Redaction". Until its tasks (T25k, T25n and T25o of spec 002) are merged, the code misses these.
 - 2026-12-28 — _What happens when hiding the secrets makes a log too large?_ The explainer stops at
   100 MB and asks for a shorter part of the log (FR-002). A marker is longer than a short secret, so
   a file of 9 MB can grow that much, but only one made of millions of very short lines or secrets.
