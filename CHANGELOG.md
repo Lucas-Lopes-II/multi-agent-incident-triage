@@ -76,6 +76,10 @@ What changed for people who use this project, newest first. The format follows
 - Redaction hides a value on every line once it hid it on one, so `curl -u deploy:value` after
   `REGISTRY_PASSWORD=value` shows nothing of it. This includes a value inside a longer hidden text,
   such as a list, an object or a header. The README lists the values that stay visible.
+- Redaction finds where a secret ends when other text follows it in a JSON line: at the next field, as
+  in `{"msg":"using token=value","level":"info"}`, or at a written `\n`. So the secret is hidden on the
+  other lines too, and the next fields stay visible. The same goes for the lines of a private key that
+  is written on one line, as in a service account file.
 
 ### Fixed
 

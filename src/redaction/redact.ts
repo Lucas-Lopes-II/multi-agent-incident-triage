@@ -2,6 +2,7 @@ import { splitLines } from '../context/select.ts';
 import { countTo, findValues, type Place } from './find-values.ts';
 import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
+  nextSecret,
   SECRET_PATTERNS,
   type SecretKind,
   type SecretPattern,
@@ -61,13 +62,26 @@ export class RedactionError extends Error {
  * marker is longer than a short secret: a whole step could fill the memory first.
  */
 class StepText {
-  text = '';
+  private counted = '';
   private bytes = 0;
+  /** Counted together, because to count each part takes seconds in a log full of secrets. */
+  private parts = '';
 
   add(part: string): void {
-    this.bytes += Buffer.byteLength(part);
+    this.parts += part;
+    if (this.parts.length > PIECE_CHARS) this.countParts();
+  }
+
+  get text(): string {
+    return this.countParts();
+  }
+
+  private countParts(): string {
+    this.bytes += Buffer.byteLength(this.parts);
     if (this.bytes > MAX_REDACTED_BYTES) throw new RedactionError('too-large');
-    this.text += part;
+    this.counted += this.parts;
+    this.parts = '';
+    return this.counted;
   }
 }
 
@@ -190,10 +204,10 @@ function replaceSecrets(
 
   // Not matchAll, which builds the pattern again on each call.
   regex.lastIndex = 0;
-  for (let match = regex.exec(text); match; match = regex.exec(text)) {
-    const secret = match.groups?.secret ?? match[0];
-    const secretEnd = regex.lastIndex;
-    const secretStart = secretEnd - secret.length;
+  let found = nextSecret(regex, text);
+  for (; found; found = nextSecret(regex, text)) {
+    const { start: secretStart, end: secretEnd, quoted } = found;
+    const secret = text.slice(secretStart, secretEnd);
 
     let earlier = before.replacements[next];
     while (earlier && endOf(earlier) <= secretStart) {
@@ -219,7 +233,6 @@ function replaceSecrets(
     output.add(shown);
     end = to;
     const start = from + shiftBefore;
-    const quoted = match.groups?.quote !== undefined;
     const replacement = { start, end: to + shift, kind, shown, quoted };
     added.push(replacement);
     replacements.push(replacement);

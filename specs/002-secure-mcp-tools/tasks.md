@@ -466,14 +466,16 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - Each `explain_job` call in the results file has its model calls: the model, input and output
     tokens, cost, latency and attempt. Never the prompt or the answer.
   - Refs: NFR-005.
-- [ ] **T25k · Hidden values in JSON escapes** —
-      `fix(001): hide a redacted value in JSON escapes on every line`
-  - A value that T25e or T25m hides on every line is also hidden there when one of the two places
-    writes it with JSON escapes, such as `\u0026` for `&` or `\"` for `"`, in both directions. A
-    value with a written `\n` right after it counts without what follows, as in `{"log":"DB_PASSWORD=value\nDone"}`,
-    and so do the base64 lines of a private key that is written on one line with `\n`, as in a
-    service account file. The rare forms that T25d's review left open are settled in this task's spec
-    pull request, before its code.
+- [x] **T25k · Where a hidden value ends** — `fix(001): find where a secret ends in a JSON line`
+  - A value that other text follows is hidden on every other line too: before the next field of a
+    compact JSON line, as in `{"msg":"using token=value","level":"info"}`, where it also ends on its
+    own line, and before a written `\n`, `\r` or `\t`, as in `{"log":"DB_PASSWORD=value\nDone"}`, also
+    in quotes and after `::add-mask::`.
+  - So are the base64 lines of a private key that is written on one line, with `\n` or spaces between
+    them, as in a service account file (plan, "Redaction", "Where a value ends").
+  - 50 MB of quotes, commas, brackets or backslashes end in under 20 seconds. Write the time in the
+    risks of `plan.md`.
+  - The README drops the known miss about a key on one line, and lists the new ones of this task.
   - Refs: spec 001 GR-001, GR-002; GR-001.
 
 ### The first run

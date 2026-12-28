@@ -202,6 +202,117 @@ describe('redact: a value hidden once is hidden on every line', () => {
     "echo '::add-mask::postgres&①' | role postgres | «postgres&①»",
   ])('GR-001: what is inside a hidden text: %s', expectOtherLines);
 
+  it.each([
+    // The next field of a compact JSON line ends an unquoted value, on its own line too.
+    '{"msg":"using token=①","level":"info"} | -p «①» | "level":"info"',
+    '{"a":{"b":["cmd --token=①"]},"level":"info"} | -p «①»',
+    '["cmd --token=①",["x"]] | -p «①» | -p «①»x',
+    '["cmd --token=①",{"x":1}] | -p «①»',
+    "['cmd --token=ab'①','x'] | -p «ab'①»",
+    String.raw`{"log":"{\"msg\":\"x token=①,\\\"\",\"password\":\"b ②\"}\n","stream":"stdout"} | -p «①» | -p «b ②»`,
+    String.raw`{\u0022msg\u0022:\u0022token=①\u0022,\u0022level\u0022:1} | -p «①»`,
+    '{"cmd":"x --password=ab\'①é","level":"info"} | -p «ab\'①é»',
+    '{"msg":"token: Bearer ①","level":"info"} | -p «①»',
+    '{"msg":"password=(①","level":"info"} | -p «(①»',
+    '{"msg":"tokens: [①]","level":"info"} | -p «①»',
+    String.raw`tokens: ["①\\","②"] | -p «②»`,
+    String.raw`tokens: ["①!\n","②!\nx"] | -p «①!» | -p «②!»`,
+    '{"msg":"> Authorization: Bearer ①","level":"info"} | -p «①»',
+    `{"msg":"${'x'.repeat(250)} ::add-mask::①","level":"info"} | -p «①»`,
+    '{"url":"https://x:ab@①@example.com","by":"a@localhost"} | -p «ab@①» | example.com',
+    // The first word or quoted value also counts when a quote opened before the name.
+    '{"msg":"token=① was refused","level":"info"} | -p «①» | was refused',
+    '{"msg":"token=ConnectionError: refused"} | ConnectionError: x',
+    '{"msg":"x token: Error: x y","n":1} | Error: x y',
+    `{"msg":"using token=①","cmd":"API_KEY='②' ./x.sh"} | -p «①» | -p «②» x | ./x.sh`,
+    `["API_KEY='②' ./x.sh",{"cwd":"/app","msg":"pass='ab' ①"}] | -p «②» | -p «ab' ①» | /app`,
+    `{"cmd":"API_KEY='②' ./x.sh"} | -p «②» | ./x.sh`,
+    `sh -c "API_KEY='my ②' ./x.sh" | -p «my ②» | ./x.sh`,
+    String.raw`{"cmd":"API_KEY=\"②\" ./x.sh","n":"TOKENS='[\"a\",\"①\"]' x"} | -p «②» | -p «①» | ./x.sh`,
+    `["PASS='postgres' x","PASS='$API_KEY' x","PASS='API_KEY' x"] | postgres | $API_KEY | API_KEY`,
+    `'secrets={"user": "x"}' | {"user": "y"}`,
+    `'credentials=account_id = 1234567890' | account_id is required`,
+    // A written line break or tab ends the short form.
+    String.raw`{"log":"DB_PASSWORD=①\nDone"} | -p «①» | -p «①\nDone» | Done`,
+    String.raw`{"log":"DB_PASSWORD=①\nError: x y"} | -p «①» | Error: x y`,
+    String.raw`{"log":"DB_PASSWORD=①\r\nDone"} | -p «①»`,
+    String.raw`{"log":"DB_PASSWORD=①!\tDone"} | -p «①!»`,
+    String.raw`{"log":"DB_PASSWORD=①\\\\nDone"} | -p «①»`,
+    String.raw`{"log":"DB_PASSWORD=①!\u000aDone"} | -p «①!»`,
+    String.raw`{"log":"DB_PASSWORD=①!\\u000D\\u0009x"} | -p «①!»`,
+    String.raw`{"log":"/?token=①&page=2\nDone"} | -p «①» | page=2`,
+    String.raw`{"token":"①\n"} | -p «①»`,
+    String.raw`{"token":"abc1: ①\nkind: Secret"} | -p «abc1: ①» | kind: Secret`,
+    String.raw`{"log":"> Authorization: ①\nHost: example.com"} | -p «①» | Host: example.com`,
+    String.raw`{"log":"> Authorization: ApiKey ①\nHost: x"} | -p «①» | ApiKey is wrong`,
+    String.raw`{"log":"credentials: {\"password\":\"①\nx\"}"} | -p «①»`,
+    String.raw`::add-mask::①\nDone | -p «①» | Done`,
+    String.raw`::add-mask::postgres:\nDone | role «postgres:»`,
+    String.raw`::add-mask::postgres\nDone | role «postgres»`,
+    String.raw`echo "::add-mask::①\n" | -p «①»`,
+    String.raw`DIR_TOKEN=D:\builds\nightly | «D:\builds»\x`,
+    String.raw`token: Error: api_key=①\nDone&more | -p «①\nDone» | -p «①»\nDon`,
+    // It follows the rules of a plain line that ends there.
+    String.raw`token: ConnectionError:\nrefused | ConnectionError: refused`,
+    String.raw`{"log":"DB_SECRET=kind: Secret\nDone"} | kind: Secret`,
+    String.raw`{"log":"DB_PASSWORD=x ①\nDone"} | -p «x ①»`,
+    String.raw`{"log":"DB_PASSWORD=postgres\nDone"} | role "postgres"`,
+    String.raw`{"log":"DB_PASSWORD=abc1234\nDone"} | -p abc1234`,
+  ])('GR-001: a value that other text follows: %s', expectOtherLines);
+
+  it.each([
+    '{"cmd":"x --password=①","password":"b ②","n":1} → {"cmd":"x --password=¤","password":¤,"n":1}',
+    '{"msg":"token: Error: x y","n":1} → {"msg":"token: ¤","n":1}',
+    // What is not a secret stays visible before each kind of field.
+    '["x --token=undefined",{"n":1}] → ["x --token=undefined",{"n":1}]',
+    '{"n":["x --token=null"]},["x"] → {"n":["x --token=null"]},["x"]',
+    // A quote that opened inside the value doesn't end it.
+    'tokens: ["①","②"] → tokens: ¤',
+    'credentials: api: {"a":"①","b":"②"} → credentials: ¤',
+    String.raw`tokens: [\n\"①\",\"②\"] → tokens: ¤`,
+    'secrets=x(b"①","②") → secrets=¤',
+    String.raw`secrets=a:\n"①","②" → secrets=¤`,
+    '::add-mask::[b"①","②"] → ::add-mask::¤',
+    `::add-mask::a["','","②"] → ::add-mask::¤`,
+    String.raw`{"msg":"tokens: [\"①\\\\\",\"'②\"]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    'token="\\",{①" → token=¤',
+    '{"password":"\\"},{①"} → {"password":¤}',
+    // The one that the value started in does, also after a comma.
+    '{"msg":"tokens: [①]","n":1} → {"msg":"tokens: ¤","n":1}',
+    String.raw`{"msg":"tokens: [\u0022①\u0022]","n":1} → {"msg":"tokens: ¤","n":1}`,
+    String.raw`{"msg":"tokens: [\"①\"],","n":1} → {"msg":"tokens: ¤","n":1}`,
+    `['tokens: ["①"]','x'] → ['tokens: ¤','x']`,
+    '{"msg":"x token=①\\",②,","n":1} → {"msg":"x token=¤","n":1}',
+    // On its own line, a value goes on after a written line break.
+    String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
+  ])('GR-001: where a value ends on its own line: %s', (example) => {
+    const [line = '', shown] = example
+      .replaceAll('①', first)
+      .replaceAll('②', second)
+      .split(' → ');
+    expect(redact(line).text.replace(/\[REDACTED:[a-z-]+\]/g, '¤')).toBe(shown);
+  });
+
+  it.each<[string, (list: string) => string]>([
+    ['as it is', (list) => list],
+    ["quoted by '", (l) => l.replace(/["']/g, (q) => `"'`.replace(q, ''))],
+    ['after \\n and a letter', (list) => list.replace(/(?<=[[:])"/g, '\\n x"')],
+    ['in JSON', (list) => JSON.stringify([JSON.stringify([list, 1]), 'x'])],
+    ['in \\u0022', (l) => JSON.stringify(l).replaceAll('\\"', '\\u0022')],
+    ['in Python', (list) => `{'a': '${list.replace(/[\\']/g, '\\$&')}','b':1}`],
+  ])('GR-001: no item ends a list or an object: %s', (_, write) => {
+    const marks = Array.from('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~');
+    marks.push('', '\\\\', '",', "',", ',"', ",'");
+    for (const mark of marks.flatMap((a) => marks.map((b) => [a, b]))) {
+      const [a, b] = [mark.join(first), mark.toReversed().join(first)];
+      for (const name of ['tokens: ', 'tokens: api: ', '::add-mask::x '])
+        for (const items of [[a, b, second], { a, b, c: second }]) {
+          const { text } = redact(write(name + JSON.stringify(items)));
+          expect(text.replace(first, second)).not.toContain(second);
+        }
+    }
+  });
+
   it('GR-001: a copy keeps its own kind or gets the one of its first line, and counts', () => {
     const log = [
       `curl -u x:${first}`,
@@ -284,12 +395,31 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(shown(line, begin, line)).toContain(line);
   });
 
+  it.each([String.raw`\n`, String.raw`\\\\r\\n`, String.raw`\u000A`, ' '])(
+    'GR-001: a private key on one line with "%s" gives its lines',
+    (between) => {
+      const body = fakeSecrets.privateKeyLines().slice(1, -1);
+      const words = ['Encrypted', 'ab/c+de', 'shopfrontend2,'];
+      const key = [begin, ...words, ...body, end].join(between);
+      // The cut-off key before it goes on over several lines.
+      const log = [begin, `{"key":"${key}"}`, ...words, ...body].join('\n');
+
+      expect(redact(log).text.split('\n')).toEqual([
+        marker,
+        `${marker}"}`,
+        ...words,
+        ...body.map(() => marker),
+      ]);
+    },
+  );
+
   const formsOf = (log: string, maxSteps?: number) =>
     valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
   const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
+    expect(formsOf(String.raw`tokens: ["abcdefg1\n"]`)).toHaveLength(4);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);
@@ -304,9 +434,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
     ['characters read again', 'pass='.repeat(100), 30_000],
+    ['unquoted values', `token: Error: ${'pass=x '.repeat(1_000)}`, 45_000],
     ['quoted characters read again', 'pass="'.repeat(100), 400_000],
     ['brackets of a list', `tokens: ${'['.repeat(1_000)}`, 15_000],
     ['characters of a list', `tokens: ["${'x'.repeat(5_000)}"]`, 3_000],
+    ['headers inside', 'token: authorization: x","'.repeat(100), 20_000],
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
@@ -317,6 +449,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
     ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
+    ['backslashes after a word', `token: a: ${'\\'.repeat(50_000)}`],
     ['spaces in brackets', `token: (${' '.repeat(200_000)}a b`],
     ['spaces before a list', `::add-mask::${' '.repeat(200_000)}abc def`],
   ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {
@@ -328,6 +461,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['variables', 'export DB_PASSWORD=①'],
     ['JSON', '{"level":"info","token":"①"}'],
     ['objects', 'credentials: {"user":"deploy-bot","password":"①"}'],
+    ['values before a line break', String.raw`pass=①\n pass=①\n`],
     ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(9)],
   ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
     const log = `${TIME}${text}\n`

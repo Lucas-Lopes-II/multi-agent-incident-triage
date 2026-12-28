@@ -15,8 +15,11 @@ export type SecretPattern = {
   /**
    * What to find. When the secret is only recognizable by its context (a header name, a
    * variable name), a named group `secret` marks the part to replace, and the rest stays. The
-   * group is always the end of the match, because its position is counted from there. The flag `g`
-   * is needed too: the search goes on from the end of each match.
+   * group is always the end of the match, because its position is counted from there. A value
+   * without quotes ends where `nextSecret` says, so only its first character is matched, in the
+   * group `word`, or in `line` when it can go on to the end of the line. In the group `url`, the
+   * match can go on after the password. The flag `g` is needed too: the search goes on from the end
+   * of each secret.
    */
   regex: RegExp;
 };
@@ -41,7 +44,7 @@ const SLASH = String.raw`\\*\/`;
 // The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
 // \t), the end of the log or the next field. A lone comma is not an end, because a password can
 // hold one.
-const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|&|\\+u0026)`;
+const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|(?<=["'27][\]}]{0,8}),[[{]|&|\\+u0026)`;
 
 export const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
@@ -110,8 +113,9 @@ const NOT_A_TEST_COUNT =
 const NOT_A_FOLDER = String.raw`(?!(?:OLD)?PWD[ \t]*${COLON_OR_EQUALS}[ \t]*(?:["']|${ESCAPED_QUOTE})?(?:${SLASH}|~|[a-z]:[\\\/]))`;
 
 // Values that say a secret is missing, masked or only typed, not the secret itself. The model
-// must see them: "DB_PASSWORD: undefined" is often the cause of a failure.
-export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?\\*"\\*"|b?\\*'\\*'|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
+// must see them: "DB_PASSWORD: undefined" is often the cause of a failure. In "\",{value" the second
+// quote is more escaped, so it doesn't close an empty value.
+export const NO_VALUE = String.raw`(?:undefined|null|none|nil|true|false|string|number|boolean|\*+|b?(?!(?<escape>\\*)["']\k<escape>\\)(?:\\*"\\*"|\\*'\\*')|b?(?<empty>${ESCAPED_QUOTE})\k<empty>)`;
 const NOT_A_VALUE = `(?!${NO_VALUE}${VALUE_END})`;
 
 // The name of a missing secret, often the cause of the failure, stays visible when the message
@@ -148,14 +152,14 @@ const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u002
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
-// line when the quote never closes. An unquoted one ends at the next space, unless it opens a
-// bracket or names another value, as in credentials: {"api_key": "…"}: then the secret is further
-// on, and the rest of the line goes too. "Bearer" or "Basic" goes together with the value after it.
+// line if none does. It is looked for first, as above. "Bearer" or "Basic" goes with the value.
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
-  String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=(?:["\\]|\\u0022)?\k<quote>)(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
+
+/** The value that a text starts with, up to its closing quote when it has quotes of its own. */
+export const FIRST_VALUE = new RegExp(`^${VALUE}`, 'i');
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
 
@@ -328,7 +332,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // Authorization: Bearer …, and Go's map[Authorization:[Bearer …]]
     regex: new RegExp(
-      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*(?:\[[ \t]*)?(?!${QUOTE}|\[)${AUTH_SECRET_START}(?<secret>[^\r\n]+)`,
+      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*(?:\[[ \t]*)?(?!${QUOTE}|\[)${AUTH_SECRET_START}(?<secret>(?<line>[^\r\n]))`,
       'gi',
     ),
   },
@@ -343,7 +347,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
       String.raw`:${SLASH}${SLASH}(?<=[a-z][a-z0-9+._-]*:${SLASH}${SLASH})[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
-        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)(?=@)`,
+        String.raw`(?<url>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)(?=@)`,
       'gi',
     ),
   },
@@ -412,11 +416,116 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'masked-value',
     // Any other value, up to the closing quote, the next command or else the end of the line. It comes
     // after the patterns above, which need the text around it: https://user:password::add-mask::@host.
-    // Without an open quote, \k<quote> is empty, and the first command of a line hides the others.
+    // Without an open quote, the first command of a line hides the others.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
-        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?:(?=${CLOSING_QUOTE}|${MASK_COMMAND})|${UNCLEAR_QUOTE})|[^\r\n]+)`,
+      String.raw`${MASK_COMMAND}(?:${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END})(?<line>[^\r\n])|${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}` +
+        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?:(?=${CLOSING_QUOTE}|${MASK_COMMAND})|${UNCLEAR_QUOTE})|[^\r\n]+))`,
       'gi',
     ),
   },
 ];
+
+// After a quote, the next field of a compact JSON line, as in {"msg":"token=value","level":"info"}.
+const NEXT_FIELD = new RegExp(String.raw`[\]}]*,(?:${QUOTE}|[[{])`, 'iy');
+// Where a quote opens an item of a list, also as Python's rb'…', and where it can open a text in any other value.
+const ITEM_START = /(?<=[[{(,:](?:\s|\\+[nrt])*[a-z]{0,2})/iy;
+const NEW_TEXT = new RegExp(`(?<![a-z0-9])|(?<=\\bb)|${AFTER_ESCAPE}`, 'iy');
+const isAt = (place: RegExp, text: string, index: number) => {
+  place.lastIndex = index;
+  return place.test(text);
+};
+// A word that names another value, as in credentials: api_key = value.
+const GOES_ON = new RegExp(
+  String.raw`(?<=[:=>{[(]|\\u003[de])[ \t]|[ \t]+${COLON_OR_EQUALS}`,
+  'iy',
+);
+
+/**
+ * Finds the next secret of a pattern, from its `lastIndex`, which is then the end of the secret.
+ * Where a value without quotes ends is not in the patterns: they would read a line with many fields
+ * again from each of its values, in time that grows with its square.
+ */
+export function nextSecret(regex: RegExp, text: string) {
+  const match = regex.exec(text);
+  if (!match) return;
+  const { secret, quote, word, line, url } = match.groups ?? {};
+  const start = regex.lastIndex - (secret ?? line ?? url ?? match[0]).length;
+  if (word ?? line)
+    regex.lastIndex = endOfUnquoted(text, regex.lastIndex - 1, !line);
+  if (url) {
+    // The last "@" before the next field, as in {"url":"https://x:value@host","by":"me@host"}.
+    const field = endOfUnquoted(url, 0, false);
+    const at = field < url.length ? url.lastIndexOf('@', field) : 0;
+    if (at > 0) regex.lastIndex = start + at;
+  }
+  return { start, end: regex.lastIndex, quoted: quote !== undefined };
+}
+
+/**
+ * A word ends at the next space, unless it opens a bracket or names another value: then the secret is
+ * further on, and the rest of the line goes too. Both end before the next field of a JSON line, but
+ * only at a quote that is less escaped than those inside the value, as in tokens: ["value","value"].
+ * It reads each character once, without a pattern, because a log can have millions of values.
+ */
+function endOfUnquoted(text: string, start: number, isWord: boolean): number {
+  // A list or an object can start later too, as in tokens: api: ["value"].
+  const opensList = (at: number) => '[{('.includes(text.charAt(at) || ' ');
+  let isList = opensList(start);
+  let goesOn = !isWord || isList;
+  // How escaped the quotes that opened inside are, for " and ', and the one that is still open.
+  const depths = { '"': Infinity, "'": Infinity };
+  let open: string | undefined;
+  for (let at = start; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    if (code === 10 || code === 13) return at;
+    if (code <= 32 || code >= 128) {
+      if (!goesOn && !/\s/.test(text.charAt(at))) continue;
+      if (!goesOn && !isAt(GOES_ON, text, at)) return at;
+      goesOn = true;
+      isList ||= opensList(at + 1);
+    }
+    if (code !== 34 && code !== 39 && code !== 92) continue;
+    const first = at;
+    while (text.charCodeAt(at) === 92) at++;
+    const backslashes = at - first;
+    const escaped = /^u002[27]/.test(text.slice(at, at + 5));
+    if (escaped) at += 4;
+    const last = text.charAt(at);
+    const quote = last === '"' || (escaped && last === '2') ? '"' : "'";
+    if (!escaped && last !== quote) {
+      at--;
+      continue;
+    }
+    const depth = depthOf(backslashes, escaped);
+    // Inside an item, the other kind of quote is a part of its text.
+    if (isList && open && open !== quote) continue;
+    if (depth >= depths[quote]) {
+      if (depth === depths[quote]) open = open ? undefined : quote;
+      // Python doubles the backslash of \" and not the quote, so it can also be inside the item. Then
+      // no quote of the other kind ends the value.
+      if (isList && backslashes + 1 !== 2 ** depth)
+        depths[quote === '"' ? "'" : '"'] = 0;
+      continue;
+    }
+    const isNew = depths[quote] === Infinity;
+    if (isAt(NEXT_FIELD, text, at + 1)) {
+      if (!(isList && isNew && isAt(ITEM_START, text, first))) return first;
+    } else if (!isList && !isAt(NEW_TEXT, text, first)) continue;
+    depths[quote] = depth;
+    open = quote;
+    isList ||= opensList(first - 1);
+  }
+  return text.length;
+}
+
+/**
+ * How many times JSON escaped a quote, from the backslashes before it. Those that end the text before
+ * the quote double each time, so they don't change the lowest bit: \" and \\\\\" are both 1. An encoder
+ * that writes \u0022 for the first time doubles its backslash later.
+ */
+function depthOf(backslashes: number, escaped: boolean): number {
+  const lowestBit = (number: number) => 31 - Math.clz32(number & -number);
+  if (!escaped) return lowestBit(backslashes + 1);
+  const later = lowestBit(backslashes);
+  return later + lowestBit((backslashes >> later) + 1);
+}

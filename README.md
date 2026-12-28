@@ -208,6 +208,8 @@ is incomplete:
 - the part of an email address before a JSON escape in it (`jos\u00e9.silva@example.com` shows `jos`);
 - a value without a known format whose separator or quotes are written for a URL
   (`DB_PASSWORD%3Dvalue`);
+- the end of a password with `","` in it and no quotes around it (`--password=va","lue`), or a later
+  item of a list with text right before its bracket (`tokens: Array[u"x","value"]`);
 - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
 A value that is hidden on one line is hidden on every other line too, even in a shape of this list.
@@ -223,7 +225,10 @@ It stays visible on the other lines when it:
   (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`, `tokens: [value value]`);
 - was in an object or an `Authorization` header under a name that doesn't suggest a secret
   (`{"npm": "value"}`, `response` in `Digest`);
-- was in a private key that is cut off, or written on one line with `\n`.
+- was after a written line break in a quoted value (`"value\nvalue"`), before a list item without
+  quotes (`["x --token=value",5]`), or ended in `:` or `\` there (`["PASS='value:' x",{"n":1}]`);
+- was in a private key that is cut off, that is on one line with nothing between its base64 lines, or
+  whose every line is in a JSON object of its own.
 
 Do not rely on redaction alone for logs that hold secrets in these shapes.
 
