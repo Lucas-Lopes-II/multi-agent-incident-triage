@@ -460,27 +460,44 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     outside the basic plane as its two halves, and `\"`, `\'`, `\/` and `\\`. Not `\b` or `\f`. An
     invisible character written as text (`\u200b`) stays a known miss, and so does a form that is
     not JSON, such as `\x26`, `\u{26}` or `&amp;`.
-  - **Two texts are compared as they are read:** each escape becomes its character, and the other
-    backslashes don't count. _Why:_ `\\\"` is a quote in JSON inside JSON, or a backslash and a quote
-    in plain JSON, and nothing in the line says which. This also finds what `printf %q` writes
-    (`\&`). In 59,000 pairs of generated passwords of 12 to 20 characters, each in two of nine
-    writings, 28,025 were visible before, 201 when a run of backslashes counted as one, and 3 this
-    way. Accepted: `ab\cd…` also hides `abcd…`, and a backslash at either end of a copy can stay
-    visible.
+  - **Two texts are compared as they are read:** each escape becomes its character, once, and no
+    backslash counts, however it is written: `\`, `\\` or `\u005c`. _Why:_ `\\\"` is a quote in JSON
+    inside JSON, or a backslash and a quote in plain JSON, and nothing in the line says which. This
+    also finds what `printf %q` writes (`\&`). In 59,000 pairs of generated passwords of 12 to 20
+    characters, each in two of nine writings, 28,025 were visible before, 201 when a run of
+    backslashes counted as one, and 3 this way. Accepted: `ab\cd…` also hides `abcd…`, and a
+    backslash at either end of a copy can stay visible.
   - **A value is also searched as it is written,** as before. Without this, 167 of those pairs that
     were hidden became visible.
   - **The 8 characters** are counted on each form by itself: the written one as before, and the read
-    one without its backslashes. A password of 8 or 9 characters with a real backslash is a known
-    miss when it is written another way elsewhere.
+    one without its backslashes. A password with a real backslash that has fewer than 8 characters
+    without its backslashes is a known miss when it is written another way elsewhere.
   - **What is left out** (a plain word, "no value", a name, a reference) is decided on the read form.
-    Otherwise `"p\u006fstgres"` would hide `postgres` on every line.
+    Otherwise `"p\u006fstgres"` would hide `postgres` on every line. For this decision only, a
+    backslash between two letters or digits counts as a character, unless it starts another escape.
+    It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
+    JSON, is not a plain word, and stays hidden on every line.
+  - **A quote after a backslash, a colon, `:b` or `\'`** can close the value or belong to it, so the
+    hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
+    `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
+    have spaces after it. The value's own line stays as it is, and the value up to that quote counts
+    on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
+    another JSON field, stay visible there.
+  - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
+    as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
+    .NET writes `+` as `\u002B`.
   - One marker covers the whole copy with its escapes, and it counts once, with the kind that the
     rule above gives. An escape next to the copy, such as a closing `\"`, stays. The time at the start
     of a line and a marker are recognized only as they are written, and a copy never crosses a real
     line break.
-  - Escapes inside the base64 of a private key count: `\/`, `\u002B` and `\u003d`.
-  - **Time:** a 50 MB log in Docker's JSON, with a new escaped secret on each line, gets an answer.
-    A prototype took 6.3 to 8.2 s and 1 GB for it, against 5 s and 0.76 GB before. The worst log still
+  - In the base64 of a private key, every escape that reads as a base64 character counts, such as
+    `\/`, `\u002F`, `\u002B` or `\u003d`, after any number of backslashes.
+  - **Time:** a 50 MB log in Docker's JSON, with a new `DB_PASSWORD=<value>\n` on each line, whose
+    value holds a `\u0026`, gets an answer. The new work counts in the same limit, so other logs can
+    reach it sooner. Of the kinds of log that have a size in "The search compares the text itself",
+    none may reach it below 40 MB, and neither may Docker's JSON with a `\u002B` in an
+    `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. A
+    prototype took 6.3 to 8.2 s and 1 GB for it, against 5 s and 0.76 GB before. The worst log still
     ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
     text took up to 23.1 s, so only a value with a backslash may need the second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
