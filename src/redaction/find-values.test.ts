@@ -101,7 +101,7 @@ describe('findValues', () => {
   const nested = `abcdefgh${'a'.repeat(999)}${'abcdefghb'.repeat(200)}`;
   const nestedEnds = Array.from({ length: 1_000 }, (_, n) => 8 + n);
   it.each([
-    ['comparisons', 'abcdefgh '.repeat(100), [8], 2_500],
+    ['comparisons', 'abcdefgh '.repeat(100), [8], 1_250],
     ['sorted values', 'abcdefgh', Array<number>(100).fill(8), 500],
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {

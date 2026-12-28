@@ -413,17 +413,19 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     the time in the risks of `plan.md`.
   - The README lists the new known misses.
   - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
-- [ ] **T25m · Values inside a hidden text** —
+- [x] **T25m · Values inside a hidden text** —
       `fix(001): hide the secrets inside a hidden text on every line`
-  - These are hidden on every other line too: the items of a list, the secrets of an object, also
-    one in quotes, the credential of an `Authorization` header, the secrets inside a phrase, a masked
-    value or another value, and the base64 lines of a whole private key (plan, "Redaction").
+  - These are hidden on every other line too: the items of a list, also after `::add-mask::`, the
+    secrets of an object, also one in quotes, the credential of an `Authorization` header and its pairs
+    whose name suggests a secret, the secrets inside a phrase, a masked value or another value, and
+    the base64 lines of a whole private key (plan, "Redaction").
   - So are the forms that end before the hidden text does: up to the first `&`, also written `\u0026`,
     up to the first `@` of a URL's password, and the first word of an unquoted value that goes on to
-    the end of its line, as in `API_KEY=<key>== && ./deploy.sh`.
-  - The worst 50 MB log still ends in under 20 seconds, with a margin: `authorization:` on every line
-    took 19.9 seconds in a prototype. Write the time in the risks of `plan.md`.
-  - The README drops the known miss about these values.
+    the end of its line, as in `API_KEY=<key>== && ./deploy.sh`. A name before `=` stays visible.
+  - The worst 50 MB log still ends in under 20 seconds, with a margin: the goal is 18, and
+    `authorization:` on every line took 19.9 in a prototype. Write the time in the risks of `plan.md`.
+  - The README drops the known miss about these values, and lists the one about values with only
+    commas or semicolons between them.
   - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
 - [ ] **T25f · A log that redaction makes too large** —
       `feat(002): refuse a log that redaction makes too large`
