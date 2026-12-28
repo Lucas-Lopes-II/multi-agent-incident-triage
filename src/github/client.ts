@@ -212,7 +212,14 @@ export interface GithubClientOptions {
   requestLimit: RequestLimit;
 }
 
+/** A request that is not asked through `forCall` is a call of its own. */
 export interface GithubClient {
+  /**
+   * The requests of one call that can send at most `mostRequests`. When our own limit refuses one,
+   * the error gives the time until all of them have room, and the call sends nothing more: each
+   * request after the error would make that time wrong (NFR-004).
+   */
+  forCall(mostRequests: number): GithubCall;
   /** A read request: `get(['repos', owner, name])` asks `GET /repos/{owner}/{name}`. */
   get(
     segments: readonly string[],
@@ -234,6 +241,8 @@ export interface GithubClient {
     jobId: number,
   ): Promise<Uint8Array>;
 }
+
+export type GithubCall = Pick<GithubClient, 'get' | 'downloadLog'>;
 
 interface RequestLimits {
   ms: number;
@@ -455,16 +464,20 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
   const limit = options.requestLimit;
 
   /**
-   * Counted before anything is sent and with no await in between, so calls that start together
-   * cannot pass the limit together. Nothing waits and nothing is retried.
+   * Counts each request of one call before anything is sent and with no await in between, so calls
+   * that start together cannot pass the limit together. Nothing waits and nothing is retried.
    */
-  function takeFromLimit(): void {
-    const wait = limit.take();
-    if (wait !== undefined) {
-      throw new GithubRequestError('request-limit', {
+  function createCounter(mostRequests: number): () => void {
+    let refusal: GithubRequestError | undefined;
+    return () => {
+      if (refusal) throw refusal;
+      const wait = limit.take(mostRequests);
+      if (wait === undefined) return;
+      refusal = new GithubRequestError('request-limit', {
         retryAfterSeconds: wait,
       });
-    }
+      throw refusal;
+    };
   }
 
   /**
@@ -505,11 +518,12 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
   // through the same limit and timer, in `downloadLog`.
   const transport = {
     async send(
+      take: () => void,
       segments: readonly string[],
       query: Record<string, string>,
     ): Promise<{ body: unknown; headers: Headers }> {
       const url = buildUrl(segments, query);
-      takeFromLimit();
+      take();
       const doFetch = options.fetch ?? globalThis.fetch;
       const now = options.now ?? Date.now;
       return await withinTimeout((signal) =>
@@ -518,14 +532,14 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
     },
   };
 
-  return {
+  const createCall = (take: () => void): Omit<GithubClient, 'forCall'> => ({
     async get(segments, query = {}) {
-      return (await transport.send(segments, query)).body;
+      return (await transport.send(take, segments, query)).body;
     },
     async checkToken() {
       // `/rate_limit` doesn't count against GitHub's primary limit and holds no personal data,
       // unlike `/user`.
-      const { headers } = await transport.send(['rate_limit'], {});
+      const { headers } = await transport.send(take, ['rate_limit'], {});
       if (!scopesAreReadOnly(headers.get('x-oauth-scopes'))) {
         throw new GithubRequestError('token-not-read-only');
       }
@@ -540,7 +554,7 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
       );
       // Only this request counts: NFR-004 protects GitHub's own limit, and the second request
       // goes to a storage host.
-      takeFromLimit();
+      take();
       const doFetch = options.fetch ?? globalThis.fetch;
       const now = options.now ?? Date.now;
       const link = await withinTimeout((signal) =>
@@ -551,5 +565,12 @@ export function createGithubClient(options: GithubClientOptions): GithubClient {
         LOG_LIMITS,
       );
     },
+  });
+
+  return {
+    ...createCall(() => {
+      createCounter(1)();
+    }),
+    forCall: (mostRequests) => createCall(createCounter(mostRequests)),
   };
 }

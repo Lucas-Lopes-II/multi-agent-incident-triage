@@ -9,7 +9,11 @@ import {
   type RunAnswer,
   type RunJobAnswer,
 } from './answers.ts';
-import { GithubRequestError, type GithubClient } from './client.ts';
+import {
+  GithubRequestError,
+  type GithubCall,
+  type GithubClient,
+} from './client.ts';
 
 const RUNS_KEPT = 10;
 // The most that GitHub gives in one page, because runs of forks can fill the list of a branch.
@@ -18,6 +22,8 @@ const JOBS_PER_PAGE = 25;
 const MAX_JOB_PAGES = 4;
 const MAX_NAME_CHARS = 200;
 const FAILED_CONCLUSIONS = new Set(['failure', 'timed_out']);
+// One list for each conclusion. Each run has its pages of jobs, and can have its own workflow.
+const MAX_REQUESTS = FAILED_CONCLUSIONS.size + RUNS_KEPT * (1 + MAX_JOB_PAGES);
 const SHORT_COMMIT_CHARS = 7;
 
 export type FailedJob = {
@@ -45,21 +51,43 @@ export type FailedRuns = {
   mayBeMissing: boolean;
 };
 
+type Ask = <T>(request: (call: GithubCall) => Promise<T>) => Promise<T>;
+
+/**
+ * For the branches of one call that ask at the same time. After the first error, whatever it was,
+ * no branch sends a new request, and each one that still asks gets that same error (NFR-004).
+ */
+function createAsk(call: GithubCall): Ask {
+  let failure: { error: unknown } | undefined;
+  return async (request) => {
+    if (failure === undefined) {
+      try {
+        return await request(call);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+    throw failure.error;
+  };
+}
+
 /**
  * The 10 newest runs that failed or timed out, and on a branch only the repository's own (FR-004).
- * One request that fails fails the whole call, with no partial list and no retry; a workflow that
- * answers 404 gives a null name.
+ * One request that fails fails the whole call, with no partial list, no retry and no new request;
+ * a workflow that answers 404 gives a null name.
  */
 export async function readFailedRuns(
-  client: GithubClient,
+  client: Pick<GithubClient, 'forCall'>,
   [owner, name]: readonly [owner: string, name: string],
   { branch }: { branch?: string | undefined },
 ): Promise<FailedRuns> {
   const base = ['repos', owner, name, 'actions'];
+  const github = client.forCall(MAX_REQUESTS);
+  const ask = createAsk(github);
 
   const lists = await Promise.all(
-    ['failure', 'timed_out'].map((status) =>
-      readRunList(client, base, status, branch),
+    [...FAILED_CONCLUSIONS].map((status) =>
+      readRunList(github, base, status, branch),
     ),
   );
   const runs = newest(lists.flatMap((list) => list.runs));
@@ -68,44 +96,32 @@ export async function readFailedRuns(
   const workflowNames = new Map(
     [...new Set(runs.map((run) => run.workflow_id))].map((id) => [
       id,
-      client.get([...base, 'workflows', String(id)]).then(
-        (body) => cleanName(parse(WorkflowAnswer, body).name),
-        (error: unknown) => {
-          // A workflow that an organization requires lives in another repository: GitHub answers
-          // 404 and has no safe source for its name. The run's own `name` is never one (GR-006).
-          if (
-            error instanceof GithubRequestError &&
-            error.failure === 'not-found'
-          ) {
-            return null;
-          }
-          throw error;
-        },
-      ),
+      ask((call) => readWorkflowName(call, base, id)),
     ]),
   );
 
-  const failedRuns = await Promise.all(
+  const answers = await Promise.all(
     runs.map(async (run) => {
       const [workflow, { jobs, leftOut }] = await Promise.all([
         workflowNames.get(run.workflow_id),
-        readJobs(client, base, run.id),
+        readJobs(ask, base, run.id),
       ]);
-      return {
-        id: run.id,
-        workflow: workflow ?? null,
-        branch: cleanName(run.head_branch),
-        commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
-        event: cleanName(run.event),
-        time: run.created_at,
-        fromFork: isFromFork(run),
-        jobs: jobs.filter(hasFailed).map(toFailedJob),
-        jobsLeftOut: leftOut,
-      };
+      return { run, workflow, jobs, leftOut };
     }),
   );
   return {
-    runs: failedRuns,
+    // Built when every answer is here, so a name that can't be cleaned leaves no branch asking.
+    runs: answers.map(({ run, workflow, jobs, leftOut }) => ({
+      id: run.id,
+      workflow: workflow ?? null,
+      branch: cleanName(run.head_branch),
+      commit: run.head_sha.slice(0, SHORT_COMMIT_CHARS).toLowerCase(),
+      event: cleanName(run.event),
+      time: run.created_at,
+      fromFork: isFromFork(run),
+      jobs: jobs.filter(hasFailed).map(toFailedJob),
+      jobsLeftOut: leftOut,
+    })),
     mayBeMissing: lists.some((list) => list.mayBeMissing),
   };
 }
@@ -116,7 +132,7 @@ export async function readFailedRuns(
  * missing: old runs that timed out could fill the 10, and hide failures that nobody read.
  */
 async function readRunList(
-  client: GithubClient,
+  client: GithubCall,
   base: string[],
   status: string,
   branch: string | undefined,
@@ -145,20 +161,40 @@ async function readRunList(
 const isFromFork = (run: RunAnswer) =>
   run.head_repository?.id !== run.repository.id;
 
+async function readWorkflowName(
+  client: GithubCall,
+  base: string[],
+  id: number,
+) {
+  try {
+    const answer = await client.get([...base, 'workflows', String(id)]);
+    return cleanName(parse(WorkflowAnswer, answer).name);
+  } catch (error) {
+    // A workflow that an organization requires lives in another repository: GitHub answers
+    // 404 and has no safe source for its name. The run's own `name` is never one (GR-006).
+    if (error instanceof GithubRequestError && error.failure === 'not-found') {
+      return null;
+    }
+    throw error;
+  }
+}
+
 /**
  * Pages of 25, at most 4. A run says that jobs were left out when the pages hold fewer different
  * jobs than the largest count that any of them gave: a run with over 100 jobs, or jobs that were
  * added or run again between two requests. A repeated job is listed once, so it cannot hide a
  * missing one.
  */
-async function readJobs(client: GithubClient, base: string[], runId: number) {
-  const page = async (number: number) =>
-    parse(
-      RunJobsAnswer,
-      await client.get([...base, 'runs', String(runId), 'jobs'], {
-        per_page: String(JOBS_PER_PAGE),
-        page: String(number),
-      }),
+async function readJobs(ask: Ask, base: string[], runId: number) {
+  const page = (number: number) =>
+    ask(async (call) =>
+      parse(
+        RunJobsAnswer,
+        await call.get([...base, 'runs', String(runId), 'jobs'], {
+          per_page: String(JOBS_PER_PAGE),
+          page: String(number),
+        }),
+      ),
     );
 
   const first = await page(1);

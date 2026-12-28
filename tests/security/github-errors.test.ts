@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  failedRunsAnswer,
   jobLogAnswer,
+  OWN_RUN,
   type FakeAnswer,
   type RecordedRequest,
 } from '../support/fake-github.ts';
@@ -114,5 +116,52 @@ describe('security: errors from GitHub', () => {
       expect(errorOf(result).code, call.name).toBe('log-download');
       expectNoLeak(result, server);
     }
+  });
+
+  it('our own limit of requests gives list_failed_runs a wait, and the same call after it works (NFR-004)', async () => {
+    // One failed run: the list needs only 4 requests, but it can need 52.
+    const runs = failedRunsAnswer({
+      failure: [
+        {
+          ...OWN_RUN,
+          id: 1,
+          workflow_id: 100,
+          head_sha: 'abcdef0123456789abcdef0123456789abcdef01',
+          created_at: '2026-12-20T10:00:00Z',
+        },
+      ],
+    });
+    const clock = { ms: 0 };
+    const server = await connectTools(
+      (request) => {
+        const jobId = Number(/\/(?:jobs|logs)\/(\d+)/.exec(request.url)?.[1]);
+        return jobLogAnswer('build failed', jobId)(request) ?? runs(request);
+      },
+      undefined,
+      () => clock.ms,
+    );
+    const repository = 'acme/widgets';
+    // A new log every second for 30 seconds: 60 requests, 2 for each log.
+    for (let jobId = 1; jobId <= 30; jobId += 1) {
+      const page = await server.client.callTool({
+        name: 'read_job_log',
+        arguments: { repository, jobId },
+      });
+      expect(page.isError, `job ${String(jobId)}`).not.toBe(true);
+      clock.ms += 1000;
+    }
+    const list = { name: 'list_failed_runs', arguments: { repository } };
+
+    const refused = await server.client.callTool(list);
+
+    // 26 of the 30 logs must leave the minute, and the 26th was read 5 seconds ago.
+    expect(errorOf(refused)).toMatchObject({
+      code: 'request-limit',
+      retryAfterSeconds: 55,
+    });
+    expectNoLeak(refused, server);
+    clock.ms += 55_000;
+    const listed = await server.client.callTool(list);
+    expect(listed.structuredContent).toMatchObject({ runs: [{ id: 1 }] });
   });
 });

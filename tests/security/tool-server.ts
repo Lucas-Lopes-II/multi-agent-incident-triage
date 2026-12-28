@@ -41,6 +41,8 @@ const open: Connection[] = [];
 export async function connectTools(
   answer?: FakeGithubOptions['answer'],
   modelAnswer: ModelAnswer = NO_FAILURE,
+  /** The clock of the request counter, for a test of its wait. */
+  monotonicNow?: () => number,
 ): Promise<Connection> {
   const model = createFakeModel([{ answer: modelAnswer }]);
   const tools = [
@@ -53,7 +55,11 @@ export async function connectTools(
   const fake = createFakeGithub(answer ? { answer } : {});
   const records: string[] = [];
   const gate = createGate({
-    session: createSession({ token, fetch: fake.fetch }),
+    session: createSession({
+      token,
+      fetch: fake.fetch,
+      ...(monotonicNow ? { monotonicNow } : {}),
+    }),
     tools,
     allowedRepositories: ALLOWED_REPOSITORIES,
     logger: createLogger({

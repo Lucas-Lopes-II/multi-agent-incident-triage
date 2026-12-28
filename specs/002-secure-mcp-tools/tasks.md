@@ -438,10 +438,12 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     failures from before the redaction are not kept (plan, "Logs").
   - Spec 001's command stops at the same limit with its own message, also with `--preview`.
   - Refs: FR-010, FR-011, FR-012, GR-001; spec 001 FR-002, GR-003.
-- [ ] **T25g · A wait that works** — `feat(002): give a wait after which the call can run`
-  - A call starts only when the minute has room for the most requests that its tool can make, and
-    otherwise sends none. After 30 log reads in 30 seconds, `list_failed_runs` gets a wait, and the
-    same call after that wait gets its list.
+- [x] **T25g · A wait that works** — `feat(002): give a wait after which the call can run`
+  - A call starts whatever room the minute has. At the limit of 60 requests it fails, and the error
+    gives the time until there is room for the most requests that the call can make: 52 for
+    `list_failed_runs`, and 2 for a tool that loads a log. After 30 log reads in 30 seconds,
+    `list_failed_runs` gets a wait, and the same call after that wait gets its list.
+  - A call that failed, for any reason, sends no new request (plan, "GitHub").
   - Refs: NFR-004.
 - [x] **T25h · Fork runs** — `feat(002): keep fork runs out of a branch's failed runs`
   - On a branch, the list holds only the repository's own runs, from lists of 100.

@@ -14,6 +14,18 @@ import {
 } from './failed-runs.ts';
 import { createRequestLimit, monotonicClock } from './request-limit.ts';
 
+const UNREDACTABLE = 'a name that fails in redaction';
+vi.mock(import('../redaction/redact.ts'), async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    redact: (text) => {
+      if (text === UNREDACTABLE) throw new real.RedactionError('failed');
+      return real.redact(text);
+    },
+  };
+});
+
 const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
 type Json = Record<string, unknown>;
 
@@ -51,6 +63,7 @@ type Setup = {
   delayMs?: number;
   slowOn?: string;
   branch?: string;
+  requestLimit?: ReturnType<typeof createRequestLimit>;
 };
 
 /** Plays GitHub for one call of `readFailedRuns`, and returns the runs and the requests. */
@@ -105,7 +118,7 @@ function readRuns(setup: Setup) {
   const client = createGithubClient({
     token: fakeSecrets.githubToken(),
     fetch: github.fetch,
-    requestLimit: createRequestLimit(monotonicClock),
+    requestLimit: setup.requestLimit ?? createRequestLimit(monotonicClock),
   });
   const done = readFailedRuns(client, ['acme', 'widgets'], {
     branch: setup.branch,
@@ -114,6 +127,8 @@ function readRuns(setup: Setup) {
     runs: (result as FailedRuns).runs,
     mayBeMissing: (result as FailedRuns).mayBeMissing,
     urls: github.requests.map((request) => request.url),
+    /** Grows when a request is sent after the call ended. */
+    requests: github.requests,
     error: result as GithubRequestError,
   }));
 }
@@ -694,6 +709,76 @@ describe('readFailedRuns', () => {
       }
     },
   );
+
+  /** 10 runs, each with its own workflow and 4 pages of jobs: 52 requests. */
+  const largest: Setup = {
+    failure: Array.from({ length: 10 }, (_, i) =>
+      run(i + 1, { workflow_id: i + 1 }),
+    ),
+    jobs: jobsOfRun,
+  };
+  /** A minute that already has this many requests, sent one each second until now. */
+  function minuteWith(sent: number) {
+    const clock = { ms: 0 };
+    const requestLimit = createRequestLimit(() => clock.ms);
+    for (let i = 0; i < sent; i += 1) {
+      clock.ms += 1000;
+      requestLimit.take();
+    }
+    return { clock, requestLimit };
+  }
+
+  // The first page of run 1 comes after the error, and it has 3 more. Before the error go 2
+  // lists, 10 workflows and 10 first pages; or 19 requests, when the limit has room for 19; or
+  // all of them, because names are cleaned last.
+  it.each<[string, Setup, object, number]>([
+    [
+      'the rate limit of GitHub refuses the jobs of a run',
+      { failOn: '/runs/10/jobs', failStatus: 429 },
+      { failure: 'rate-limit' },
+      22,
+    ],
+    [
+      'a workflow has another shape',
+      { workflowName: (id) => (id === 10 ? 42 : 'CI') },
+      { failure: 'unexpected-runs' },
+      22,
+    ],
+    ['our own limit is met', minuteWith(41), { failure: 'request-limit' }, 19],
+    [
+      'the branch of a run cannot be redacted',
+      { failure: [run(1), run(10, { head_branch: UNREDACTABLE })] },
+      { name: 'RedactionError' },
+      11,
+    ],
+  ])(
+    'sends no new request after %s (NFR-004)',
+    async (_name, failing, expected, sent) => {
+      const { error, urls, requests } = await readRuns({
+        ...largest,
+        ...failing,
+        slowOn: '/runs/1/jobs',
+        delayMs: 20,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+
+      expect(error).toMatchObject(expected);
+      expect([urls.length, requests.length]).toEqual([sent, sent]);
+    },
+  );
+
+  it('gives a wait after which the largest list has room, and not 1 second more', async () => {
+    const { clock, requestLimit } = minuteWith(60);
+    const setup = { ...largest, requestLimit };
+
+    const { error } = await readRuns(setup);
+
+    clock.ms += (error.retryAfterSeconds ?? 0) * 1000;
+    const { runs, urls } = await readRuns(setup);
+    expect(runs).toHaveLength(10);
+    // One request leaves the minute each second.
+    expect(error.retryAfterSeconds).toBe(urls.length);
+  });
 
   it('gives a null name to a run whose workflow answers 404, and keeps the others', async () => {
     const { runs } = await readRuns({

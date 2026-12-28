@@ -42,6 +42,9 @@ What changed for people who use this project, newest first. The format follows
 - The MCP server refuses a log with `log-too-large` when hiding its secrets makes it larger than
   100 MB, and with `redaction-failed` when its secrets can't be hidden. It gives the same error for
   the rest of the session, without another download. Before, both could end in `internal-error`.
+- When a tool call meets the MCP server's own limit of 60 GitHub requests a minute, the error gives
+  the time until the whole call has room, so the same call works then. A call that failed asks GitHub
+  for nothing more.
 
 ### Changed
 

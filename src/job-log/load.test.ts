@@ -268,6 +268,29 @@ describe('loadJobLog', () => {
     );
   });
 
+  it('gives the time until its 2 requests may go when the limit refuses the second', async () => {
+    const clock = { ms: 0 };
+    const requestLimit = createRequestLimit(() => clock.ms);
+    // Request n is sent at n seconds.
+    for (let n = 1; n <= 59; n += 1) {
+      clock.ms = n * 1000;
+      requestLimit.take();
+    }
+    const client = createGithubClient({
+      token,
+      fetch: setup().github.fetch,
+      requestLimit,
+    });
+
+    const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
+
+    // The second oldest request leaves the minute at 62 seconds.
+    expect(error).toMatchObject({
+      failure: 'request-limit',
+      retryAfterSeconds: 3,
+    });
+  });
+
   it('returns only the redacted fields, and nothing of the original', async () => {
     const secret = fakeSecrets.githubToken();
     const { client } = setup(`leak ${secret}\n`);
