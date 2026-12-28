@@ -110,6 +110,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'secrets: [{"name":"region","value":"us-east-1"}] | in us-east-1',
     'API_KEYS=①,② | -p ① | -p ②',
     'DB_PASSWORD: (unauthorized) | (unauthorized)',
+    'Failed to get token: (Connection refused (os error 111)) | Connection refused (os error 111)',
+    'Failed to get token: (Error: connection refused, code 111) | Error: connection refused',
+    'tokens = [(known after apply)] | (known after apply)',
+    'Authorization: [Error: connection refused] | Error: connection refused',
     'Failed to get token: ECONNREFUSED | connect ECONNREFUSED',
     'password: postgresdatabase | «postgresdatabase»',
     'password: postGres | «postGres»',
@@ -123,11 +127,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
 
   it.each([
     // Every item of a list, also inside quotes.
-    "passwords: ['①', '②'], user: deploy-bot | -p «①» | -p «②» | deploy-bot is here",
+    "passwords: ['x: y', '①', '②'], user: deploy-bot | -p «①» | -p «②» | deploy-bot is here",
     'passwords: [ ① ] | -p «①»',
     'export TOKENS=(①) && ./deploy.sh | -p «①» | ./deploy.sh',
     String.raw`"tokens": "[\"①\",\"②\"]" | -p «①» | -p «②»`,
-    'tokens: [["①"],[②]] | -p «①» | -p «②»',
+    'tokens: [ [ 1 ], ["①"], [②] ] | -p «①» | -p «②»',
     String.raw`tokens: ["[\"①\"]"] | -p «①»`,
     String.raw`::add-mask::["[\"[\\\"①\\\"]\"]"] | -p «①»`,
     'tokens: [{"user":"deploy-bot"},"①"] | -p «①» | deploy-bot is here',
@@ -136,6 +140,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'API_TOKENS=["①"]: not a valid value | -p «①» | not a valid value',
     "tokens: [ { env: [] }, '①' ] | -p «①»",
     'map[Authorization:[①],msg:Error: x] | -p «①» | Error: x',
+    '{"Authorization":["Error: x","Bearer ①"]} | -p «①»',
     'Authorization: Bearer [①] x | -p «①»',
     'token: ("①"): credentials: {"id":"②","msg":"a: b"} | -p «①» | «{"id":"②","msg":"a: b"}»',
     // In an object, only what has the name of a secret, at any depth.
@@ -158,7 +163,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'Authorization: Bearer Bearer ① x | -p «①»',
     '{"name":"Authorization","value":"Bearer ①"} | -p «①»',
     String.raw`{\"name\": \"Authorization\", \"value\": \"ApiKey ①\"} | -p «①» | ApiKey is wrong`,
-    "{ name: 'Authorization', value: 'ApiKey ①' } | -p «①» | ApiKey is wrong",
+    "{ name: 'Authorization', about: 'for the registry', value: 'ApiKey ①' } | -p «①» | ApiKey is wrong",
     // A scheme that the pattern doesn't know. With a digit in it, it can also be a key.
     'Authorization: Api-Key-Auth ① | -p «①» | Api-Key-Auth is wrong',
     '{"Authorization":["Api-Key-Auth ①","Bearer ②"]} | -p «①» | -p «②» | Api-Key-Auth is wrong',
@@ -258,10 +263,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
   });
 
   it('GR-001: the lines of a whole private key are hidden, and not the log after one that is cut off', () => {
-    const [, ...body] = fakeSecrets.privateKeyLines();
-    const [line = ''] = body;
-    body.unshift('shopfrontend2 is not base64');
-    const key = [begin, ...body].map(
+    const [, line = '', ...rest] = fakeSecrets.privateKeyLines();
+    const key = [begin, 'shopfrontend2 is not base64', line, ...rest].map(
       (part) => TIME + part.replace('PRIVATE KEY', 'PGP PRIVATE KEY BLOCK'),
     );
 
@@ -305,11 +308,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
     ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
-    ['short values', 'pass=x\n'.repeat(200_000)],
-    [
-      'spaces in brackets',
-      `token: (${' '.repeat(100_000)}${'a '.repeat(50_000)}`,
-    ],
+    ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(80_000)],
+    ['spaces in brackets', `token: (${' '.repeat(200_000)}a b`],
     ['spaces before a list', `::add-mask::${' '.repeat(200_000)}abc def`],
   ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {
     expect(() => formsOf(log, 50_000_000)).not.toThrow();

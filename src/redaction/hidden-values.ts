@@ -47,11 +47,11 @@ const OPENING_PUNCTUATION = /^[\s"'\\([{.,;]*/;
 const LEFT_OUT = new RegExp(`^(?:${NOT_A_SECRET}|${PLAIN_WORD})?$`);
 const LEFT_OUT_WHEN_MASKED = new RegExp(`^(?:${NOT_A_SECRET})?$`);
 
-// The first word ends in ":", as in "refresh token: Error: connect ECONNREFUSED".
-const PHRASE = /^(?![{[(])\S*:\s/;
-// Some words in brackets with no quote, comma or bracket, as in Terraform's "(known after apply)".
+// The first word ends in ":", as in "refresh token: Error: connect ECONNREFUSED", and not in a list.
+const PHRASE = /^(?![{[(]\S*["'\\,{[(\])}])\S*:\s/;
+// Some words in brackets with no quote or comma, as in Terraform's "(known after apply)".
 const PHRASE_IN_BRACKETS =
-  /^[{[(](?![^\])}]*(?:["',{[(]|\\u002[27]))\s*[^\s\])}]+\s+[^\s\])}][^\])}]*[\])}]/i;
+  /^[{[(](?![^\])}]*(?:["',]|\\u002[27]))\s*(?!\{|[[(]\s)[^\s\])}]+\s+[^\s\])}][^\])}]*[\])}]/i;
 // The first word is a name, as in "credentials: api_key = value".
 const NAME_FIRST = new RegExp(String.raw`^\S+[ \t]+${EQUALS}(?!=)`);
 const LIST = new RegExp(String.raw`^\s*(?:[$b]?${QUOTE}\s*)?[[(]`, 'i');
@@ -112,6 +112,7 @@ export function valuesOf(
 ): Place[] {
   const values: Place[] = [];
   for (const place of places) {
+    if (place.end - place.start < MIN_LENGTH) continue;
     for (const part of partsOf({ text, count }, place)) {
       const { start, end } = part;
       if (end - start < MIN_LENGTH) continue;
@@ -246,7 +247,8 @@ function credentialsOf(log: Log, place: Place): Place[] {
   const visible = VISIBLE_BEFORE.exec(before)?.[0] ?? '';
   const written = visible + hidden;
   const inBrackets = written.startsWith('[');
-  if (!inBrackets && isPhrase(hidden)) return [];
+  const [, firstItem = ''] = /^\[\s*(?!b?["'\\])([^\]]*)/.exec(written) ?? [];
+  if (isPhrase(inBrackets ? firstItem : hidden)) return [];
   // Without quotes, the commas are between the pairs of one credential.
   const isList = inBrackets && (/["'\\]/.test(visible) || !PAIRS.test(written));
   const all = { ...place, start: start - visible.length };
