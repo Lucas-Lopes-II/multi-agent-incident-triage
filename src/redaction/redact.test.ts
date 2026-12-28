@@ -1393,3 +1393,70 @@ describe('removeHiddenCharacters', () => {
     expect(redact(dirty).text).toBe(removeHiddenCharacters(dirty));
   });
 });
+
+describe('redact: a text over 100 MB', () => {
+  const MAX_BYTES = 100 * 1024 * 1024;
+  const TOO_LARGE = /^RedactionError: .* larger than 100 MB/;
+
+  /** How many bytes redaction shows, or why it refused the text. */
+  function outcomeOf(text: string): unknown {
+    try {
+      return Buffer.byteLength(redact(text).text);
+    } catch (error) {
+      return String(error);
+    }
+  }
+
+  // Each `é` is one character and two bytes, so a limit in characters would accept twice as much.
+  it.each([
+    ['no secret', '', ''],
+    [
+      'a secret that a pattern finds',
+      'pwd=x\n',
+      'pwd=[REDACTED:secret-variable]\n',
+    ],
+    [
+      'a copy of a value',
+      'pwd=Xy9kQ2mB\nXy9kQ2mB\n',
+      'pwd=[REDACTED:secret-variable]\n[REDACTED:secret-variable]\n',
+    ],
+  ])(
+    'spec 002, FR-011: with %s, accepts 100 MB and refuses one byte more',
+    (_, secrets, shown) => {
+      const room = MAX_BYTES - shown.length;
+      const text = `${secrets}${'é'.repeat(Math.floor(room / 2))}${'.'.repeat(room % 2)}`;
+
+      expect(outcomeOf(text)).toBe(MAX_BYTES);
+      expect(outcomeOf(`${text}.`)).toMatch(TOO_LARGE);
+    },
+    60_000,
+  );
+
+  it('spec 002, FR-011: does not count the part of the text that a step has not read yet', () => {
+    // The markers of the first key are longer than its lines, while the second key is still to come.
+    const [begin = ''] = fakeSecrets.privateKeyLines();
+    const end = begin.replace('BEGIN', 'END');
+    const keys = `${begin}${'\nx'.repeat(10)}\n${end}\n${begin}\n`;
+    const text = keys + 'é'.repeat((MAX_BYTES - keys.length) / 2);
+
+    const lines = Array<string>(14).fill(marker('private-key'));
+    expect(outcomeOf(text)).toBe(lines.join('\n').length);
+  }, 60_000);
+
+  it('spec 002, FR-011: refuses a text that only one step makes too large', () => {
+    // The passwords of the URLs are hidden first, and then the whole value that holds them.
+    const urls = 'a://b:c@d '.repeat(4_000_000);
+
+    expect(outcomeOf(`password="${urls}"`)).toMatch(TOO_LARGE);
+    expect(outcomeOf(`password="${urls.slice(0, 1_000)}"`)).toBeLessThan(100);
+  }, 60_000);
+
+  it('GR-001: keeps every line of a long private key', () => {
+    const [begin = ''] = fakeSecrets.privateKeyLines();
+
+    const lines = redact(begin + '\nabcd'.repeat(1_000_000)).text.split('\n');
+
+    expect(lines).toHaveLength(1_000_001);
+    expect([...new Set(lines)]).toEqual([marker('private-key')]);
+  }, 60_000);
+});

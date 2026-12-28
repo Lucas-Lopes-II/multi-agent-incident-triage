@@ -100,7 +100,8 @@ flowchart LR
 ```
 
 1. **Read** the file. It must be text, not empty and under 50 MB.
-2. **Redact** secrets and personal data. If redaction fails, nothing is sent.
+2. **Redact** secrets and personal data. If redaction fails, nothing is sent. A log is also
+   refused when hiding its secrets makes it larger than 100 MB.
 3. **Select** the end of the log if it is too long: at most 80,000 characters and 85,000 bytes.
    A job usually stops at the step that failed, so the cause tends to be near the end.
 4. **Ask the model** (Claude Haiku 5.5) with a versioned prompt, `prompts/explain-log.v1.md`.

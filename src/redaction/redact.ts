@@ -30,11 +30,44 @@ class Redacted {
  */
 export type RedactedLog = Redacted;
 
+/**
+ * The most text that a step of the redaction may write, in bytes of UTF-8 (spec 002, FR-011). The
+ * cache of the logs has the same limit, so it can keep every log that redaction accepts.
+ */
+export const MAX_REDACTED_BYTES = 100 * 1024 * 1024;
+
+export type RedactionProblem = 'too-large' | 'failed';
+
+// Fixed messages: an error must never carry log text, which may hold the secret itself.
+const MESSAGES: Record<RedactionProblem, string> = {
+  'too-large':
+    'Hiding the secrets of this log made it larger than 100 MB, so it was not used. ' +
+    'Cut the log to the part with the failure and try again.',
+  failed: 'Redaction failed, so the log was not used.',
+};
+
 export class RedactionError extends Error {
-  constructor(cause: unknown) {
-    // A fixed message: an error must never carry log text, which may hold the secret itself.
-    super('Redaction failed, so the log was not used.', { cause });
+  readonly problem: RedactionProblem;
+
+  constructor(problem: RedactionProblem, options?: ErrorOptions) {
+    super(MESSAGES[problem], options);
     this.name = 'RedactionError';
+    this.problem = problem;
+  }
+}
+
+/**
+ * The text that one step writes. It stops the redaction as soon as it passes the limit, because a
+ * marker is longer than a short secret: a whole step could fill the memory first.
+ */
+class StepText {
+  text = '';
+  private bytes = 0;
+
+  add(part: string): void {
+    this.bytes += Buffer.byteLength(part);
+    if (this.bytes > MAX_REDACTED_BYTES) throw new RedactionError('too-large');
+    this.text += part;
   }
 }
 
@@ -76,21 +109,24 @@ export function marker(kind: SecretKind): string {
  * Replaces every secret with a marker that names its kind, keeping the number of lines. Color
  * codes and invisible characters are removed first: one inside a secret, or between a name and its
  * value, would hide the secret.
- * It returns the whole redacted text or throws a RedactionError: never a partial result.
+ * It returns the whole redacted text or throws a RedactionError: never a partial result. One reason
+ * is a text over `MAX_REDACTED_BYTES` after any step.
  */
 export function redact(text: string): RedactionResult {
   try {
     const counts: Partial<Record<SecretKind, number>> = {};
-    const original = removeHiddenCharacters(text);
-    const hidden = hideSecrets(original);
-    const { text: redacted, copies } = hideCopies(original, hidden);
+    const original = new StepText();
+    original.add(removeHiddenCharacters(text));
+    const hidden = hideSecrets(original.text);
+    const { text: redacted, copies } = hideCopies(original.text, hidden);
     for (const { kind } of [...hidden.places, ...copies]) {
       counts[kind] = (counts[kind] ?? 0) + 1;
     }
 
     return { text: redacted, counts };
   } catch (error) {
-    throw new RedactionError(error);
+    if (error instanceof RedactionError) throw error;
+    throw new RedactionError('failed', { cause: error });
   }
 }
 
@@ -137,7 +173,7 @@ function replaceSecrets(
   const mark = marker(kind);
   const added: (Replacement & HiddenPlace)[] = [];
   const replacements: Replacement[] = [];
-  let output = '';
+  const output = new StepText();
   let end = 0;
   // The next replacement that an earlier pattern made, and how far the text before it is from its
   // place in the original.
@@ -179,7 +215,8 @@ function replaceSecrets(
       text.slice(from, secretStart) +
       (/[\r\n]/.test(secret) ? markLines(secret, kind) : mark) +
       text.slice(secretEnd, to);
-    output += text.slice(end, from) + shown;
+    output.add(text.slice(end, from));
+    output.add(shown);
     end = to;
     const start = from + shiftBefore;
     const quoted = match.groups?.quote !== undefined;
@@ -189,8 +226,9 @@ function replaceSecrets(
   }
   if (added.length === 0) return before;
 
+  output.add(text.slice(end));
   return {
-    text: output + text.slice(end),
+    text: output.text,
     places: before.places.concat(added),
     replacements: replacements.concat(before.replacements.slice(next)),
   };
@@ -226,39 +264,59 @@ function hideCopies(
     });
   });
   const copies: Place[] = [];
-  const all: Replacement[] = [];
+  const output = new StepText();
+  let copied = 0;
+  const write = ({ start, end, shown }: Replacement) => {
+    output.add(text.slice(copied, start));
+    output.add(shown);
+    copied = end;
+  };
   let next = 0;
+  // Not written yet, because the next place can touch it.
+  let last: Replacement | undefined;
   for (const place of found) {
+    const touched: Replacement[] = [];
+    const pass = (earlier: Replacement) => {
+      if (earlier.end > place.start) touched.push(earlier);
+      else write(earlier);
+    };
+    if (last) pass(last);
     let earlier = replacements[next];
     for (; earlier && earlier.start < place.end; earlier = replacements[next]) {
-      all.push(earlier);
+      pass(earlier);
       next += 1;
     }
-    let from = all.length;
-    while ((all[from - 1]?.end ?? 0) > place.start) from -= 1;
-    const touched = all.splice(from);
     const [first] = touched;
     if (!first) copies.push(place);
     const { kind } = first ?? place;
     const start = Math.min(place.start, first?.start ?? place.start);
     const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
-    if (first?.start === start && first.end === end) all.push(first);
+    if (first?.start === start && first.end === end) last = first;
     else {
       const shown = markLines(text.slice(start, end), kind);
-      all.push({ start, end, kind, shown });
+      last = { start, end, kind, shown };
     }
   }
 
-  let output = '';
-  let copied = 0;
-  for (const { start, end, shown } of all.concat(replacements.slice(next))) {
-    output += text.slice(copied, start) + shown;
-    copied = end;
-  }
-  return { text: output + text.slice(copied), copies };
+  if (last) write(last);
+  replacements.slice(next).forEach(write);
+  output.add(text.slice(copied));
+  return { text: output.text, copies };
 }
 
-// One marker per line, so every later line keeps its original number (FR-004).
+const LINE_BREAK = /[\r\n]/g;
+const PIECE_CHARS = 1024 * 1024;
+
+// One marker per line, so every later line keeps its original number (FR-004). A private key can be
+// the whole log, so it goes in pieces of whole lines, and the limit stops it too.
 function markLines(secret: string, kind: SecretKind): string {
-  return secret.replace(/[^\r\n]+/g, marker(kind));
+  const shown = new StepText();
+  let start = 0;
+  while (start < secret.length) {
+    LINE_BREAK.lastIndex = start + PIECE_CHARS;
+    const end = LINE_BREAK.exec(secret)?.index ?? secret.length;
+    shown.add(secret.slice(start, end).replace(/[^\r\n]+/g, marker(kind)));
+    start = end;
+  }
+  return shown.text;
 }

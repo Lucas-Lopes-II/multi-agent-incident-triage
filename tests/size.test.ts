@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { MAX_LOG_BYTES } from '../src/input/read-log.ts';
-import { redact } from '../src/redaction/redact.ts';
+import { redact, RedactionError } from '../src/redaction/redact.ts';
 import { fakeSecrets } from './support/fake-secrets.ts';
 import { runCli } from './support/run-cli.ts';
 
@@ -74,3 +74,12 @@ it('GR-001: a 50 MB log of different JWTs, each printed twice, gets an answer', 
 
   expect(redact(log).counts.jwt).toBe(2 * count);
 }, 120_000);
+
+it('spec 002, FR-011: a 50 MB log with a secret on every line stops at the size limit', () => {
+  const log = 'pwd=x\n'.repeat(Math.floor(MAX_LOG_BYTES / 6));
+
+  const startedAt = performance.now();
+  expect(() => redact(log)).toThrow(new RedactionError('too-large'));
+  // The most that the worst log may take (spec 002's plan, "Redaction").
+  expect(performance.now() - startedAt).toBeLessThan(20_000);
+}, 60_000);

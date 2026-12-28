@@ -1,7 +1,10 @@
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 
+import { GithubRequestError } from '../github/client.ts';
 import { redactLog, type RedactedLog } from '../redaction/redact.ts';
 import { createLogCache, DEFAULT_CACHE_BYTES } from './cache.ts';
+import { JobLogError } from './load.ts';
 
 /** A loader that counts its calls and makes a log of `size` characters per job. */
 function setup(maxBytes: number, size = 10) {
@@ -14,6 +17,20 @@ function setup(maxBytes: number, size = 10) {
     },
   });
   return { cache, calls };
+}
+
+/** A cache whose every load fails with `error`. `thrown` gives what a call for a job throws. */
+function failing(error: Error) {
+  const calls: number[] = [];
+  const cache = createLogCache({
+    load(_, jobId) {
+      calls.push(jobId);
+      return Promise.reject(error);
+    },
+  });
+  const thrown = (jobId: number) =>
+    cache.get('acme/widgets', jobId).catch((caught: unknown) => caught);
+  return { cache, calls, thrown };
 }
 
 describe('createLogCache', () => {
@@ -81,6 +98,66 @@ describe('createLogCache', () => {
     expect((await cache.get('acme/widgets', 1)).text).toBe('ok');
     expect(attempts).toBe(2);
   });
+
+  it.each(['log-too-large', 'redaction-failed'] as const)(
+    'FR-012: gives %s again without another load, and keeps no text of the log',
+    async (failure) => {
+      const { cache, calls, thrown } = failing(
+        Object.assign(new JobLogError(failure), { cause: 'text of the log' }),
+      );
+      await thrown(1);
+
+      const second = await thrown(1);
+
+      expect(calls).toHaveLength(1);
+      expect(second).toMatchObject({ failure });
+      expect(inspect(second)).not.toContain('text of the log');
+      expect(cache.size()).toBe(0);
+      // The answer is for this job only.
+      await thrown(2);
+      expect(calls).toHaveLength(2);
+    },
+  );
+
+  it('FR-012, FR-008: keeps a refused log when other logs are dropped, and only for its repository', async () => {
+    const calls: string[] = [];
+    const cache = createLogCache({
+      maxBytes: 25, // room for two logs of 10 bytes
+      load(repository, jobId) {
+        calls.push(`${repository}#${String(jobId)}`);
+        return jobId === 1
+          ? Promise.reject(new JobLogError('redaction-failed'))
+          : Promise.resolve(redactLog('x'.repeat(10)));
+      },
+    });
+    const refused = () => cache.get('acme/widgets', 1).catch(() => 'refused');
+    await refused();
+    for (const id of [2, 3, 4]) await cache.get('acme/widgets', id);
+    calls.length = 0;
+
+    expect(await refused()).toBe('refused');
+    expect(calls).toEqual([]);
+    await cache.get('acme/toolkit', 1).catch(() => undefined);
+    expect(calls).toEqual(['acme/toolkit#1']);
+  });
+
+  // The first one is GitHub's log over 50 MB, with the same code as a log that redaction refuses.
+  it.each([
+    new GithubRequestError('log-too-large'),
+    new GithubRequestError('timeout'),
+    new JobLogError('job-running'),
+    new JobLogError('log-empty'),
+    new JobLogError('log-not-text'),
+  ])(
+    'FR-012: loads again after a failure before redaction: %s',
+    async (error) => {
+      const { calls, thrown } = failing(error);
+
+      expect(await thrown(1)).toBe(error);
+      expect(await thrown(1)).toBe(error);
+      expect(calls).toHaveLength(2);
+    },
+  );
 
   it('drops the least recently used log first', async () => {
     const { cache, calls } = setup(25); // room for two logs of 10 bytes
