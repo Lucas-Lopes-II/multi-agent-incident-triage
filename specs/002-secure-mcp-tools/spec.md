@@ -290,8 +290,9 @@ No real repository, token or log is used.
   forms, as data and as text, counts once, because a model normally reads only one.
 - NFR-004 — GitHub: at most 60 requests per minute. IF GitHub sets a rate limit, THEN the tool
   SHALL return an error that says when to try again, instead of waiting. So SHALL the server's
-  own count of 60, and a call that tries again at that time SHALL NOT be refused by that count,
-  unless other calls used the room first.
+  own count of 60. The same call, tried again at the time that this count gave, SHALL NOT be
+  refused by it, unless other calls used the room first. A call that failed SHALL send no more
+  requests.
 - NFR-005 — Evals: a full run of the tool-use eval costs under US$0.50, and it runs only with the
   maintainer's OK. Every model call of the run counts, those of `explain_job` included. Before
   each call, the run adds the most that the call can cost. IF that would bring the total to
@@ -469,6 +470,14 @@ No real repository, token or log is used.
   requests that the call doesn't have (NFR-001, NFR-004), and the note that runs were left out to
   fit the size limit, because those are certainly missing and these may not be. A run whose fork was
   deleted counts as a fork's.
+- 2026-12-28 — _What does a call do when the 60 requests of a minute run out?_ Every call starts,
+  whatever room is left. At the limit it fails, even halfway, and the error gives the time until
+  there is room for the most requests that the call can make (NFR-004). Then it sends nothing more:
+  a list asks for many things at once, and what it sent after its error made that time wrong. The
+  requests of a call that stops halfway are wasted. Refused: starting only with room for the most.
+  A list can need 52 but usually needs 13 to 21, so a second list in the same minute would usually
+  be refused with room to spare. When GitHub sets the limit, the error gives GitHub's time alone,
+  and the promise of a retry that works is only for the server's own count.
 
 ## Open questions
 

@@ -203,10 +203,21 @@ need.
   repository, and nothing safe gives its name. That run has `workflow: null`.
 - **We count our own requests.** Over 60 in a minute, the tool returns an error that says when to
   try again, as it does for GitHub's own limit (NFR-004). Nothing waits, and nothing retries. A
-  call starts only when the minute has room for the most requests that it can make, which each
-  tool states (52 for `list_failed_runs`). Otherwise it sends nothing, and the error gives the
-  time until there is room. Refused: the time until one request leaves, after which a call that
-  needs more is refused again, and so on (audit, 2026-12-25).
+  call starts whatever room is left. When it meets the limit, on its first request or halfway, it
+  fails, and the error gives the time until there is room for the most requests that the call can
+  make: 52 for `list_failed_runs`, and 2 for a tool that loads a log (the job and its log; the
+  download from the storage host doesn't count).
+- **A call that failed sends no new request,** whatever the failure was. The requests already on
+  their way end by themselves, and no page or name is asked after them. Without this, a list whose
+  other branches went on sent 27 requests after its error, and the same call was refused again at
+  the time that the error gave (measured on 2026-12-28).
+- **Refused for the limit:** the time until one request leaves, after which a call that needs more
+  is refused again, and so on (audit, 2026-12-25); and a start only with room for 52, which would
+  usually refuse a second list in the same minute. In the eval, a list of every branch takes 15
+  requests and the model can't wait, so any later list of that question would be refused. GitHub's
+  own limit keeps GitHub's time, and our count adds nothing to it.
+  The description of `list_failed_runs` doesn't speak of the limit, because the error says what to
+  do.
 
 ### Logs
 
@@ -726,7 +737,7 @@ Every test runs without network, without a token and without an API key.
 | Time (NFR-001)     | `list_failed_runs`, through `gh`, which adds a little time. With a branch (2026-12-28): 2.2 to 2.7 s with small runs (`nodejs/node`) and 7.7 to 8.6 s on `vercel/next.js`. With lists of 10 (2026-12-20): 1.8 s, and 8.0 to 10.5 s (10.5 s was the first run). Its limit is 5 s with runs of up to 25 jobs, and 10 s with larger ones. Pages and searches work in memory. Each record has the duration. |
 | Cost (NFR-002)     | At most five explanations per session, with spec 001's limits for each. Each record has the cost.                                                                                                                                                                                                                                                                                                       |
 | Size (NFR-003)     | Pages, matches and lists are filled up to the limit, and the gate checks the final JSON.                                                                                                                                                                                                                                                                                                                |
-| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again.                                                                                                                                                                                                                       |
+| GitHub (NFR-004)   | One counter in the only file that calls GitHub. On a repository with very large runs, a second list in the same minute can reach the limit, and the error says when to try again. After that wait, the call has room for all its requests.                                                                                                                                                              |
 | Eval run (NFR-005) | The estimate, `--yes` and the stop described above.                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Checks against CLAUDE.md
