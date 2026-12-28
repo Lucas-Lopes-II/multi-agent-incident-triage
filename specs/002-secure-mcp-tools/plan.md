@@ -288,7 +288,7 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   letters, combining marks or digits outside ASCII, such as `josé@example.com` or
   `max@bücher.de`. _Why marks:_ macOS and some tools write `é` as `e` and a combining accent, and
   with letters alone that address would not match at all. Other forms of the at sign are known
-  misses (spec 001, Clarifications).
+  misses (spec 001, Clarifications), except `＠` and `﹫` ("Rare forms", below).
 - **The value after `::add-mask::`** is a secret on any line where it appears, such as a `set -x`
   trace or a step header that shows the script. Its marker is a new kind, `masked-value`, and a
   value with a kind of its own, such as a GitHub token, keeps that kind and counts once.
@@ -403,9 +403,82 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - Refused: a search by hashes with no limit, which is long, hard to review, and took a text for a
     value that it was not in a log written for that; one regular expression with every value, which
     ran out of memory; and a limit that ignores the other values, which leaks in silence.
-  - T25k covers what JSON escapes still hide from this rule: a value with escapes inside it, on
-    either line, a value with a written `\n` right after it, and the base64 lines of a private key
-    that is written on one line with `\n`.
+- **Where a value ends, when more text follows it** (T25k, settled on 2026-12-28). One compact JSON
+  line, such as `{"msg":"using token=<value>","level":"info"}`, left its value visible on every other
+  line, because the hidden text was `<value>","level":"info"}`.
+  - **The next JSON field.** An unquoted value also ends before a quote that is followed by a comma
+    and then a quote, `{` or `[`, with or without closing `}` and `]` before the comma. The quotes
+    can be escaped, as in JSON inside JSON. It ends there on its own line too, so
+    `{"cmd":"deploy --password=<value>","password":"b <value>"}` hides both, and the fields after it
+    stay visible, as they do after a quoted value. Accepted: a password that itself holds `","`
+    shows its end. Refused: cutting only for the other lines, which leaves the second secret of that
+    example visible. An item that is not in quotes, as in `["--token=<value>",5]`, is a known miss.
+  - **A written line break or tab:** `\n`, `\r` or `\t`, also as `\u000a`, `\u000d` or `\u0009`, after
+    any number of backslashes, as in `{"log":"DB_PASSWORD=<value>\nDone"}`. The long and the short
+    form both count, as for `&`, because a password can really hold a backslash and an `n`. This
+    holds in quotes (`"token":"<value>\n"`) and after an unquoted `::add-mask::` too. Accepted:
+    `D:\builds\nightly` also hides `D:\builds` elsewhere. On its own line, the value is hidden as
+    far as today.
+  - The short form follows the rules of a plain line that ends there, so
+    `token: ConnectionError:\nrefused` doesn't hide `ConnectionError:` on every line.
+  - Of a quoted value with several written lines, only the first one counts. The others are a known
+    miss, because a whole Kubernetes file in quotes would hide `kind: Secret` on every line.
+  - **A private key on one line** gives its base64 lines when written line breaks or spaces separate
+    them, as in a service account file or after `echo $KEY`. `BEGIN` and `END` must be on that line. A
+    body with no separator has no lines to count, and a key whose every line is wrapped in its own
+    JSON object is a known miss.
+  - The search for the next field stays linear: a first pattern took 52.7 s for 200 KB of
+    backslashes. 50 MB of quotes, commas, brackets or backslashes end in under 20 seconds.
+- **Escapes inside a value** (T25n, settled on 2026-12-28). `ab&cd…` and `ab\u0026cd…` are the same
+  secret, whichever line has the escape.
+  - **What counts:** `\uXXXX` for any character, with hex digits in either case and a character
+    outside the basic plane as its two halves, and `\"`, `\'`, `\/` and `\\`. Not `\b` or `\f`. An
+    invisible character written as text (`\u200b`) stays a known miss, and so does a form that is
+    not JSON, such as `\x26`, `\u{26}` or `&amp;`.
+  - **Two texts are compared as they are read:** each escape becomes its character, and the other
+    backslashes don't count. _Why:_ `\\\"` is a quote in JSON inside JSON, or a backslash and a quote
+    in plain JSON, and nothing in the line says which. This also finds what `printf %q` writes
+    (`\&`). In 59,000 pairs of generated passwords of 12 to 20 characters, each in two of nine
+    writings, 28,025 were visible before, 201 when a run of backslashes counted as one, and 3 this
+    way. Accepted: `ab\cd…` also hides `abcd…`, and a backslash at either end of a copy can stay
+    visible.
+  - **A value is also searched as it is written,** as before. Without this, 167 of those pairs that
+    were hidden became visible.
+  - **The 8 characters** are counted on each form by itself: the written one as before, and the read
+    one without its backslashes. A password of 8 or 9 characters with a real backslash is a known
+    miss when it is written another way elsewhere.
+  - **What is left out** (a plain word, "no value", a name, a reference) is decided on the read form.
+    Otherwise `"p\u006fstgres"` would hide `postgres` on every line.
+  - One marker covers the whole copy with its escapes, and it counts once, with the kind that the
+    rule above gives. An escape next to the copy, such as a closing `\"`, stays. The time at the start
+    of a line and a marker are recognized only as they are written, and a copy never crosses a real
+    line break.
+  - Escapes inside the base64 of a private key count: `\/`, `\u002B` and `\u003d`.
+  - **Time:** a 50 MB log in Docker's JSON, with a new escaped secret on each line, gets an answer.
+    A prototype took 6.3 to 8.2 s and 1 GB for it, against 5 s and 0.76 GB before. The worst log still
+    ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
+    text took up to 23.1 s, so only a value with a backslash may need the second one.
+- **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
+  - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
+  - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break
+    (`{"password":"\"&<value>"}`): a value is empty only between two equal quotes;
+  - the value of an option after an empty setting (`DB_PASSWORD= --api_key <value>`). A short flag
+    there is still a known miss;
+  - the mask command as the runner reads it: its name ends at the first space, and the rest up to
+    `::` or `]` is ignored (`::add-mask ::<value>`, `::add-mask name=x::<value>`, `##[add-mask ]<value>`);
+  - the rest of the line when the masked text holds `%s` (`printf '::add-mask::%s\n' <value>`), only
+    on that line;
+  - a quoted value that starts with a known token and goes on (`"password": "<token> and <value>"`),
+    only on that line: a marker is the whole value only when the quote closes after it;
+  - a header in separate fields whose value is a list
+    (`{"name":"Authorization","value":["Bearer <value>"]}`), with the kind `secret-variable`;
+  - the quoted items of a list that starts with words in brackets (`tokens: [ [Error: boom], '<value>' ]`).
+    The words stay visible, and so does Terraform's `(known after apply)`.
+  - A known token alone after `Authorization:`, or as the user of a URL with no password, is one marker
+    of its own kind, counted once. It was a marker inside a marker, `[[REDACTED:authorization-header]`,
+    counted twice, and one test held that form.
+  - Known misses: a password that starts with two apostrophes, after `printf %q` and .NET's encoding,
+    and the text after a known token in an `Authorization` header, which is usually normal text.
 
 ### Results
 
