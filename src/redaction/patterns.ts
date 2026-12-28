@@ -158,6 +158,9 @@ const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
   String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
 
+/** The value that a text starts with, up to its closing quote when it has quotes of its own. */
+export const FIRST_VALUE = new RegExp(`^${VALUE}`, 'i');
+
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
 
 // What comes between a name and its value. "::" is not a separator, because it joins the parts of

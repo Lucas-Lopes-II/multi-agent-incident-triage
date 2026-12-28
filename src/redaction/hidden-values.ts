@@ -2,6 +2,7 @@ import type { Count, Place } from './find-values.ts';
 import {
   AUTH_SCHEME,
   EQUALS,
+  FIRST_VALUE,
   NO_VALUE,
   nextSecret,
   QUOTE,
@@ -260,6 +261,10 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   const items = itemsOf(log, { ...place, start });
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
+  // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
+  const own = inQuotes ? FIRST_VALUE.exec(hidden)?.[0] : undefined;
+  if (own && own.length < hidden.length)
+    return [place, { ...place, end: place.start + own.length }, ...items];
   // The first word of an object is often one of its names.
   const isObject = /^[{[(]\S*["',:=]/.test(value);
   if (inQuotes || !/\s/.test(value) || isObject || isPhrase(value))
