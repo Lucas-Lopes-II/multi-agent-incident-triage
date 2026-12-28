@@ -204,8 +204,9 @@ describe('list_failed_runs', () => {
   });
 
   it('says that a run is from a fork, and never whose, outside the untrusted fields', async () => {
-    const fork = { id: 2, full_name: 'jane-doe/widgets' };
-    const { list } = await setup({
+    const owner = { login: 'jane-doe' };
+    const fork = { id: 2, full_name: 'jane-doe/widgets', owner };
+    const { list, records } = await setup({
       failure: [run(2, { head_repository: fork }), run(1)],
     });
     const { data } = await list();
@@ -214,7 +215,14 @@ describe('list_failed_runs', () => {
       { id: 1, fromFork: false },
     ]);
     expect(data.runsMayBeMissing).toBe(false);
-    expect(JSON.stringify(data)).not.toContain('jane-doe');
+    // Nor in the error of an answer that can't be read, or in the record of either call.
+    const malformed = { head_repository: { ...fork, id: 'x' } };
+    const failing = await setup({ failure: [run(1, malformed)] });
+    const refused = await failing.list();
+    expect(refused.data).toMatchObject({ error: { code: 'unexpected-runs' } });
+    const all = [data, refused.result, records, failing.records];
+    expect(JSON.stringify(all).match(/tool.call.finished/g)).toHaveLength(2);
+    expect(JSON.stringify(all)).not.toContain('jane-doe');
   });
 
   it('gives an empty list for a branch full of fork runs, and says that runs may be missing', async () => {
@@ -329,6 +337,25 @@ describe('list_failed_runs', () => {
 
   describe('to fit the size limit', () => {
     const newestFirst = Array.from({ length: 10 }, (_, i) => 10 - i);
+
+    it('says that runs were left out and that others may be missing, both at once', async () => {
+      const wide = '\u001c'.repeat(200);
+      const { list } = await setup({
+        // A full list, with 9 own runs that don't fit together.
+        failure: Array.from({ length: 100 }, (_, i) =>
+          run(100 - i, {
+            head_repository: { id: i < 91 ? 2 : 1 },
+            head_branch: wide,
+            event: wide,
+            created_at: '2026-12-20T10:00:00Z',
+          }),
+        ),
+        workflows: { 7: wide },
+      });
+      const { data } = await list({ branch: 'main' });
+      expect(data).toMatchObject({ runsLeftOut: true, runsMayBeMissing: true });
+      expect(data.runs?.[0]?.id).toBe(9);
+    });
 
     it('keeps 10 runs of 100 failed jobs, each with some of its first ones', async () => {
       const long = (id: number) => `job ${String(id)} ${'x'.repeat(140)}`;

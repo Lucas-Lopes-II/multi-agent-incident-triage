@@ -445,6 +445,23 @@ describe('readFailedRuns', () => {
     }
   });
 
+  it('asks nothing about the runs of forks on a branch, and sends 52 requests at most', async () => {
+    const { runs, urls } = await readRuns({
+      branch: 'main',
+      // Forks have the odd ids, each newer than an own run, and every run has its own workflow.
+      failure: Array.from({ length: 20 }, (_, i) =>
+        run(39 - i, { workflow_id: 39 - i, ...(i % 2 === 0 ? fork : {}) }),
+      ),
+      jobs: jobsOfRun,
+    });
+
+    const ofFork = /\/(runs|workflows)\/\d[13579](\/|$)/;
+    expect(urls.filter((url) => ofFork.test(url))).toEqual([]);
+    expect(urls).toHaveLength(52);
+    const own = [38, 36, 34, 32, 30, 28, 26, 24, 22, 20];
+    expect(runs.map((item) => item.id)).toEqual(own);
+  });
+
   it.each([
     [30, 30, false],
     [100, 100, false],
