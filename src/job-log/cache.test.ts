@@ -119,6 +119,28 @@ describe('createLogCache', () => {
     },
   );
 
+  it('FR-012, FR-008: keeps a refused log when other logs are dropped, and only for its repository', async () => {
+    const calls: string[] = [];
+    const cache = createLogCache({
+      maxBytes: 25, // room for two logs of 10 bytes
+      load(repository, jobId) {
+        calls.push(`${repository}#${String(jobId)}`);
+        return jobId === 1
+          ? Promise.reject(new JobLogError('redaction-failed'))
+          : Promise.resolve(redactLog('x'.repeat(10)));
+      },
+    });
+    const refused = () => cache.get('acme/widgets', 1).catch(() => 'refused');
+    await refused();
+    for (const id of [2, 3, 4]) await cache.get('acme/widgets', id);
+    calls.length = 0;
+
+    expect(await refused()).toBe('refused');
+    expect(calls).toEqual([]);
+    await cache.get('acme/toolkit', 1).catch(() => undefined);
+    expect(calls).toEqual(['acme/toolkit#1']);
+  });
+
   // The first one is GitHub's log over 50 MB, with the same code as a log that redaction refuses.
   it.each([
     new GithubRequestError('log-too-large'),

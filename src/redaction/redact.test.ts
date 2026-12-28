@@ -1432,6 +1432,17 @@ describe('redact: a text over 100 MB', () => {
     60_000,
   );
 
+  it('spec 002, FR-011: does not count the part of the text that a step has not read yet', () => {
+    // The markers of the first key are longer than its lines, while the second key is still to come.
+    const [begin = ''] = fakeSecrets.privateKeyLines();
+    const end = begin.replace('BEGIN', 'END');
+    const keys = `${begin}${'\nx'.repeat(10)}\n${end}\n${begin}\n`;
+    const text = keys + 'é'.repeat((MAX_BYTES - keys.length) / 2);
+
+    const lines = Array<string>(14).fill(marker('private-key'));
+    expect(outcomeOf(text)).toBe(lines.join('\n').length);
+  }, 60_000);
+
   it('spec 002, FR-011: refuses a text that only one step makes too large', () => {
     // The passwords of the URLs are hidden first, and then the whole value that holds them.
     const urls = 'a://b:c@d '.repeat(4_000_000);
