@@ -141,12 +141,13 @@ describe('security: errors from GitHub', () => {
       () => clock.ms,
     );
     const repository = 'acme/widgets';
+    const readLog = (jobId: number) => ({
+      name: 'read_job_log',
+      arguments: { repository, jobId },
+    });
     // A new log every second for 30 seconds: 60 requests, 2 for each log.
     for (let jobId = 1; jobId <= 30; jobId += 1) {
-      const page = await server.client.callTool({
-        name: 'read_job_log',
-        arguments: { repository, jobId },
-      });
+      const page = await server.client.callTool(readLog(jobId));
       expect(page.isError, `job ${String(jobId)}`).not.toBe(true);
       clock.ms += 1000;
     }
@@ -160,6 +161,9 @@ describe('security: errors from GitHub', () => {
       retryAfterSeconds: 55,
     });
     expectNoLeak(refused, server);
+    // The minute is still full, and a log that the session keeps needs no request (FR-012).
+    const kept = await server.client.callTool(readLog(1));
+    expect(kept.structuredContent).toMatchObject({ jobId: 1, totalLines: 1 });
     clock.ms += 55_000;
     const listed = await server.client.callTool(list);
     expect(listed.structuredContent).toMatchObject({ runs: [{ id: 1 }] });

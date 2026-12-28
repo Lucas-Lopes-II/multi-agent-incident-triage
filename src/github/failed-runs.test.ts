@@ -744,6 +744,15 @@ describe('readFailedRuns', () => {
       { failure: 'unexpected-runs' },
       22,
     ],
+    [
+      'a page of jobs has another shape',
+      {
+        jobs: (id) =>
+          id === 10 ? [{ ...job(1, 'failure'), id: '1' }] : jobsOfRun(id),
+      },
+      { failure: 'unexpected-runs' },
+      22,
+    ],
     ['our own limit is met', minuteWith(41), { failure: 'request-limit' }, 19],
     [
       'the branch of a run cannot be redacted',
