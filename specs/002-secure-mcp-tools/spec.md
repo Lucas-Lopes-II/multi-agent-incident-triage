@@ -102,11 +102,15 @@ Every tool takes the repository as `owner/name`.
 - FR-004 — `list_failed_runs` SHALL return up to 10 of the most recent workflow runs of the
   repository that failed or timed out, optionally on one branch. On a branch, only the
   repository's own runs count: GitHub's branch filter also returns the runs of pull requests
-  from forks whose own branch has that name (checked on 2026-12-25), and those SHALL be left
-  out. Without a branch, each run SHALL say whether it comes from a fork, without the fork's
-  name (GR-006). Each run has its id, workflow name, branch, short commit id, event, time, and
-  its failed jobs, each with its id, name and failed step. A job that GitHub stopped at its own
-  time limit counts as cancelled there, so it is
+  from forks whose own branch has that name (checked on 2026-12-28), and those SHALL be left
+  out, also when the fork no longer exists. IF the tool read as many runs as it can of one kind,
+  failed or timed out, and fewer than 10 of them were the repository's own, THEN the result SHALL
+  say that failed runs of the branch may be missing, also when it lists none. Each run SHALL say
+  whether it comes from another repository, such as a fork, without that repository's name
+  (GR-006). The tool's description SHALL say what a branch leaves out, how a run says that it comes
+  from another repository, and that runs of the branch may be missing. Each run has its id,
+  workflow name, branch, short commit id, event, time, and its failed jobs, each with its id, name
+  and failed step. A job that GitHub stopped at its own time limit counts as cancelled there, so it is
   not among the failed jobs, and a run that only has such jobs is not listed. The tool's
   description SHALL say so. The branch, when given, has 1 to 255 characters (FR-003). IF jobs are
   left out of a run, because it has more than the tool reads or to fit the size limit (NFR-003),
@@ -458,6 +462,13 @@ No real repository, token or log is used.
   server, whose "try again later" can never help here, and a limit on the last text alone, although
   it would accept a log that only one step makes too large. Only a log made for it has that shape.
   Spec 001's command stops at the same limit (its FR-002).
+- 2026-12-28 — _What does a caller get when forks fill the list of a branch?_ The repository's own
+  runs that were read, and a note that others may be missing (FR-004). So a branch can still get an
+  empty list, and anyone who can open a pull request from a fork can cause it, but the result never
+  looks like a branch where nothing failed. Refused: reading more pages, which costs time and
+  requests that the call doesn't have (NFR-001, NFR-004), and the note that runs were left out to
+  fit the size limit, because those are certainly missing and these may not be. A run whose fork was
+  deleted counts as a fork's.
 
 ## Open questions
 
