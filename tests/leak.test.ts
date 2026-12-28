@@ -113,14 +113,17 @@ const plants: Record<SecretKind, () => Plant> = {
     const password = fakeSecrets.password();
     const apiKey = fakeSecrets.password();
     const awsSecret = fakeSecrets.awsSecretKey();
+    const token = fakeSecrets.password();
     return {
       lines: [
         `DB_PASSWORD=${password}`,
         `{ "api_key": "${apiKey}" }`,
         `AWS_SECRET_ACCESS_KEY: ${awsSecret}`,
+        `{"msg":"using token=${token}","level":"info"}`,
+        `curl -u deploy:${token} https://registry.example.com/v2/`,
       ],
-      secrets: [password, apiKey, awsSecret],
-      count: 3,
+      secrets: [password, apiKey, awsSecret, token],
+      count: 5,
     };
   },
   email: () => {

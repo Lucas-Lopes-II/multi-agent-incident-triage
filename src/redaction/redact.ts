@@ -2,6 +2,7 @@ import { splitLines } from '../context/select.ts';
 import { countTo, findValues, type Place } from './find-values.ts';
 import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
+  nextSecret,
   SECRET_PATTERNS,
   type SecretKind,
   type SecretPattern,
@@ -190,10 +191,10 @@ function replaceSecrets(
 
   // Not matchAll, which builds the pattern again on each call.
   regex.lastIndex = 0;
-  for (let match = regex.exec(text); match; match = regex.exec(text)) {
-    const secret = match.groups?.secret ?? match[0];
-    const secretEnd = regex.lastIndex;
-    const secretStart = secretEnd - secret.length;
+  let found = nextSecret(regex, text);
+  for (; found; found = nextSecret(regex, text)) {
+    const { start: secretStart, end: secretEnd, quoted } = found;
+    const secret = text.slice(secretStart, secretEnd);
 
     let earlier = before.replacements[next];
     while (earlier && endOf(earlier) <= secretStart) {
@@ -219,7 +220,6 @@ function replaceSecrets(
     output.add(shown);
     end = to;
     const start = from + shiftBefore;
-    const quoted = match.groups?.quote !== undefined;
     const replacement = { start, end: to + shift, kind, shown, quoted };
     added.push(replacement);
     replacements.push(replacement);

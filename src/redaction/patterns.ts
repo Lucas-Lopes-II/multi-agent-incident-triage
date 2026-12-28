@@ -15,8 +15,11 @@ export type SecretPattern = {
   /**
    * What to find. When the secret is only recognizable by its context (a header name, a
    * variable name), a named group `secret` marks the part to replace, and the rest stays. The
-   * group is always the end of the match, because its position is counted from there. The flag `g`
-   * is needed too: the search goes on from the end of each match.
+   * group is always the end of the match, because its position is counted from there. A value
+   * without quotes ends where `nextSecret` says, so only its first character is matched, in the
+   * group `word`, or in `line` when it can go on to the end of the line. In the group `url`, the
+   * match can go on after the password. The flag `g` is needed too: the search goes on from the end
+   * of each secret.
    */
   regex: RegExp;
 };
@@ -41,7 +44,7 @@ const SLASH = String.raw`\\*\/`;
 // The end of a value: closing quotes and brackets, then a space (real, or written as \n, \r or
 // \t), the end of the log or the next field. A lone comma is not an end, because a password can
 // hold one.
-const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|&|\\+u0026)`;
+const VALUE_END = String.raw`(?:\\+[nrt]|${ESCAPED_QUOTE}|[\\"'\])}]){0,8}(?:[,;]?(?:\s|$|\\+[nrt])|,${QUOTE}|(?<=["'27][\]}]{0,8}),[[{]|&|\\+u0026)`;
 
 export const AUTH_SCHEME = '(?:bearer|basic|token|digest)';
 
@@ -148,14 +151,11 @@ const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u002
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
-// line when the quote never closes. An unquoted one ends at the next space, unless it opens a
-// bracket or names another value, as in credentials: {"api_key": "…"}: then the secret is further
-// on, and the rest of the line goes too. "Bearer" or "Basic" goes together with the value after it.
+// line when the quote never closes. "Bearer" or "Basic" goes together with the value after it.
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)` +
-  String.raw`|(?:[{[(]|\S*(?:[:=>{[(]|\\u003[de])(?=[ \t])|\S+(?=[ \t]+${COLON_OR_EQUALS}))[^\r\n]*|\S+)`;
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
 
 const SECRET_VALUE = String.raw`${NOT_ONLY_A_MARKER}${NOT_A_VALUE}(?<secret>${VALUE})`;
 
@@ -328,7 +328,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // Authorization: Bearer …, and Go's map[Authorization:[Bearer …]]
     regex: new RegExp(
-      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*(?:\[[ \t]*)?(?!${QUOTE}|\[)${AUTH_SECRET_START}(?<secret>[^\r\n]+)`,
+      String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*(?:\[[ \t]*)?(?!${QUOTE}|\[)${AUTH_SECRET_START}(?<secret>(?<line>[^\r\n]))`,
       'gi',
     ),
   },
@@ -343,7 +343,7 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     // escape "@" and "/". Stopping at "://" also keeps many URLs in one word from being rescanned.
     regex: new RegExp(
       String.raw`:${SLASH}${SLASH}(?<=[a-z][a-z0-9+._-]*:${SLASH}${SLASH})[^\s:\/]*:${NOT_A_WEB_PORT}${NOT_A_PORT_IN_JSON}` +
-        String.raw`(?<secret>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)(?=@)`,
+        String.raw`(?<url>${NOT_A_MARKER}(?!@)[^\s:]*(?::(?!${SLASH}${SLASH})[^\s:]*)*)(?=@)`,
       'gi',
     ),
   },
@@ -412,11 +412,69 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'masked-value',
     // Any other value, up to the closing quote, the next command or else the end of the line. It comes
     // after the patterns above, which need the text around it: https://user:password::add-mask::@host.
-    // Without an open quote, \k<quote> is empty, and the first command of a line hides the others.
+    // Without an open quote, the first command of a line hides the others.
     regex: new RegExp(
-      String.raw`${MASK_COMMAND}(?:${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}|${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END}))` +
-        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?:(?=${CLOSING_QUOTE}|${MASK_COMMAND})|${UNCLEAR_QUOTE})|[^\r\n]+)`,
+      String.raw`${MASK_COMMAND}(?:${NO_OPEN_QUOTE}(?!${KEPT_MASKED_VALUE}${LINE_END})(?<line>[^\r\n])|${OPEN_QUOTE}${NOT_KEPT_IN_QUOTES}` +
+        String.raw`(?<secret>\k<quote>[^\r\n]+|[^\r\n]+?(?:(?=${CLOSING_QUOTE}|${MASK_COMMAND})|${UNCLEAR_QUOTE})|[^\r\n]+))`,
       'gi',
     ),
   },
 ];
+
+// What to look for in a value without quotes: a quote with the next field of a compact JSON line after
+// it, as in {"msg":"token=value","level":"info"}, and one that opens inside the value. A quote after a
+// letter, as in it's, opens nothing. The groups have no names, which would take more time.
+const QUOTE_IN_VALUE =
+  String.raw`(?<!\\)(?:(${QUOTE})(?=[\]}]*,(?:${QUOTE}|[[{]))` +
+  String.raw`|(?:(?<![a-z0-9])|(?<=\bb)|${AFTER_ESCAPE})(${QUOTE}))`;
+const END_OF_WORD = new RegExp(String.raw`${QUOTE_IN_VALUE}|\s`, 'gi');
+const END_OF_LINE = new RegExp(String.raw`${QUOTE_IN_VALUE}|[\r\n]`, 'gi');
+// A word that names another value, as in credentials: api_key = value.
+const GOES_ON = new RegExp(
+  String.raw`(?<=[:=>{[(]|\\u003[de])[ \t]|[ \t]+${COLON_OR_EQUALS}`,
+  'iy',
+);
+
+/**
+ * Finds the next secret of a pattern, from its `lastIndex`, which is then the end of the secret.
+ * Where a value without quotes ends is not in the patterns: they would read a line with many fields
+ * again from each of its values, in time that grows with its square.
+ */
+export function nextSecret(regex: RegExp, text: string) {
+  const match = regex.exec(text);
+  if (!match) return;
+  const { secret, quote, word, line, url } = match.groups ?? {};
+  const start = regex.lastIndex - (secret ?? line ?? url ?? match[0]).length;
+  if (word ?? line)
+    regex.lastIndex = endOfUnquoted(text, regex.lastIndex - 1, !line);
+  if (url) {
+    // The last "@" before the next field, as in {"url":"https://x:value@host","by":"me@host"}.
+    const field = endOfUnquoted(url, 0, false);
+    const at = field < url.length ? url.lastIndexOf('@', field) : 0;
+    if (at > 0) regex.lastIndex = start + at;
+  }
+  return { start, end: regex.lastIndex, quoted: quote !== undefined };
+}
+
+/**
+ * A word ends at the next space, unless it opens a bracket or names another value: then the secret is
+ * further on, and the rest of the line goes too. Both end before the next field of a JSON line, but
+ * not at a quote like one that opened inside them, as in tokens: ["value","value"].
+ */
+function endOfUnquoted(text: string, start: number, isWord: boolean): number {
+  let inside: Set<string> | undefined;
+  let end =
+    isWord && !/[{[(]/.test(text.charAt(start)) ? END_OF_WORD : END_OF_LINE;
+  end.lastIndex = start;
+  for (let match = end.exec(text); match; match = end.exec(text)) {
+    const [, field, opening] = match;
+    if (field && !inside?.has(field)) return match.index;
+    if (opening) (inside ??= new Set()).add(opening);
+    if (field ?? opening) continue;
+    GOES_ON.lastIndex = match.index;
+    if (end === END_OF_LINE || !GOES_ON.test(text)) return match.index;
+    end = END_OF_LINE;
+    end.lastIndex = match.index;
+  }
+  return text.length;
+}

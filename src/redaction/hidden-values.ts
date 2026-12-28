@@ -3,6 +3,7 @@ import {
   AUTH_SCHEME,
   EQUALS,
   NO_VALUE,
+  nextSecret,
   QUOTE,
   SECRET_NAME_OR_PASS,
   SECRET_PATTERNS,
@@ -14,11 +15,16 @@ type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
 const STEPS_PER_FORM = 50;
+/** For a header inside a hidden text, whose credential takes longer to find. */
+const STEPS_PER_HEADER = 500;
 /** For each value. A log with too many of them must end at the limit before the search, which is slow. */
 const STEPS_PER_VALUE = 300;
 /** To look inside a hidden text, and for each match, item or bracket there. */
 const STEPS_PER_MATCH = 40;
-/** For each character that was already read, inside the match around it, or that is cut off an end. */
+/**
+ * For each character that was already read, inside the match around it, that is cut off an end, or of a
+ * value without quotes inside a hidden text.
+ */
 const STEPS_PER_CHARACTER = 10;
 
 /** Inside a longer quote that never closes, only the first such quote has its secrets searched. */
@@ -87,7 +93,12 @@ const UNKNOWN_SCHEME = /^[^\s"'\\]+[ \t]+(?=\S+\s*$|[^\s"'\\]+["'\\])/;
 // The base64 lines of a key, without the time before them.
 const KEY_LINE =
   /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z)?[ \t]*(?<secret>[A-Za-z0-9+/]{8}[A-Za-z0-9+/]*={0,2})(?=[ \t]*$)/gm;
+// The same lines in a key that is written on one line, with \n or spaces between them.
+const KEY_LINE_IN_LINE =
+  /(?<=\s|\\(?:[nrt]|u000[ad9]))(?<secret>[a-z0-9+/]{8}[a-z0-9+/]*={0,2})(?=\s|\\+(?:[nrt]|u000[ad9]))/gi;
 const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
+// A line break or a tab that is written as text.
+const WRITTEN_BREAK = /(?<!\\)\\+(?:[nrt]|u000[aAdD9])/;
 
 // The secrets that only the text around them shows, in the order in which their patterns run.
 const INSIDE = SECRET_PATTERNS.filter(({ kind }) =>
@@ -118,7 +129,7 @@ export function valuesOf(
       if (end - start < MIN_LENGTH) continue;
       const { kind, quoted } = place;
       // Someone declared the whole text after ::add-mask:: a secret, and not each part of it.
-      const isMasked = part === place && kind === 'masked-value';
+      const isMasked = kind === 'masked-value' && part.start === place.start;
       addForms(text, { start, end, kind }, isMasked, values, count);
       if (isMasked && !quoted) continue;
       // The value can end earlier: at "&", or at the first "@" of a URL.
@@ -141,23 +152,49 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
   if (place.kind === 'private-key') {
     // The rest of a log after a key that is cut off can have a whole key in it.
     const start = place.start + hidden.lastIndexOf('-----BEGIN ');
-    const lines = matchesIn(log, { ...place, start }, KEY_LINE);
+    const isOneLine = !/[\r\n]/.test(log.text.slice(start, place.end));
+    const line = isOneLine ? KEY_LINE_IN_LINE : KEY_LINE;
+    const lines = matchesIn(log, { ...place, start }, line);
     return KEY_END.test(hidden) ? [...lines] : [];
   }
-  const parts = [valuesIn(log, place)];
+  // Not flat() or push(...), because one is slow and the other fails on a long list.
+  const parts = valuesIn(log, place);
   for (const { kind, regex } of SIGN.test(hidden) ? INSIDE : []) {
     for (const match of matchesIn(log, { ...place, kind }, regex)) {
       const values = valuesIn(log, match);
       // The items of a list inside a text are enough, without the list.
-      const isList = kind === 'secret-variable' && values.length > 1;
-      parts.push(values.filter((value) => !isList || value !== match));
+      const isList =
+        kind === 'secret-variable' &&
+        values.some(({ start }) => start !== match.start);
+      for (const value of values)
+        if (!isList || value !== match) parts.push(value);
     }
   }
-  return parts.flat();
+  return parts;
 }
 
 /** The values of one secret, without the secrets that have a name of their own inside it. */
 function valuesIn(log: Log, place: HiddenPlace): Place[] {
+  const values = valuesInPart(log, place);
+  const line = firstLineOf(log, place);
+  return line ? [...values, ...valuesInPart(log, line)] : values;
+}
+
+/**
+ * The part of a value before its first written line break or tab, which counts like a line that ends
+ * there. So the phrase of token: Error:\nrefused doesn't count.
+ */
+function firstLineOf({ text }: Log, place: HiddenPlace) {
+  const { start, end, kind } = place;
+  const hidden = text.slice(start, end);
+  const length = hidden.includes('\\') ? hidden.search(WRITTEN_BREAK) : 0;
+  if (length < MIN_LENGTH) return;
+  const isText = startsWithQuote(hidden) || kind === 'masked-value';
+  if (!isText && isPhrase(`${hidden.slice(0, length)} `)) return;
+  return { ...place, end: start + length };
+}
+
+function valuesInPart(log: Log, place: HiddenPlace): Place[] {
   if (place.kind === 'authorization-header') return credentialsOf(log, place);
   if (place.kind === 'masked-value') return [place, ...itemsOf(log, place)];
   if (place.kind !== 'secret-variable') return [place];
@@ -172,25 +209,33 @@ const textBefore = ({ text }: Log, start: number) =>
 /** The matches of a pattern in a place, also those inside the secret of another match. */
 function* matchesIn(log: Log, place: Place, regex: RegExp) {
   const { start, kind } = place;
+  const isKey = kind === 'private-key';
   const part = log.text.slice(start, place.end);
+  const steps =
+    kind === 'authorization-header' ? STEPS_PER_HEADER : STEPS_PER_MATCH;
   let read = start;
   // Not matchAll, which builds the pattern again: over a million places come through here. So nothing
   // may use the same pattern between two matches.
   regex.lastIndex = 0;
-  for (let match = regex.exec(part); match; match = regex.exec(part)) {
-    const { secret = '', quote } = match.groups ?? {};
-    const { length } = secret;
-    const quoted = quote !== undefined;
-    const end = start + regex.lastIndex;
+  let found = nextSecret(regex, part);
+  for (; found; found = nextSecret(regex, part)) {
+    const { quoted } = found;
+    const length = found.end - found.start;
+    const end = start + found.end;
     const readAgain = Math.max(0, Math.min(read, end) - (end - length));
-    log.count(STEPS_PER_MATCH + STEPS_PER_CHARACTER * readAgain);
+    // The end of a value without quotes takes a search of its own.
+    const searched = quoted || isKey ? 0 : length;
+    log.count(steps + STEPS_PER_CHARACTER * (readAgain + searched));
     // Quotes that never close end at the same place, and each one is read up to there.
     const isOpen = quoted && end === read && length > MAX_OPEN_QUOTE;
     read = Math.max(read, end);
     if (length >= MIN_LENGTH) yield { start: end - length, end, kind, quoted };
-    if (regex !== KEY_LINE && !isOpen) regex.lastIndex -= length;
+    if (!isKey && !isOpen) regex.lastIndex -= length;
   }
 }
+
+const startsWithQuote = (hidden: string) =>
+  FIRST_QUOTE.exec(hidden)?.[0] !== '';
 
 const isPhrase = (value: string) =>
   PHRASE.test(value) || PHRASE_IN_BRACKETS.test(value);
@@ -202,12 +247,16 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   const start = place.start + before;
   if (!place.quoted && isPhrase(value)) return [];
   const items = itemsOf(log, { ...place, start });
+  // The quote can also open before the name, as in "token=value was refused".
+  const inQuotes = place.quoted && startsWithQuote(hidden);
   // The first word of an object is often one of its names.
-  if (place.quoted || !/\s/.test(value) || /^[{[(]\S*["',:=]/.test(value))
+  const isObject = /^[{[(]\S*["',:=]/.test(value);
+  if (inQuotes || !/\s/.test(value) || isObject || isPhrase(value))
     return [place, ...items];
-  if (NAME_FIRST.test(value)) return items;
+  const whole = place.quoted ? [place] : [];
+  if (NAME_FIRST.test(value)) return [...whole, ...items];
   const word = FIRST_WORD.exec(value)?.[0] ?? '';
-  return [{ ...place, end: start + word.length }, ...items];
+  return [...whole, { ...place, end: start + word.length }, ...items];
 }
 
 /** The items of a list, without those of its objects, where only the name of a value makes it a secret. */
