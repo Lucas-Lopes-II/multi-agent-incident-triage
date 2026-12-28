@@ -39,9 +39,15 @@ What changed for people who use this project, newest first. The format follows
   questions, a typical cost and the spending limit. With `--yes`, it asks each question and writes
   every answer, call and cost to a new file in `evals/002-secure-mcp-tools/results/`, and it fails
   when a score misses its minimum or the run stopped at the spending limit.
+- The MCP server refuses a log with `log-too-large` when hiding its secrets makes it larger than
+  100 MB, and with `redaction-failed` when its secrets can't be hidden. It gives the same error for
+  the rest of the session, without another download. Before, both could end in `internal-error`.
 
 ### Changed
 
+- The explainer stops when hiding the secrets of a log makes it larger than 100 MB, also with
+  `--preview`, and asks for a shorter part of the log. Before, it went on, or failed with an error
+  that didn't say why.
 - The explainer, and so `explain_job`, never sends a refused request again, and a refusal costs one
   call. Any other retry waits 0.5 seconds first, or as long as the model's API asks, up to 10
   seconds. When the API asks for longer or says not to retry, the run stops. The explainer's error

@@ -216,6 +216,16 @@ describe('loadJobLog', () => {
     expect((error as JobLogError).failure).toBe('log-empty');
   });
 
+  it('GR-001: the error of a log that redaction refuses has no cause, which holds the log', async () => {
+    const long = 'Q'.repeat(60_000);
+    const { client } = setup(`pwd=QQQQQQQQ\npwd=${long}\n${long}${long}`);
+
+    const error = await failureOf(loadJobLog(client, 'acme/widgets', 42));
+
+    expect((error as JobLogError).failure).toBe('redaction-failed');
+    expect(error).not.toHaveProperty('cause');
+  }, 30_000);
+
   it('lets a GitHub failure through, such as an expired log', async () => {
     const github = createFakeGithub({
       answer(request) {

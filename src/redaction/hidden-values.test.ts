@@ -223,6 +223,15 @@ describe('redact: a value hidden once is hidden on every line', () => {
     });
   });
 
+  it('GR-001: two copies side by side keep a marker each, and both count', () => {
+    const { text, counts } = redact(
+      `password=${first}\npassword=${second}\n${first}${second}`,
+    );
+
+    expect(text.split('\n')[2]).toBe('[REDACTED:secret-variable]'.repeat(2));
+    expect(counts).toEqual({ 'secret-variable': 4 });
+  });
+
   it('GR-001: a copy that a pattern hides in part gets one marker, counted once', () => {
     const [value, other] = [`Sup3r ${first}`, `ab${second} -----`];
     const log = [

@@ -1,7 +1,11 @@
 import { JobAnswer } from '../github/answers.ts';
 import { GithubRequestError, type GithubClient } from '../github/client.ts';
 import { decodeLog, LogInputError } from '../input/read-log.ts';
-import { redactLog, type RedactedLog } from '../redaction/redact.ts';
+import {
+  RedactionError,
+  redactLog,
+  type RedactedLog,
+} from '../redaction/redact.ts';
 
 export type JobLogFailure =
   | 'job-not-found'
@@ -9,7 +13,9 @@ export type JobLogFailure =
   | 'log-missing'
   | 'unexpected-answer'
   | 'log-not-text'
-  | 'log-empty';
+  | 'log-empty'
+  | 'log-too-large'
+  | 'redaction-failed';
 
 const MESSAGES: Record<JobLogFailure, string> = {
   // The same text for a job that does not exist and one that belongs to another repository:
@@ -29,6 +35,11 @@ const MESSAGES: Record<JobLogFailure, string> = {
     'The log of this job is not UTF-8 text, so this server cannot read it. Open the job on GitHub instead.',
   'log-empty':
     'The log of this job is empty, so there is nothing to read. Open the job on GitHub instead.',
+  // GitHub's client has the same code for a log over 50 MB, with its own message (FR-011).
+  'log-too-large':
+    'Hiding the secrets of this log made it larger than 100 MB, which is the limit. This server cannot read it: open the job on GitHub instead.',
+  'redaction-failed':
+    'The secrets of this log could not be hidden, so the log is not used. Trying again will not help: open the job on GitHub instead.',
 };
 
 /** Every message is written here, so none holds text from GitHub or from the log. */
@@ -97,6 +108,19 @@ function decode(bytes: Uint8Array): string {
   }
 }
 
+function redactJobLog(text: string): RedactedLog {
+  try {
+    return redactLog(text);
+  } catch (error) {
+    // Without the cause, which keeps the characters of the log in memory.
+    throw new JobLogError(
+      error instanceof RedactionError && error.problem === 'too-large'
+        ? 'log-too-large'
+        : 'redaction-failed',
+    );
+  }
+}
+
 /**
  * Loads the log of a finished job and redacts it. `repository` is `owner/name`, as the
  * settings spell it. The original text lives only in this function, and only a `RedactedLog`
@@ -122,5 +146,5 @@ export async function loadJobLog(
     client.downloadLog([owner, name], jobId),
     'log-missing',
   );
-  return redactLog(decode(bytes));
+  return redactJobLog(decode(bytes));
 }

@@ -427,14 +427,17 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - The README drops the known miss about these values, and lists the one about values with only
     commas or semicolons between them.
   - Refs: spec 001 GR-001, GR-002; GR-001, FR-010.
-- [ ] **T25f · A log that redaction makes too large** —
+- [x] **T25f · A log that redaction makes too large** —
       `feat(002): refuse a log that redaction makes too large`
-  - A log whose redacted text would pass 100 MB gets `log-too-large` with FR-011's message, and
-    redaction stops there. A private key that never ends, followed by one-character lines, gets
-    that error at 9 MB and at 48 MB, never `internal-error`, and a second call doesn't download it
-    again.
-  - A log at the search's limit of work isn't downloaded again either (plan, "Logs").
-  - Refs: FR-011, FR-012, GR-001.
+  - A log whose text passes 100 MB at any step of the redaction gets `log-too-large` with FR-011's
+    message, and redaction stops there. Redaction and the cache count the same bytes, so every
+    accepted log fits the cache. A private key that never ends, followed by one-character lines,
+    gets that error at 9 MB and at 48 MB, never `internal-error`.
+  - Any other failed redaction of a log, such as one at the search's limit of work, gets
+    `redaction-failed`. A second call for a log with either error doesn't download it again, and
+    failures from before the redaction are not kept (plan, "Logs").
+  - Spec 001's command stops at the same limit with its own message, also with `--preview`.
+  - Refs: FR-010, FR-011, FR-012, GR-001; spec 001 FR-002, GR-003.
 - [ ] **T25g · A wait that works** — `feat(002): give a wait after which the call can run`
   - A call starts only when the minute has room for the most requests that its tool can make, and
     otherwise sends none. After 30 log reads in 30 seconds, `list_failed_runs` gets a wait, and the

@@ -1,14 +1,22 @@
-import type { RedactedLog } from '../redaction/redact.ts';
+import { MAX_REDACTED_BYTES, type RedactedLog } from '../redaction/redact.ts';
+import { JobLogError, type JobLogFailure } from './load.ts';
 
-/** FR-012: the most redacted text that a session keeps. */
-export const DEFAULT_CACHE_BYTES = 100 * 1024 * 1024;
+/** FR-012: the most redacted text that a session keeps. A log that redaction accepts always fits. */
+export const DEFAULT_CACHE_BYTES = MAX_REDACTED_BYTES;
+
+/** The same text fails in redaction each time, so another download can't help. */
+const FAILS_EACH_TIME: readonly JobLogFailure[] = [
+  'log-too-large',
+  'redaction-failed',
+];
 
 export type LogCache = {
   /**
-   * The log of a job: from memory if it is there, otherwise loaded once. `repository` is the
-   * name as the settings spell it, which the allowed list returns. The key ignores case, but
-   * `toLowerCase()` also turns a look-alike such as the Kelvin sign into `k`, so a name that
-   * did not come from that list could reach the log of a real one.
+   * The log of a job: from memory if it is there, otherwise loaded once. A log that redaction
+   * refused gives the same error again. `repository` is the name as the settings spell it, which
+   * the allowed list returns. The key ignores case, but `toLowerCase()` also turns a look-alike
+   * such as the Kelvin sign into `k`, so a name that did not come from that list could reach the
+   * log of a real one.
    */
   get: (repository: string, jobId: number) => Promise<RedactedLog>;
   /** The bytes of text that the cache holds now. */
@@ -32,6 +40,9 @@ export function createLogCache({
 }: Options): LogCache {
   // A Map walks its keys in the order they were added, so the first key is the oldest use.
   const logs = new Map<string, { log: RedactedLog; bytes: number }>();
+  // Only the name of the failure: an error keeps values of the functions that it went through, and
+  // one of redaction kept the characters of the log in memory.
+  const failures = new Map<string, JobLogFailure>();
   const loading = new Map<string, Promise<RedactedLog>>();
   let total = 0;
 
@@ -60,6 +71,11 @@ export function createLogCache({
         return Promise.resolve(hit.log);
       }
 
+      const failure = failures.get(key);
+      if (failure !== undefined) {
+        return Promise.reject(new JobLogError(failure));
+      }
+
       const pending = loading.get(key);
       if (pending !== undefined) return pending;
 
@@ -71,6 +87,12 @@ export function createLogCache({
         },
         (error: unknown) => {
           loading.delete(key);
+          if (
+            error instanceof JobLogError &&
+            FAILS_EACH_TIME.includes(error.failure)
+          ) {
+            failures.set(key, error.failure);
+          }
           throw error;
         },
       );
