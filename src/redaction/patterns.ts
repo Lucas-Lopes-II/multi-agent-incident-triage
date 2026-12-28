@@ -152,11 +152,11 @@ const UNCLEAR_QUOTE = String.raw`(?:\\\k<quote>\\+\k<quote>\k<quote>|(?:"|\\u002
 const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${CLOSING_QUOTE})|${UNCLEAR_QUOTE})|[^\r\n]+)`;
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
-// line when the quote never closes. "Bearer" or "Basic" goes together with the value after it.
+// line if none does. It is looked for first, as above. "Bearer" or "Basic" goes with the value.
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
 const VALUE =
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=["'\\])(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=(?:["\\]|\\u0022)?\k<quote>)(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
 
 /** The value that a text starts with, up to its closing quote when it has quotes of its own. */
 export const FIRST_VALUE = new RegExp(`^${VALUE}`, 'i');
