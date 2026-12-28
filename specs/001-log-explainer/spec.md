@@ -275,8 +275,8 @@ attack. The README's limitations section will say so.
   - on the other lines of the log, one of several values with only commas or semicolons between them
     (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`), added on 2026-12-27;
   - on the other lines of the log, added on 2026-12-28: the second and later lines of a quoted value
-    with written line breaks (`"value\nvalue"`), an unquoted value in a JSON list before an item that
-    has no quotes (`["--token=value",5]`), the values after `printf '::add-mask::%s\n'`, the rest of a
+    with written line breaks (`"value\nvalue"`), a value with text before its name, in a JSON list
+    before an item that has no quotes (`["x --token=value",5]`), the values after `printf '::add-mask::%s\n'`, the rest of a
     quoted value that starts with a known token, and a private key that is cut off, that is on one
     line with nothing between its base64 lines, or whose every line is in a JSON object of its own;
   - a value written there with an escape that is not JSON (`\x26`, `\u{26}`, `&amp;`), and a password

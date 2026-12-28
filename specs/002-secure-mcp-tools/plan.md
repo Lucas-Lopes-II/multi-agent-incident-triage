@@ -398,12 +398,17 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     with a million different values, and the worst one ends in under 20 seconds, with an answer or at
     the limit. That time is for the redaction of one log, without its download, on the maintainer's
     machine. With GitHub's time on each line, 50 MB of different tokens with the same start took up
-    to 78% of the limit, a billion steps, with one on each line (measured on 2026-12-27). Two kinds
-    of log reach it: one made to be slow, such as values that start with a long run of one letter,
-    and one with about a million values, such as a list of two `sk_live_…` on each line. One on each
-    line without time needs 96%. At the limit, redaction fails: the log is not used (GR-003 of spec
-    001), the caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the
-    server keeps running (FR-010).
+    to 78% of the limit, a billion steps, with one on each line (measured on 2026-12-27). Three kinds
+    of log reach it: one made to be slow, such as values that start with a long run of one letter;
+    one with about a million values, such as a list of two `sk_live_…` on each line, while one on each
+    line without time needs 96%; and, since T25k gives a value more forms, some large logs with a
+    secret on every line. Docker's JSON with an `Authorization` header reaches it from about 39 MB (52
+    before), a list of two tokens that end in a written line break from about 40 MB (61), and Docker's
+    JSON with two settings from about 47 MB (124). These sizes are estimates from logs of 10 MB, and
+    the first two were confirmed at 50 MB (2026-12-28). Accepted: such logs are rare, nothing leaks,
+    and a higher limit would make the worst log slower. At the limit, redaction fails: the log is not
+    used (GR-003 of spec 001), the caller gets the error of any failed redaction (`redaction-failed`,
+    "Logs"), and the server keeps running (FR-010).
   - **What the search returns:** places that cover every character of every copy of a value. One that
     lies inside another can be left out, and places that overlap can be joined. A value shorter than
     8 characters is an error of the caller, because skipping it would leak in silence.
@@ -423,15 +428,23 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     `{"cmd":"deploy --password=<value>","password":"b <value>"}` hides both, and the fields after it
     stay visible, as they do after a quoted value. Accepted: a password that itself holds `","`
     shows its end. Refused: cutting only for the other lines, which leaves the second secret of that
-    example visible. An item that is not in quotes, as in `["--token=<value>",5]`, is a known miss.
+    example visible. Text before the name and then an item that is not in quotes, as in
+    `["x --token=<value>",5]`, is a known miss.
+  - **A quote that opened inside the value doesn't end it.** `tokens: ["<value>","<value>"]` has a
+    quote, a comma and a quote too, and every item stays hidden, also after an item that ends in a
+    backslash, a quote or a comma. The same goes for an object and for a list after `::add-mask::`.
+  - When a quote opened before the name, as in `{"msg":"token=<value> was refused"}`, the first word
+    counts too, as it does in a line without quotes.
   - **A written line break or tab:** `\n`, `\r` or `\t`, also as `\u000a`, `\u000d` or `\u0009`, after
     any number of backslashes, as in `{"log":"DB_PASSWORD=<value>\nDone"}`. The long and the short
     form both count, as for `&`, because a password can really hold a backslash and an `n`. This
     holds in quotes (`"token":"<value>\n"`) and after an unquoted `::add-mask::` too. Accepted:
     `D:\builds\nightly` also hides `D:\builds` elsewhere. On its own line, the value is hidden as
     far as today.
-  - The short form follows the rules of a plain line that ends there, so
-    `token: ConnectionError:\nrefused` doesn't hide `ConnectionError:` on every line.
+  - The short form follows the rules of a plain line that ends there, with one exception: an unquoted
+    value that ends in `:` right before a written line break doesn't count, because it usually starts
+    an error message. So `token: ConnectionError:\nrefused` doesn't hide `ConnectionError:` on every
+    line. The plain line `token: ConnectionError:` does, and so does that text before a next field.
   - Of a quoted value with several written lines, only the first one counts. The others are a known
     miss, because a whole Kubernetes file in quotes would hide `kind: Secret` on every line.
   - **A private key on one line** gives its base64 lines when written line breaks or spaces separate
