@@ -159,15 +159,28 @@ need.
   left out, because a run has over 100, because the pages hold fewer different jobs than the
   largest count that any of them gave, or because of the size limit, that run says so.
 - **On a branch, only the repository's own runs.** GitHub's `branch` filter also returns the runs
-  of pull requests from forks whose branch has the same name: in `facebook/react`, all 100 of the
-  latest failed runs on `main` came from forks (checked on 2026-12-25). So with a branch, each
-  list asks for 100 runs and keeps those whose head repository has the repository's own id, and
-  the tool keeps 10 of them as before. If a full page kept fewer than 10, the result says that
-  older runs may be missing. Without a branch, each run has `fromFork`, true when its head
-  repository is another one. The fork's name stays out, because it holds a login (GR-006). The
-  task measures a 100-run list on `vercel/next.js` against NFR-001. Refused: `event=push`, which
-  also drops scheduled and manual runs, and marking the forks without leaving them out, which can
-  leave no run of the branch at all.
+  of pull requests from forks whose branch has the same name: of the latest 100 failed runs on
+  `main`, 23 in `python/cpython` and 47 in `rust-lang/rust` (checked on 2026-12-28). So with a
+  branch, each list asks for 100 runs and keeps those whose `head_repository.id` is the run's own
+  `repository.id`, and the tool keeps 10 of them as before. It reads only these two ids, because a
+  fork's name holds a login (GR-006), and not `head_repository.fork`, because an allowed repository
+  can be a fork itself. The task measures the whole call on `vercel/next.js` against NFR-001.
+  Refused: `event=push`, which also drops scheduled and manual runs, and marking the forks without
+  leaving them out, which lets them take the place of the branch's own runs.
+- **A run with no head repository counts as a fork's.** GitHub gives `head_repository: null` on old
+  `pull_request` runs, probably of deleted forks: 5 of the 47 above. If the field is missing or
+  malformed, or the run's own `repository.id` is, the call fails like any other answer that we don't
+  expect. Otherwise a change in GitHub's format would empty every branch's list in silence.
+- **`runsMayBeMissing` says when a branch may have more failed runs,** next to `runsLeftOut`. It is
+  true when one of the two lists came back with 100 runs and fewer than 10 of them were the
+  repository's own. Each list counts alone, or old runs that timed out could fill the 10 and hide
+  failures that nobody read. With exactly 100 runs in total it warns for nothing. Without a branch
+  the lists stay at 10 runs and it is always false. The name doesn't say "older", because a missing
+  failure can be newer than a run in the list.
+- **`fromFork` is on every run,** so the result has one shape: true when the head repository is
+  another one, and always false with a branch. False doesn't mean that a run is safe, and the
+  description never suggests it. `formatVersion` stays at 1, because fields are only added and no
+  release has this tool yet. The fake repository of the eval has no fork runs: the tests cover them.
 - **The size limit cuts jobs fairly, then runs.** Ten runs of 100 failed jobs can pass 20,000
   characters many times over. The tool keeps every run and leaves out failed jobs one at a time:
   the last one of the run that keeps the most, the oldest run on a tie. Each run that lost one
@@ -418,10 +431,11 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   depth.
 
 - **GitHub's text in the list of failed runs.** The id, the short commit and the time of a run, the
-  id of a job, and whether jobs or runs were left out are the tool's own facts: their format is
-  checked, or the tool wrote them. The names of the workflow and the branch, and the event, sit in
-  the run's `untrusted`, and the names of a job and of its failed step in the job's (FR-009). The
-  event is usually a word such as `push`, but GitHub chooses it and adds new ones.
+  id of a job, whether jobs or runs were left out, whether runs may be missing, and whether a run
+  comes from a fork are the tool's own facts: their format is checked, or the tool wrote them. The
+  names of the workflow and the branch, and the event, sit in the run's `untrusted`, and the names
+  of a job and of its failed step in the job's (FR-009). The event is usually a word such as
+  `push`, but GitHub chooses it and adds new ones.
 - **Data and text.** MCP sends each result in two forms, so that older clients can read it too.
   Both hold the same JSON, which counts once (NFR-003).
 - **Errors are results too:** a code, a message that says what to do, and the time to retry when
