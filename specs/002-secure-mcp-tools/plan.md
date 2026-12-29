@@ -402,9 +402,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     of log reach it: one made to be slow, such as values that start with a long run of one letter;
     one with about a million values, such as a list of two `sk_live_…` on each line, while one on each
     line without time needs 96%; and a log near 50 MB with a secret on every line, because a
-    value has more forms since T25k. A list of two tokens that end in a written line break gets an
-    answer at 45 MB and none at 46 (about 52 before T25n). Docker's JSON gets one at 50 MB with an
-    `Authorization` header or with two settings (measured on 2026-12-29).
+    value has more forms since T25k. A list of two AWS key ids (20 characters) that end in a written
+    line break, with no time on the line, gets an answer at 42 MB and none at 44 (36 and 37 before
+    T25n). With GitHub's time it gets one at 50 MB, and so does Docker's JSON with an `Authorization`
+    header or with two settings (measured on 2026-12-29).
     Accepted: such logs are rare, nothing leaks, and a higher limit would make the
     worst log slower. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the
     caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the server keeps
@@ -498,8 +499,9 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     none may reach it below 40 MB, and neither may Docker's JSON with a `\u002B` in an
     `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. The
     first one takes 10.8 s and 1.2 GB, against 8.3 s and 0.76 GB before. The worst log still
-    ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
-    text took up to 23.1 s, so only a value with a backslash may need the second one.
+    ends in under 20 seconds, with an answer or at the limit of work. On a computer that was busy with
+    other work, each log took about 1.4 times as long, as before this task. Two full searches of the
+    whole text took up to 23.1 s, so only a value with a backslash may need the second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
   - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
   - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break

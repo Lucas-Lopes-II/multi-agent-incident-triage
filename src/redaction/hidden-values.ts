@@ -151,9 +151,9 @@ export function valuesOf(
       if (end - start < MIN_LENGTH) continue;
       const { kind, quoted } = place;
       // Someone declared the whole text after ::add-mask:: a secret, and not each part of it.
-      const isMasked = kind === 'masked-value' && part.start === place.start;
-      addForms(text, { start, end, kind }, isMasked, values, count);
-      if (isMasked && !quoted) continue;
+      const isWhole = start === place.start;
+      addForms(text, { start, end, kind }, isWhole, values, count);
+      if (isWhole && kind === 'masked-value' && !quoted) continue;
       // The value can end earlier: at "&", or at the first "@" of a URL.
       const hidden = text.slice(start, end);
       const toHost = part.kind === 'url-password' ? hidden.indexOf('@') : -1;
@@ -377,19 +377,21 @@ function credentialIn({ text, count }: Log, place: Place): Place[] {
 function addForms(
   text: string,
   { start, end, kind }: Place,
-  isMasked: boolean,
+  isWhole: boolean,
   values: Place[],
   count: Count,
 ): void {
-  count(STEPS_PER_VALUE);
   const hidden = text.slice(start, end);
   const [, simple, after] =
     SIMPLE_VALUE.exec(hidden) ?? SIMPLE_LINE.exec(hidden) ?? [];
+  // An item of a list is found together with others, so a simple one costs only its forms.
+  const isItem = simple && !isWhole && kind !== 'private-key';
+  count(isItem ? STEPS_PER_FORM : STEPS_PER_VALUE);
   if (simple) {
     const from = start + hidden.indexOf(simple);
     const to = from + simple.length;
     if (after) {
-      count(2 * STEPS_PER_FORM);
+      count(isItem ? STEPS_PER_FORM : 2 * STEPS_PER_FORM);
       values.push({ start: from, end: to + after.length, kind });
     }
     values.push({ start: from, end: to, kind });
@@ -399,6 +401,7 @@ function addForms(
   const word = start + (BEFORE_VALUE.exec(hidden)?.[0].length ?? 0);
   const { shortest, ends } = possibleEnds(text, word, end);
   count(STEPS_PER_CHARACTER * (end - shortest));
+  const isMasked = isWhole && kind === 'masked-value';
   const notASecret = isMasked ? LEFT_OUT_WHEN_MASKED : LEFT_OUT;
   const bare = hidden.includes('\\')
     ? bareReadOf(hidden, count)

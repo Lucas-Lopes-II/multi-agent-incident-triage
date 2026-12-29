@@ -548,6 +548,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
       `pass=${'\\u0061'.repeat(150)}\n`.repeat(10),
       12_000,
     ],
+    ['items', `tokens: [${String.raw`"abcdefg1\n",`.repeat(1_000)}]`, 130_000],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
     expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
@@ -580,6 +581,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     [
       'escapes',
       String.raw`{"log":"DB_PASSWORD=ab\u0026①\n","time":"${TIME.trim()}"}`,
+    ],
+    [
+      'items before a line break',
+      String.raw`{"level":"info","tokens":["①\n","①\n"]}`,
     ],
     ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(9)],
   ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
