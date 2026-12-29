@@ -66,8 +66,15 @@ const NAME_FIRST = new RegExp(String.raw`^\S+[ \t]+${EQUALS}(?!=)`);
 const LIST = new RegExp(String.raw`^\s*(?:[$b]?${QUOTE}\s*)?[[(]`, 'i');
 // A quoted text, a bracket, or what is between two commas or brackets. A quote that never closes
 // goes on to the end. A named group, or \1 with the flag i, would make each match much slower.
+// Without quotes, an item can have escapes, but not a quote or a line break that is written as one. The
+// last part takes such a break, so that its "n" doesn't start the next item. The repeat has a limit
+// because of V8's stack.
+const ESCAPE_IN_ITEM = String.raw`(?<!\\)\\+(?=[^\s,{}[\]()"'\\nrt])(?!u002[27]|u000[aAdD9])`;
+const ITEM_CHARACTERS = String.raw`[^,{}[\]()"'\\]*`;
 const ITEM_OR_BRACKET = new RegExp(
-  String.raw`[{}[\]()]|[$b]?(?<!\\)(${QUOTE})[^\r\n]*?(?:(?<!\\)\1|$)|[^\s,{}[\]()"'\\][^,{}[\]()"'\\]*`,
+  String.raw`[{}[\]()]|[$b]?(?<!\\)(${QUOTE})[^\r\n]*?(?:(?<!\\)\1|$)` +
+    String.raw`|(?:[^\s,{}[\]()"'\\]|${ESCAPE_IN_ITEM})${ITEM_CHARACTERS}(?:${ESCAPE_IN_ITEM}${ITEM_CHARACTERS}){0,1000}` +
+    String.raw`|(?<!\\)\\+(?:[nrt]|u000[aAdD9])`,
   'g',
 );
 

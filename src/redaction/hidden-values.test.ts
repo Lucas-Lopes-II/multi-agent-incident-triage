@@ -283,6 +283,12 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`password=hunter\dogs | «hunter\dogs» | «hunter\\dogs»`,
     String.raw`{"password":"hunter\u005cdogs"} | «hunter\dogs»`,
     String.raw`::add-mask::p\u006fstgres | role «postgres»`,
+    // An item without quotes, up to a quote or a line break that is written as an escape.
+    String.raw`{"m":"tokens: [ab\u0026cd1\u002Bef, \\u003c①]"} | -p «ab&cd1+ef» | «<①»`,
+    String.raw`{"m":"map[A:1 Authorization:[Basic ①\u003d\u003d x] B:2]"} | -p «①==» | B:2`,
+    String.raw`{"m":"::add-mask::[ab\u0026cd1\/x, ①]"} | «ab&cd1/x» | -p «①»`,
+    String.raw`{"m":"tokens: [\n  ①,\n  \u0026②\n]"} | -p «①» n | «&②»`,
+    String.raw`{"m":"tokens: [\u000a①\u000Dq=\u0022②\u0022]"} | -p «①» | q=«②»`,
   ])('GR-001: a value that is read the same: %s', expectOtherLines);
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
@@ -511,6 +517,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // Two parts of a text can have the same form.
     expect(formsOf(String.raw`pass=ab${first}&x\n`)).toHaveLength(3);
     expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(3);
+    // Backslashes alone are no item.
+    const run = '\\'.repeat(2_000);
+    expect(formsOf(`tokens: [${run}, ${run} , abcdefg1]`)).toHaveLength(3);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);

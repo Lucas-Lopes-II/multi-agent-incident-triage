@@ -458,7 +458,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **What counts:** `\uXXXX` for any character, with hex digits in either case and a character
     outside the basic plane as its two halves, and `\"`, `\'`, `\/` and `\\`. Not `\b` or `\f`. An
     invisible character written as text (`\u200b`) stays a known miss, and so does a form that is
-    not JSON, such as `\x26`, `\u{26}` or `&amp;`.
+    not JSON, such as `\x26`, `\u{26}` or `&amp;`. An item of a list without quotes can have them too:
+    it ends at a comma, a bracket, or a quote or line break that is written as one.
   - **Two texts are compared as they are read:** each escape becomes its character, once, and no
     backslash counts, however it is written: `\`, `\\` or `\u005c`. _Why:_ `\\\"` is a quote in JSON
     inside JSON, or a backslash and a quote in plain JSON, and nothing in the line says which. This
