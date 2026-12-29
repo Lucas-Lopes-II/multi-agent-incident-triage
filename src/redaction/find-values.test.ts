@@ -102,6 +102,26 @@ describe('findValues', () => {
     expect(findValues(text, values)).toHaveLength(600);
   });
 
+  it('GR-001: finds the other values when one ends in the first escape', () => {
+    const text = `${String.raw`\u0061\\\u0061`}${'a'.repeat(9)}`;
+    const found = findValues(text, [at(2, 11), at(14, 23)]);
+    expect(found.at(-1)?.end).toBe(23);
+  });
+
+  it('GR-003: does not compare a long value again at each escape', () => {
+    const value = `u0061${'a'.repeat(10_000)}1`;
+    const end = `1${'b'.repeat(10_000)}`;
+    for (const [one, unit] of [
+      [value, '\\u0061'],
+      [`${end}\\u`, 'b\\u0062'],
+    ] as const) {
+      const text = `${one} ${unit.repeat(10_000)}`;
+      expect(() =>
+        findValues(text, [at(0, one.length)], countTo(3_000_000)),
+      ).not.toThrow();
+    }
+  });
+
   it('is not slow for many values with the same start, as the JWTs of one server', () => {
     const jwts = Array.from(
       { length: 20_000 },
@@ -130,6 +150,8 @@ describe('findValues', () => {
   const inEscapes = `u0061bcd${'a'.repeat(100)}${'\\u0061bcdaaaaaaaaab'.repeat(100)}`;
   const unfinished = `${'abcdefgh\\u'.repeat(20)}${' '.repeat(1_000)}`;
   const unfinishedEnds = Array.from({ length: 20 }, (_, n) => 10 * (n + 1));
+  const inLong = `u0061${'a'.repeat(5_000)}b${'a'.repeat(5_000)} ${'\\u0061'.repeat(11_000)}`;
+  const beforeEnd = `${'a'.repeat(5_000)}b${'a'.repeat(5_000)}\\u ${'a\\u0061'.repeat(6_000)}`;
   const nestedEnds = Array.from({ length: 1_000 }, (_, n) => 8 + n);
   it.each([
     ['comparisons', 'abcdefgh '.repeat(100), [8], 1_250],
@@ -138,8 +160,10 @@ describe('findValues', () => {
     ['values to read', `abcdefg\\${'a'.repeat(99)}`, ends, 4_700],
     ['escapes', '\\u0061'.repeat(1_000), [6_000], 42_000],
     ['second search', `\\bcdefg${'a'.repeat(3_000)}`, ends, 10_500],
-    ['search for unfinished escapes', unfinished, unfinishedEnds, 17_600],
-    ['values that start in an escape', inEscapes, ends, 10_000],
+    ['values that end in an escape', unfinished, unfinishedEnds, 19_700],
+    ['values that start in an escape', inEscapes, ends, 50_000],
+    ['characters after an escape', inLong, [10_006], 2_000_000],
+    ['characters before an escape', beforeEnd, [10_003], 3_000_000],
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));
