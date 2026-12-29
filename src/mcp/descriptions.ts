@@ -34,7 +34,7 @@ export const DESCRIPTIONS: Record<string, string> = {
     'At most 100 jobs of a run are read, and failed jobs, and then the oldest runs, can be left out to fit the size limit. ' +
     'When jobsLeftOut is true, some jobs of that run are missing, so failed ones can be missing too, even when failedJobs is empty. ' +
     'When runsLeftOut is true, older runs that failed are missing from the list. ' +
-    'When runsMayBeMissing is true, GitHub had more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ' +
+    'When runsMayBeMissing is true, GitHub may have more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ' +
     'A job that GitHub stopped at its own time limit counts as cancelled, so it is not among the failed jobs, and a run that only has such jobs is not listed; ' +
     'the other tools still work on such a job when its id is known. ' +
     'A workflow, branch, event or name is null when GitHub gives none. ' +
