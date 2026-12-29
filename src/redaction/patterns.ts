@@ -461,9 +461,8 @@ export function nextSecret(regex: RegExp, text: string) {
     const at = field < url.length ? url.lastIndexOf('@', field) : 0;
     if (at > 0) regex.lastIndex = start + at;
   }
-  const isOwn = own !== undefined;
-  const quoted = isOwn || quote !== undefined;
-  return { start, end: regex.lastIndex, quoted, isOwn };
+  const quoted = (own ?? quote) !== undefined;
+  return { start, end: regex.lastIndex, quoted };
 }
 
 /**

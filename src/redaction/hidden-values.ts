@@ -11,8 +11,8 @@ import {
 } from './patterns.ts';
 import { readEscapes } from './read-escapes.ts';
 
-/** A place that a pattern hid, whether a quote opened before the value, and if that one is hidden too. */
-export type HiddenPlace = Place & { quoted: boolean; isOwn: boolean };
+/** A place that a pattern hid, and whether a quote opened before the value. */
+export type HiddenPlace = Place & { quoted: boolean };
 type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
@@ -300,7 +300,7 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
   // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
-  const own = FIRST_VALUE.exec(inQuotes && !place.isOwn ? hidden : '')?.[0];
+  const own = FIRST_VALUE.exec(inQuotes ? hidden : '')?.[0];
   if (own && own.length < hidden.length)
     return [place, { ...place, end: place.start + own.length }, ...items];
   // The first word of an object is often one of its names.
@@ -403,8 +403,7 @@ function addForms(
   }
   const unquoted = start + (FIRST_QUOTE.exec(hidden)?.[0].length ?? 0);
   const word = start + (BEFORE_VALUE.exec(hidden)?.[0].length ?? 0);
-  const { shortest, ends } = possibleEnds(text, word, end);
-  count(STEPS_PER_CHARACTER * (end - shortest));
+  const { shortest, ends } = possibleEnds(text, word, end, count);
   const isMasked = isWhole && kind === 'masked-value';
   const notASecret = isMasked ? LEFT_OUT_WHEN_MASKED : LEFT_OUT;
   const bare = hidden.includes('\\')
@@ -417,7 +416,7 @@ function addForms(
   };
   ends.forEach(add(word));
   if (unquoted !== word)
-    possibleEnds(text, unquoted, end).ends.forEach(add(unquoted));
+    possibleEnds(text, unquoted, end, count).ends.forEach(add(unquoted));
 }
 
 /** A value as it is read, without what is around it. A backslash in it stays: it is no plain word. */
@@ -428,7 +427,7 @@ function bareReadOf(hidden: string, count: Count): string {
   if (/[A-Za-z0-9]\\+[A-Za-z0-9]/.test(escaped)) return escaped;
   const read = escaped.replaceAll('\\', '');
   const start = BEFORE_VALUE.exec(read)?.[0].length ?? 0;
-  const { shortest } = possibleEnds(read, start, read.length);
+  const { shortest } = possibleEnds(read, start, read.length, count);
   return read.slice(start, shortest).replace(OPENING_PUNCTUATION, '');
 }
 
@@ -436,8 +435,9 @@ function bareReadOf(hidden: string, count: Count): string {
  * Where a value can end. A password can end in ")", so "V)}" can be "V)}", "V)" or "V". The longest and
  * the shortest one with enough characters count: another one only adds punctuation to the shortest.
  */
-function possibleEnds(text: string, start: number, end: number) {
+function possibleEnds(text: string, start: number, end: number, count: Count) {
   let ends: number[] = [];
+  const longest = end;
   for (;;) {
     const isWritten = WRITTEN_PUNCTUATION.test(text.slice(end - 6, end));
     const from = end - (isWritten ? 6 : 1);
@@ -451,6 +451,7 @@ function possibleEnds(text: string, start: number, end: number) {
     // A quote doesn't count in the length of the value before it.
     if (quote && !isLongEnough(text, start, end)) ends = [];
   }
+  count(STEPS_PER_CHARACTER * (longest - end));
   return { ends, shortest: end };
 }
 

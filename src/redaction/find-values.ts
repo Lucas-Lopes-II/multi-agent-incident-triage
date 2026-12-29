@@ -10,7 +10,7 @@ const MIN_VALUE_LENGTH = 8;
 export const EIGHT = /^.{8}/su;
 
 /**
- * The most steps of a search. A step compares one character, or goes from a value to a shorter one.
+ * The most steps of a search. A step compares two characters, or goes from a value to a shorter one.
  * Few logs need more, such as a list of AWS key ids on each line. JWTs take about a fifth.
  */
 const MAX_STEPS = 1e9;

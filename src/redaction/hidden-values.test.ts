@@ -282,6 +282,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'password=Ab3defgh\\ | x«Ab3defgh\\»cafe | x«Ab3defgh\\»u37cafe',
     String.raw`password=Ab3&efgh1\u3 | x«Ab3\u0026efgh1»\u37fe`,
     String.raw`password=Ab3def\u37 | xAb3defu3 y`,
+    String.raw`password=①\\u0029\\u002c | -p «①»`,
     String.raw`{"Authorization":["Bearer ①","\u002B②"]} | -p «①» «+②»`,
     // What is not a secret, and a backslash in a word, which makes it one.
     String.raw`{"password":"p\u006fstgres"} | role postgres | role p\u006fstgres`,
@@ -544,6 +545,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
   const formsOf = (log: string, maxSteps?: number) =>
     valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
   const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
+  const readAgain = `password="Bearer x1\\!${')'.repeat(900)}\n`;
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
@@ -580,6 +582,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['headers inside', 'token: authorization: x","'.repeat(100), 20_000],
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
+    ['punctuation that is read three times', readAgain.repeat(10), 250_000],
     ['values to read', 'pass=abcdefg\\!\n'.repeat(100), 40_000],
     ['read characters', `pass=${'\\u0061'.repeat(150)}\n`.repeat(10), 12_000],
     ['items', `tokens: [${String.raw`"abcdefg1\n",`.repeat(1_000)}]`, 130_000],
@@ -596,6 +599,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
   }, 30_000);
 
   const run = '\\'.repeat(50_000);
+
+  it('GR-003: a long value is not read to see if it is a plain word', () => {
+    const long = `pass="\\!${'x'.repeat(10_000)}"`;
+    expect(() => formsOf(long, 10_000)).not.toThrow();
+  });
 
   it('GR-003: a long run of backslashes is read once', () => {
     expect(readEscapes(`${run}!\\u0061`)).toBe(`${run}!a`);
