@@ -75,6 +75,21 @@ describe('findValues', () => {
     expect(findValues(text, [place])).toEqual([place]);
   });
 
+  it('GR-001: a written line break in a value is not a real one', () => {
+    const text = String.raw`abcd\u000aefgh abcd\\u000Defgh` + ' abcd\nefgh';
+    const [value, copy] = [[0, 14] as const, [15, 30] as const].map(
+      ([start, end]) => ({ start, end, kind: 'jwt' as const }),
+    );
+    expect(value && findValues(text, [value])).toEqual([value, copy]);
+  });
+
+  it('GR-001: finds a value whose place ends inside an escape', () => {
+    const text = String.raw`abcdefgh\\u0022 abcdefgh`;
+    const at = (start: number, end: number) =>
+      ({ start, end, kind: 'jwt' }) as const;
+    expect(findValues(text, [at(0, 9)])).toEqual([at(0, 9), at(16, 24)]);
+  });
+
   it('is not slow for many values with the same start, as the JWTs of one server', () => {
     const jwts = Array.from(
       { length: 20_000 },
@@ -103,6 +118,7 @@ describe('findValues', () => {
   it.each([
     ['comparisons', 'abcdefgh '.repeat(100), [8], 1_250],
     ['sorted values', 'abcdefgh', Array<number>(100).fill(8), 500],
+    ['values to read', 'abcdefg\\!', Array<number>(100).fill(9), 2_500],
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));

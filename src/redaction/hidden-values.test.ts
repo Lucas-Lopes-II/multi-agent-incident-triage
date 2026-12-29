@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
+import { seededRandom } from '../../tests/support/generated-runs.ts';
 import { countTo, findValues } from './find-values.ts';
 import { valuesOf } from './hidden-values.ts';
 import { RedactionError, hideSecrets, redact } from './redact.ts';
@@ -261,6 +262,61 @@ describe('redact: a value hidden once is hidden on every line', () => {
   ])('GR-001: a value that other text follows: %s', expectOtherLines);
 
   it.each([
+    // Either line can write the escape, and each line another one.
+    String.raw`password="①&②" | {"a":"«①\u0026②»"} | {\"a\":\"«①\\\\u0026②»\"}`,
+    String.raw`{"password":"①\u003C②"} | -p «①<②» | {"a":"«①\u003c②»"}`,
+    String.raw`{"log":"{\"password\":\"①\\\"é②\"}\n"} | -p «①"é②» | {"a":"«①\"\u00E9②»"}`,
+    String.raw`password="abcdef/🔑" | «\u0061bcde\u0066\/\uD83D\udd11»\/`,
+    String.raw`{"password":"\/①"} | -p «/①» | \"«\/①»\"`,
+    String.raw`{"password":"①\\②"} | -p «①\②» | «①\\\\②» | «①\u005c②» | -p «①②»`,
+    String.raw`(password=①\\u0029 | -p «①» x | -p «①)» x`,
+    // What is written like the value, though an escape reads it in another way.
+    String.raw`{"password":"\\①\\"} | {"a":"«\\①»\\ x"} | -p \«①»\ x`,
+    String.raw`{"password":"\"\"abc12"} | {"a":"«\"\"abc12»"} | ""abc12`,
+    String.raw`password=ubeef123 | DOMAIN\«ubeef123»`,
+    // What is not a secret, and a backslash in a word, which makes it one.
+    String.raw`{"password":"p\u006fstgres"} | role postgres | role p\u006fstgres`,
+    String.raw`{"password":"(\u0070ostgres\u0029\u002c"} | role postgres`,
+    String.raw`{"password":"\u0024MY_PASS"} | -p $MY_PASS`,
+    String.raw`{"password":"MY\\u005FSECRET_PASS"} | MY_SECRET_PASS`,
+    String.raw`password="${String.raw`\ud83d\udd11`.repeat(7)}" | 🔑🔑🔑🔑🔑🔑🔑`,
+    String.raw`password=hunter\dogs | «hunter\dogs» | «hunter\\dogs»`,
+    String.raw`{"password":"hunter\u005cdogs"} | «hunter\dogs»`,
+    String.raw`::add-mask::p\u006fstgres | role «postgres»`,
+  ])('GR-001: a value that is read the same: %s', expectOtherLines);
+
+  it('GR-001: a password in two of eight writings is hidden in both', () => {
+    const json = (text: string) => JSON.stringify(text).slice(1, -1);
+    const escape = (characters: RegExp) => (text: string) =>
+      json(text).replace(
+        characters,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+      );
+    const [gson, dotNet] = [escape(/[=&'<>]/g), escape(/[&'<>+`]/g)];
+    const writers = [
+      json,
+      gson,
+      dotNet,
+      (text: string) => json(text).replaceAll('/', '\\/'),
+      (text: string) => json(json(text)),
+      (text: string) => json(dotNet(text)),
+      (text: string) => dotNet(json(text)),
+      (text: string) => text.replace(/[^\w@%+=:,./-]/g, '\\$&'),
+    ];
+    const random = seededRandom(25);
+    const symbols = Array.from('!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~aB3dE6');
+    for (const write of writers.slice(0, 7))
+      for (const rewrite of writers)
+        for (let n = 0; n < 30; n++) {
+          const middle = Array.from({ length: 12 }, () => symbols[random(38)]);
+          const password = `x1${middle.join('')}Z9`;
+          const line = `{"password":"${write(password)}","user":"bob"}`;
+          const { text } = redact(`${line}\ngot ${rewrite(password)} x`);
+          expect(text, password).toMatch(/\ngot \[REDACTED:[a-z-]+\] x$/);
+        }
+  });
+
+  it.each([
     '{"cmd":"x --password=①","password":"b ②","n":1} → {"cmd":"x --password=¤","password":¤,"n":1}',
     '{"msg":"token: Error: x y","n":1} → {"msg":"token: ¤","n":1}',
     // What is not a secret stays visible before each kind of field.
@@ -283,6 +339,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"msg":"tokens: [\"①\"],","n":1} → {"msg":"tokens: ¤","n":1}`,
     `['tokens: ["①"]','x'] → ['tokens: ¤','x']`,
     '{"msg":"x token=①\\",②,","n":1} → {"msg":"x token=¤","n":1}',
+    // A credential in a list can start with an escape, and an empty one stays visible.
+    String.raw`{"Authorization":["Bearer \/①"]} → {"Authorization":["Bearer ¤"]}`,
+    String.raw`{"Authorization":["\u002B①","②"]} → {"Authorization":["¤"]}`,
+    String.raw`{\"Authorization\":[\"Bearer \"],\"a\":1} → {\"Authorization\":[\"Bearer \"],\"a\":1}`,
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
   ])('GR-001: where a value ends on its own line: %s', (example) => {
@@ -331,6 +391,23 @@ describe('redact: a value hidden once is hidden on every line', () => {
         '::add-mask::[REDACTED:masked-value]',
       ].join('\n'),
       counts: { 'masked-value': 3, 'secret-variable': 3 },
+    });
+  });
+
+  it('GR-001: a copy in JSON escapes gets one marker of the first kind, counted once', () => {
+    const log = [
+      String.raw`{"m":"${first}\u0026\"${second}\""}`,
+      `::add-mask::${first}&"${second}`,
+      String.raw`{"password":"${first}\u0026\"${second}"}`,
+    ].join('\n');
+
+    expect(redact(log)).toEqual({
+      text: [
+        String.raw`{"m":"[REDACTED:masked-value]\""}`,
+        '::add-mask::[REDACTED:masked-value]',
+        '{"password":[REDACTED:secret-variable]}',
+      ].join('\n'),
+      counts: { 'masked-value': 2, 'secret-variable': 1 },
     });
   });
 
@@ -413,6 +490,17 @@ describe('redact: a value hidden once is hidden on every line', () => {
     },
   );
 
+  it.each([
+    [String.raw`QUJ\/Dab\u002B\u003d=`, 'QUJ/Dab+=='],
+    [String.raw`QUJ\\\/Dab\\u002b\\u003D=`, 'QUJ/Dab+=='],
+    [String.raw`\u0051UJ\u002FDab\u0037\u005A\u004A`, 'QUJ/Dab7ZJ'],
+  ])('GR-001: a key line can have escapes: %s', (written, line) => {
+    for (const between of ['\n', String.raw`\n`]) {
+      const { text } = redact([begin, written, end, line].join(between));
+      expect(text.endsWith(between + marker)).toBe(true);
+    }
+  });
+
   const formsOf = (log: string, maxSteps?: number) =>
     valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
   const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
@@ -420,6 +508,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
     expect(formsOf(String.raw`tokens: ["abcdefg1\n"]`)).toHaveLength(4);
+    // Two parts of a text can have the same form.
+    expect(formsOf(String.raw`pass=ab${first}&x\n`)).toHaveLength(3);
+    expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(3);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);
@@ -441,6 +532,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['headers inside', 'token: authorization: x","'.repeat(100), 20_000],
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
+    ['values to read', 'pass=abcdefg\\!\n'.repeat(100), 40_000],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
     expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
@@ -462,6 +554,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['JSON', '{"level":"info","token":"①"}'],
     ['objects', 'credentials: {"user":"deploy-bot","password":"①"}'],
     ['values before a line break', String.raw`pass=①\n pass=①\n`],
+    [
+      'escapes',
+      String.raw`{"log":"DB_PASSWORD=ab\u0026①\n","time":"${TIME.trim()}"}`,
+    ],
     ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(9)],
   ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
     const log = `${TIME}${text}\n`

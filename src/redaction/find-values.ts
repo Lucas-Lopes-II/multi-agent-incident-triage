@@ -1,10 +1,13 @@
 import type { SecretKind } from './patterns.ts';
+import { readLog } from './read-escapes.ts';
 
 /** A part of a text, up to `end`, which is not in it, and the kind of secret there. */
 export type Place = { start: number; end: number; kind: SecretKind };
 
 /** Shorter values are also common words of a log. */
 const MIN_VALUE_LENGTH = 8;
+/** As many code points, so an emoji counts once. */
+export const EIGHT = /^.{8}/su;
 
 /**
  * The most steps of a search. A step compares one character, or goes from a value to a shorter one.
@@ -14,6 +17,9 @@ const MAX_STEPS = 1e9;
 
 /** Two values are far apart in memory, so to start comparing them takes as long as many steps. */
 const STEPS_TO_COMPARE = 10;
+
+/** To find what a value with a backslash is when it is read. */
+const STEPS_TO_READ = 20;
 
 export type Count = (steps: number) => void;
 
@@ -37,17 +43,86 @@ export function findValues(
     throw new Error('A hidden value is too short to be searched.');
   }
   const inOrder = values.toSorted((a, b) => a.start - b.start);
-  const longestValueAt = indexValues(text, inOrder, count);
+  if (!text.includes('\\')) return search(text, inOrder, count);
+  const { read, written, toText } = readValues(text, inOrder, count);
+  const found = search(read.text, read.values, count).map(toText);
+  if (written.length === 0) return found;
+  const all = found.concat(search(text, written, count));
+  return all.sort((a, b) => a.start - b.start).reduce(join, []);
+}
+
+function search(text: string, values: readonly Place[], count: Count) {
+  const longestValueAt = indexValues(text, values, count);
   const found: Place[] = [];
   for (let start = 0; start <= text.length - MIN_VALUE_LENGTH; start++) {
     const value = longestValueAt(start);
     if (value === undefined) continue;
-    const end = start + value.end - value.start;
-    const last = found.at(-1);
-    if (last && start < last.end) last.end = Math.max(last.end, end);
-    else found.push({ start, end, kind: value.kind });
+    const { kind } = value;
+    join(found, { start, end: start + value.end - value.start, kind });
   }
   return found;
+}
+
+/** Adds the next place, or makes the last one longer when they overlap. */
+function join(found: Place[], place: Place): Place[] {
+  const last = found.at(-1);
+  if (last && place.start < last.end) last.end = Math.max(last.end, place.end);
+  else found.push(place);
+  return found;
+}
+
+/** The start of a value that a backslash before it makes an escape, as in DOMAIN\ubeef1234. */
+const PART_OF_ESCAPE = /^u[\dA-Fa-f]{4}/;
+
+/**
+ * The values as they are read, in the text as it is read. A search there also finds each copy that is
+ * written like its value, because the same text reads the same. So only a few values, in `written`,
+ * need a search of the text as it is: one that has fewer than 8 characters when it is read, that
+ * starts or ends in a backslash, or that can be a part of an escape.
+ */
+function readValues(text: string, inOrder: readonly Place[], count: Count) {
+  const { text: readText, starts } = readLog(text);
+  const startOf = (at: number) => starts[at] ?? text.length;
+  const endOf = (at: number) => {
+    let end = startOf(at);
+    if (text[end] !== '\\') return end + 1;
+    while (text[end] === '\\') end += 1;
+    return end + 'u0026'.length;
+  };
+  const toText = ({ start, end, kind }: Place): Place => {
+    let from = startOf(start);
+    // The backslash of an escape such as \" is a part of it.
+    if (/["'/]/.test(text.charAt(from)))
+      while (text[from - 1] === '\\') from -= 1;
+    return { start: from, end: endOf(end - 1), kind };
+  };
+  const values: Place[] = [];
+  const written: Place[] = [];
+  let start = 0;
+  for (const value of inOrder) {
+    while (startOf(start) < value.start) start += 1;
+    let end = start + value.end - value.start;
+    let [isWhole, isLong] = [true, true];
+    // Without a backslash, it has the same length when it is read.
+    if (startOf(start) !== value.start || endOf(end - 1) !== value.end) {
+      count(STEPS_TO_READ);
+      // The first character that ends after the value.
+      for (let low = start; low < end;) {
+        const middle = (low + end) >>> 1;
+        if (endOf(middle) <= value.end) low = middle + 1;
+        else end = middle;
+      }
+      const place = toText({ ...value, start, end });
+      isWhole = place.start === value.start && place.end === value.end;
+      isLong = EIGHT.test(readText.slice(start, end));
+    }
+    if (isLong) values.push({ start, end, kind: value.kind });
+    const isPart = PART_OF_ESCAPE.test(
+      text.slice(value.start, value.start + 5),
+    );
+    if (!isLong || !isWhole || isPart) written.push(value);
+  }
+  return { read: { text: readText, values }, written, toText };
 }
 
 /** Counts the work on one log, and throws at the limit. */

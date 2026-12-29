@@ -1,4 +1,4 @@
-import type { Count, Place } from './find-values.ts';
+import { type Count, EIGHT, type Place } from './find-values.ts';
 import {
   AUTH_SCHEME,
   EQUALS,
@@ -9,9 +9,10 @@ import {
   SECRET_NAME_OR_PASS,
   SECRET_PATTERNS,
 } from './patterns.ts';
+import { readEscapes } from './read-escapes.ts';
 
-/** A place that a pattern hid, and whether a quote opened before the value. */
-export type HiddenPlace = Place & { quoted: boolean };
+/** A place that a pattern hid, whether a quote opened before the value, and if that one is hidden too. */
+export type HiddenPlace = Place & { quoted: boolean; isOwn: boolean };
 type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
@@ -20,6 +21,8 @@ const STEPS_PER_FORM = 50;
 const STEPS_PER_HEADER = 500;
 /** For each value. A log with too many of them must end at the limit before the search, which is slow. */
 const STEPS_PER_VALUE = 300;
+/** To read a value with a backslash. */
+const STEPS_TO_READ = 100;
 /** To look inside a hidden text, and for each match, item or bracket there. */
 const STEPS_PER_MATCH = 40;
 /** For each character that was already read, that is cut off an end, or of a value without quotes. */
@@ -30,7 +33,6 @@ const MAX_OPEN_QUOTE = 10_000;
 
 /** Shorter values are also common words of a log, so they stay hidden only where a pattern finds them. */
 const MIN_LENGTH = 8;
-const EIGHT = /^.{8}/su;
 
 const OPENING_QUOTE = `(?:[$b]?${QUOTE})?`;
 const FIRST_QUOTE = new RegExp(`^${OPENING_QUOTE}`, 'i');
@@ -47,9 +49,12 @@ const NAME = '[A-Z_][A-Z0-9_]*';
 const REFERENCE = String.raw`\$(?![A-Z0-9_]*[A-Z]\d+(?![\d_]))${NAME}|\$\{${NAME}|\$(?i:env):${NAME}|%${NAME}%|\$\{\{ *secrets\.${NAME}`;
 const NOT_A_SECRET = String.raw`(?i:${NO_VALUE})|(?=_*[A-Z])(?=[A-Z]*_)[A-Z_]+|${REFERENCE}`;
 const PLAIN_WORD = '(?=[A-Za-z]{1,15}$)(?:[A-Z]?[a-z]*|[A-Z]+)';
+const WRITTEN_PUNCTUATION = /\\u00(?:2[0279ce]|3b|[57]d)$/i;
 const OPENING_PUNCTUATION = /^[\s"'\\([{.,;]*/;
 const LEFT_OUT = new RegExp(`^(?:${NOT_A_SECRET}|${PLAIN_WORD})?$`);
 const LEFT_OUT_WHEN_MASKED = new RegExp(`^(?:${NOT_A_SECRET})?$`);
+/** A longer value with a backslash is not one of these, and it takes time to read. */
+const MAX_ESCAPED_NAME = 1_000;
 
 // The first word ends in ":", as in "refresh token: Error: connect ECONNREFUSED", and not in a list.
 const PHRASE = /^(?![{[(]\S*["'\\,{[(\])}])\S*:\s/;
@@ -88,12 +93,20 @@ const PAIRS = new RegExp(
 // The first of two words, where a quote can end the second one, as in `"Authorization: ApiKey value" x`.
 const UNKNOWN_SCHEME = /^[^\s"'\\]+[ \t]+(?=\S+\s*$|[^\s"'\\]+["'\\])/;
 
-// The base64 lines of a key, without the time before them.
-const KEY_LINE =
-  /^(?:\d{4}-\d\d-\d\dT[\d:.]+Z)?[ \t]*(?<secret>[A-Za-z0-9+/]{8}[A-Za-z0-9+/]*={0,2})(?=[ \t]*$)/gm;
+// The base64 lines of a key, whose characters can be escapes, such as \/ or \u002B. The repeat of the
+// escapes has a limit because of V8's stack.
+const BASE64_ESCAPE = String.raw`\\+(?:\/|u00(?:2[bf]|3\d|[46][1-9a-f]|[57][0-9a]))`;
+const BASE64_LINE = String.raw`(?<secret>(?=(?:[a-z0-9+/]|${BASE64_ESCAPE}){8})[a-z0-9+/]*(?:${BASE64_ESCAPE}[a-z0-9+/]*){0,1000}(?:=|\\+u003d){0,2})`;
+// Without the time before them.
+const KEY_LINE = new RegExp(
+  String.raw`^(?:\d{4}-\d\d-\d\dT[\d:.]+Z)?[ \t]*${BASE64_LINE}(?=[ \t]*$)`,
+  'gim',
+);
 // The same lines in a key that is written on one line, with \n or spaces between them.
-const KEY_LINE_IN_LINE =
-  /(?<=\s|\\(?:[nrt]|u000[ad9]))(?<secret>[a-z0-9+/]{8}[a-z0-9+/]*={0,2})(?=\s|\\+(?:[nrt]|u000[ad9]))/gi;
+const KEY_LINE_IN_LINE = new RegExp(
+  String.raw`(?<=\s|\\(?:[nrt]|u000[ad9]))${BASE64_LINE}(?=\s|\\+(?:[nrt]|u000[ad9]))`,
+  'gi',
+);
 const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
 // A line break or a tab that is written as text.
 const WRITTEN_BREAK = /(?<!\\)\\+(?:[nrt]|u000[aAdD9])/;
@@ -125,6 +138,7 @@ export function valuesOf(
   const values: Place[] = [];
   for (const place of places) {
     if (place.end - place.start < MIN_LENGTH) continue;
+    let last: Place | undefined;
     for (const part of partsOf({ text, count }, place)) {
       const { start, end } = part;
       if (end - start < MIN_LENGTH) continue;
@@ -138,7 +152,11 @@ export function valuesOf(
       const toHost = part.kind === 'url-password' ? hidden.indexOf('@') : -1;
       for (const length of [hidden.search(AMPERSAND), toHost]) {
         const cut = { start, end: start + length, kind };
-        if (length > 0) addForms(text, cut, false, values, count);
+        // The value and its first line can have the same one.
+        const isDone = last?.start === start && last.end === cut.end;
+        if (length <= 0 || isDone) continue;
+        addForms(text, cut, false, values, count);
+        last = cut;
       }
     }
   }
@@ -231,7 +249,7 @@ function* matchesIn(log: Log, place: Place, regex: RegExp) {
   regex.lastIndex = 0;
   let found = nextSecret(regex, part);
   for (; found; found = nextSecret(regex, part)) {
-    const { quoted } = found;
+    const { quoted, isOwn } = found;
     const length = found.end - found.start;
     const end = start + found.end;
     const readAgain = Math.max(0, Math.min(read, end) - (end - length));
@@ -241,7 +259,8 @@ function* matchesIn(log: Log, place: Place, regex: RegExp) {
     // Quotes that never close end at the same place, and each one is read up to there.
     const isOpen = quoted && end === read && length > MAX_OPEN_QUOTE;
     read = Math.max(read, end);
-    if (length >= MIN_LENGTH) yield { start: end - length, end, kind, quoted };
+    if (length >= MIN_LENGTH)
+      yield { start: end - length, end, kind, quoted, isOwn };
     if (!isKey && !isOpen) regex.lastIndex -= length;
   }
 }
@@ -262,7 +281,8 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
   // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
-  const own = inQuotes ? FIRST_VALUE.exec(hidden)?.[0] : undefined;
+  const own =
+    inQuotes && !place.isOwn ? FIRST_VALUE.exec(hidden)?.[0] : undefined;
   if (own && own.length < hidden.length)
     return [place, { ...place, end: place.start + own.length }, ...items];
   // The first word of an object is often one of its names.
@@ -318,7 +338,11 @@ function credentialsOf(log: Log, place: Place): Place[] {
   const isList = inBrackets && (/["'\\]/.test(visible) || !PAIRS.test(written));
   const all = { ...place, start: start - visible.length };
   const items = isList ? itemsOf(log, all) : [all];
-  return [place, ...items.flatMap((item) => credentialIn(log, item))];
+  const credentials = items.flatMap((item) => credentialIn(log, item));
+  // Each form costs time, so the place itself counts only once.
+  const isOther = ({ start, end }: Place) =>
+    start !== place.start || end !== place.end;
+  return [place, ...credentials.filter(isOther)];
 }
 
 /** The first word after the scheme, unless there are pairs, which count by their names. */
@@ -369,7 +393,9 @@ function addForms(
   const { shortest, ends } = possibleEnds(text, word, end);
   count(STEPS_PER_CHARACTER * (end - shortest));
   const notASecret = isMasked ? LEFT_OUT_WHEN_MASKED : LEFT_OUT;
-  const bare = text.slice(word, shortest).replace(OPENING_PUNCTUATION, '');
+  const bare = hidden.includes('\\')
+    ? bareReadOf(hidden, count)
+    : text.slice(word, shortest).replace(OPENING_PUNCTUATION, '');
   if (notASecret.test(bare)) return;
   const add = (from: number) => (to: number) => {
     count(STEPS_PER_FORM);
@@ -381,23 +407,41 @@ function addForms(
 }
 
 /**
+ * A value with a backslash as it is read, without its quotes, "Bearer" and the punctuation around it. A
+ * backslash inside a word stays, because hunter\\dogs is not a plain word.
+ */
+function bareReadOf(hidden: string, count: Count): string {
+  count(STEPS_TO_READ);
+  if (hidden.length > MAX_ESCAPED_NAME) return hidden;
+  const escaped = readEscapes(hidden);
+  if (/[A-Za-z0-9]\\+[A-Za-z0-9]/.test(escaped)) return escaped;
+  const read = escaped.replaceAll('\\', '');
+  const start = BEFORE_VALUE.exec(read)?.[0].length ?? 0;
+  const { shortest } = possibleEnds(read, start, read.length);
+  return read.slice(start, shortest).replace(OPENING_PUNCTUATION, '');
+}
+
+/**
  * Where a value can end. A password can end in ")", so "V)}" can be "V)}", "V)" or "V". The longest and
  * the shortest one with enough characters count: another one only adds punctuation to the shortest.
  */
 function possibleEnds(text: string, start: number, end: number) {
   let ends: number[] = [];
   for (;;) {
-    const last = text.charAt(end - 1);
-    const written = /[27]/.test(last) && text.startsWith('\\u002', end - 6);
-    const quote = written || last === '"' || last === "'";
+    const isWritten =
+      text[end - 6] === '\\' &&
+      WRITTEN_PUNCTUATION.test(text.slice(end - 6, end));
+    const last = isWritten
+      ? String.fromCharCode(parseInt(text.slice(end - 2, end), 16))
+      : text.charAt(end - 1);
+    const quote = last === '"' || last === "'";
     // The first end stays, and this one takes the place of the last.
     if (!quote && isLongEnough(text, start, end)) ends.splice(1, 1, end);
     if (end <= start || !(quote || /[\s.,;)\]}]/.test(last))) break;
-    end -= written ? 6 : 1;
-    if (!quote) continue;
-    while (text[end - 1] === '\\') end -= 1;
+    end -= isWritten ? 6 : 1;
+    if (quote || isWritten) while (text[end - 1] === '\\') end -= 1;
     // A quote doesn't count in the length of the value before it.
-    if (!isLongEnough(text, start, end)) ends = [];
+    if (quote && !isLongEnough(text, start, end)) ends = [];
   }
   return { ends, shortest: end };
 }

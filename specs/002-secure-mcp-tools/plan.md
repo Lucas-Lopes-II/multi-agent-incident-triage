@@ -402,11 +402,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     of log reach it: one made to be slow, such as values that start with a long run of one letter;
     one with about a million values, such as a list of two `sk_live_…` on each line, while one on each
     line without time needs 96%; and a log near 50 MB with a secret on every line, because a
-    value has more forms since T25k. Docker's JSON with an `Authorization` header and a written line
-    break reaches it from about 49 MB (52 before): it got an answer at 48 MB and none at 50. A list of
-    two tokens that end in a written line break would reach it at about 57 MB (61), and Docker's JSON
-    with two settings at about 52 MB (124), both over the 50 MB of a log (estimates from logs of
-    10 MB, 2026-12-28). Accepted: such logs are rare, nothing leaks, and a higher limit would make the
+    value has more forms since T25k. A list of two tokens that end in a written line break gets an
+    answer at 45 MB and none at 46 (about 52 before T25n). Docker's JSON gets one at 50 MB with an
+    `Authorization` header or with two settings (measured on 2026-12-29).
+    Accepted: such logs are rare, nothing leaks, and a higher limit would make the
     worst log slower. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the
     caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the server keeps
     running (FR-010).
@@ -477,8 +476,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash between two letters or digits counts as a character, unless it starts another escape.
     It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
     JSON, is not a plain word, and stays hidden on every line.
-  - **A quote after a backslash, a colon, `:b` or `\'`** can close the value or belong to it, so the
-    hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
+  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it, so
+    the hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
     `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
     have spaces after it. The value's own line stays as it is, and the value up to that quote counts
     on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
@@ -496,8 +495,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     value holds a `\u0026`, gets an answer. The new work counts in the same limit, so other logs can
     reach it sooner. Of the kinds of log that have a size in "The search compares the text itself",
     none may reach it below 40 MB, and neither may Docker's JSON with a `\u002B` in an
-    `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. A
-    prototype took 6.3 to 8.2 s and 1 GB for it, against 5 s and 0.76 GB before. The worst log still
+    `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. The
+    first one takes 10.8 s and 1.2 GB, against 8.3 s and 0.76 GB before. The worst log still
     ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
     text took up to 23.1 s, so only a value with a backslash may need the second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
@@ -864,7 +863,7 @@ Every test runs without network, without a token and without an API key.
 | A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                                                                                                                                           |
 | A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                                                                                                                                             |
 | The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                                                                                                                                |
-| A 50 MB log blocks the server while it is redacted  | It takes 2 to 3 s for a usual log, 2 to 10 for one of only quotes, commas, brackets or backslashes, and just under 20 for one written to be slow (measured on 2026-12-28, on a computer that does nothing else), once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.  |
+| A 50 MB log blocks the server while it is redacted  | 2 to 5 s for a usual log, 10 for only quotes or backslashes, 11 s and 1.2 GB for Docker's JSON with a new escaped secret per line, and just under 20 s and 1.6 GB for the slowest (2026-12-29, idle computer). Once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.    |
 | Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                                                                                                                                 |
 
 ## Not in this plan

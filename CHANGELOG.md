@@ -80,6 +80,10 @@ What changed for people who use this project, newest first. The format follows
   in `{"msg":"using token=value","level":"info"}`, or at a written `\n`. So the secret is hidden on the
   other lines too, and the next fields stay visible. The same goes for the lines of a private key that
   is written on one line, as in a service account file.
+- Redaction hides a value on every line also when one of them writes it with JSON escapes, such as
+  `\u0026` for `&` or `\"` for `"`, and in JSON inside JSON. This includes the lines of a private key
+  with `\/` in them. It also finds a credential that starts with an escape in a list, as in
+  `{"Authorization":["Bearer \/value"]}`.
 
 ### Fixed
 
