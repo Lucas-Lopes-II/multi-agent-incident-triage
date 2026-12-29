@@ -154,9 +154,11 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line if none does. It is looked for first, as above. "Bearer" or "Basic" goes with the value.
 // Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
-const VALUE =
+// This quote is hidden with the value, so its group is `own`, not `quote`.
+const VALUE = (
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
-  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=(?:["\\]|\\u0022)?\k<quote>)(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`;
+  String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=(?:["\\]|\\u0022)?\k<quote>)(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`
+).replaceAll('<quote>', '<own>');
 
 /** The value that a text starts with, up to its closing quote when it has quotes of its own. */
 export const FIRST_VALUE = new RegExp(`^${VALUE}`, 'i');
@@ -305,10 +307,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // "Authorization":["Bearer …"], up to the "]", since the list can hold several credentials or
     // name the header again, as Node does: authorization: [ 'Authorization', 'Bearer …' ].
+    // Only the first backslash of a run can start the quote, or a long run is read again from each one.
     regex: new RegExp(
       String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*\[[ \t]*b?${QUOTE}(?:${AUTH_SCHEME}[ \t]+){0,3}` +
-        String.raw`(?![\s\\"']|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]${QUOTE}[ \t]*\])` +
-        String.raw`(?<secret>[^\r\n]+?(?=${QUOTE}[ \t]*\])|[^\r\n]+)`,
+        String.raw`(?![\s"']|${QUOTE}[ \t]*[\],]|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]${QUOTE}[ \t]*\])` +
+        String.raw`(?<secret>[^\r\n]+?(?=(?<!\\)${QUOTE}[ \t]*\])|[^\r\n]+)`,
       'gi',
     ),
   },
@@ -448,7 +451,7 @@ const GOES_ON = new RegExp(
 export function nextSecret(regex: RegExp, text: string) {
   const match = regex.exec(text);
   if (!match) return;
-  const { secret, quote, word, line, url } = match.groups ?? {};
+  const { secret, quote, own, word, line, url } = match.groups ?? {};
   const start = regex.lastIndex - (secret ?? line ?? url ?? match[0]).length;
   if (word ?? line)
     regex.lastIndex = endOfUnquoted(text, regex.lastIndex - 1, !line);
@@ -458,7 +461,9 @@ export function nextSecret(regex: RegExp, text: string) {
     const at = field < url.length ? url.lastIndexOf('@', field) : 0;
     if (at > 0) regex.lastIndex = start + at;
   }
-  return { start, end: regex.lastIndex, quoted: quote !== undefined };
+  const isOwn = own !== undefined;
+  const quoted = isOwn || quote !== undefined;
+  return { start, end: regex.lastIndex, quoted, isOwn };
 }
 
 /**

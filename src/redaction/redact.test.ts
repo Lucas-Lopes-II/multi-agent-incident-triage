@@ -987,6 +987,7 @@ describe('redact: JSON escapes', () => {
     // The shell's 'ab'\''', 'ab'"'"' c' and 'ab'\''"', and "ab'\""
     'A_TOKEN=\\u0027ab\\u0027\\\\\\u0027\\u0027\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
     'A_TOKEN=\\u0027ab\\u0027\\"\\u0027\\"\\u0027 $§\\u0027 x → A_TOKEN=¤ x',
+    'A_TOKEN=\\u0027ab"\\u0027"\\u0027"\\u0027 b\\u0027 c → A_TOKEN=¤',
     'A_TOKEN=\\u0027ab\\u0027\\\\\\u0027\\u0027\\u0022\\u0027 B_TOKEN=\\u0027$§\\u0027 → A_TOKEN=¤ B_TOKEN=¤',
     'A_TOKEN=\\u0022ab\\u0027\\\\\\u0022\\u0022; B_TOKEN=\\u0022$§\\u0022 → A_TOKEN=¤; B_TOKEN=¤',
     // Python's 'ab\'\'' and the shell's ab\' look the same. A program did not escape: '"'$…'

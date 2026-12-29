@@ -75,6 +75,19 @@ describe('findValues', () => {
     expect(findValues(text, [place])).toEqual([place]);
   });
 
+  const at = (start: number, end: number) =>
+    ({ start, end, kind: 'jwt' }) as const;
+
+  it('GR-001: a written line break in a value is not a real one', () => {
+    const text = String.raw`abcd\u000aefgh abcd\\u000Defgh` + ' abcd\nefgh';
+    expect(findValues(text, [at(0, 14)])).toEqual([at(0, 14), at(15, 30)]);
+  });
+
+  it('GR-001: finds a value whose place ends inside an escape', () => {
+    const text = String.raw`abcdefgh\\u0022 abcdefgh`;
+    expect(findValues(text, [at(0, 9)])).toEqual([at(0, 9), at(16, 24)]);
+  });
+
   it('is not slow for many values with the same start, as the JWTs of one server', () => {
     const jwts = Array.from(
       { length: 20_000 },
@@ -98,11 +111,16 @@ describe('findValues', () => {
   }, 30_000);
 
   // Without the steps that its name says, each search ends below its limit.
-  const nested = `abcdefgh${'a'.repeat(999)}${'abcdefghb'.repeat(200)}`;
+  const nested = `abcdefgh${'a'.repeat(999)}${'abcdefghaaaaaaaab'.repeat(200)}`;
+  const ends = Array.from({ length: 100 }, (_, n) => 8 + n);
   const nestedEnds = Array.from({ length: 1_000 }, (_, n) => 8 + n);
   it.each([
     ['comparisons', 'abcdefgh '.repeat(100), [8], 1_250],
-    ['sorted values', 'abcdefgh', Array<number>(100).fill(8), 500],
+    ['values', 'abcdefgh', Array<number>(100).fill(8), 2_500],
+    ['sorted values', `abcdefg${'a'.repeat(100)}`, ends, 3_500],
+    ['values to read', `abcdefg\\${'a'.repeat(99)}`, ends, 4_700],
+    ['escapes in a value', '\\u0061'.repeat(1_000), [6_000], 4_000],
+    ['second search', `ubeef12${'a'.repeat(2_999)}\\`, ends, 9_500],
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));
