@@ -392,7 +392,7 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **Never changed:** the time that GitHub writes at the start of a line, also when a hidden value
     is a date, and a marker.
   - **The search compares the text itself, and its work has a limit.** Values are found by their
-    first 8 characters. Those that share them are sorted, so that a few comparisons find the right
+    first 8 or 16 characters. Those that share them are sorted, so that a few comparisons find the right
     one: every JWT with the same header starts the same, and comparing each one took over 25 seconds
     for 20,000 of them. A usual 50 MB log stays within the 10 seconds of `tests/size.test.ts`, also
     with a million different values, and the worst one ends in under 20 seconds, with an answer or at
@@ -400,13 +400,12 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     machine. With GitHub's time on each line, 50 MB of different tokens with the same start took up
     to 78% of the limit, a billion steps, with one on each line (measured on 2026-12-27). Three kinds
     of log reach it: one made to be slow, such as values that start with a long run of one letter;
-    one with about a million values, such as a list of two `sk_live_…` on each line, while one on each
-    line without time needs 96%; and a log near 50 MB with a secret on every line, because a
-    value has more forms since T25k. A list of two AWS key ids (20 characters) that end in a written
-    line break, with no time on the line, gets an answer at 42 MB and none at 44 (36 and 37 before
-    T25n). With GitHub's time it gets one at 50 MB, and so does Docker's JSON with an `Authorization`
-    header or with two settings (measured on 2026-12-29).
-    Accepted: such logs are rare, nothing leaks, and a higher limit would make the
+    one with millions of values, such as a list of two AWS key ids on each line, while one `sk_live_…` on
+    each line without time needs 48%; and a log near 50 MB with a secret on every line, because a
+    value has more forms since T25k. A list of two AWS key ids that end in a written line break, with no
+    time on the line, gets an answer at 41 MB and none at 42. A list of two `sk_live_…`, or Docker's JSON
+    with an `Authorization` header or two settings, gets one at 50 MB (2026-12-29). Accepted:
+    such logs are rare, nothing leaks, and a higher limit would make the
     worst log slower. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the
     caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the server keeps
     running (FR-010).
@@ -459,8 +458,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **What counts:** `\uXXXX` for any character, with hex digits in either case and a character
     outside the basic plane as its two halves, and `\"`, `\'`, `\/` and `\\`. Not `\b` or `\f`. An
     invisible character written as text (`\u200b`) stays a known miss, and so does a form that is
-    not JSON, such as `\x26`, `\u{26}` or `&amp;`. An item of a list without quotes can have them too:
-    it ends at a comma, a bracket, or a quote or line break that is written as one.
+    not JSON, such as `\x26`, `\u{26}` or `&amp;`.
+    An item of a list without quotes can hold escapes too, but not a quote or a line break in one.
   - **Two texts are compared as they are read:** each escape becomes its character, once, and no
     backslash counts, however it is written: `\`, `\\` or `\u005c`. _Why:_ `\\\"` is a quote in JSON
     inside JSON, or a backslash and a quote in plain JSON, and nothing in the line says which. This
@@ -478,8 +477,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash between two letters or digits counts as a character, unless it starts another escape.
     It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
     JSON, is not a plain word, and stays hidden on every line.
-  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it, so
-    the hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
+  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it, so the
+    hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
     `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
     have spaces after it. The value's own line stays as it is, and the value up to that quote counts
     on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
@@ -497,11 +496,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     value holds a `\u0026`, gets an answer. The new work counts in the same limit, so other logs can
     reach it sooner. Of the kinds of log that have a size in "The search compares the text itself",
     none may reach it below 40 MB, and neither may Docker's JSON with a `\u002B` in an
-    `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. The
-    first one takes 10.8 s and 1.2 GB, against 8.3 s and 0.76 GB before. The worst log still
-    ends in under 20 seconds, with an answer or at the limit of work. On a computer that was busy with
-    other work, each log took about 1.4 times as long, as before this task. Two full searches of the
-    whole text took up to 23.1 s, so only a value with a backslash may need the second one.
+    `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. A
+    `DB_PASSWORD` log takes 12.1 s and 1.2 GB, against 8.3 s and 0.76 GB before. The worst log still
+    ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
+    text took up to 23.1 s, so only a value with a backslash may need the second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
   - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
   - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break
@@ -866,7 +864,7 @@ Every test runs without network, without a token and without an API key.
 | A fine-grained token can write, and we can't see it | Nothing in the server sends a write, whatever the token allows. The README asks for read access only.                                                                                                                                                                                                           |
 | A model follows an instruction in a log             | The marks lower the chance, and the limits hold if it happens: the allowed list, read-only requests, and at most five explanations.                                                                                                                                                                             |
 | The SDK changes                                     | Only `mcp-server.ts` and `mcp/server.ts` use it.                                                                                                                                                                                                                                                                |
-| A 50 MB log blocks the server while it is redacted  | 2 to 5 s for a usual log, 10 for only quotes or backslashes, 11 s and 1.2 GB for Docker's JSON with a new escaped secret per line, and just under 20 s and 1.6 GB for the slowest (2026-12-29, idle computer). Once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1.    |
+| A 50 MB log blocks the server while it is redacted  | 3 to 5 s for a usual log, up to 10 for only quotes or backslashes, 12 s and 1.2 GB for Docker's JSON with a new escaped secret per line, and 19 s and 2.1 GB at most for the slowest (2026-12-29, idle computer). Once per log, as redaction stops at 100 MB of text. One user, one process: acceptable for v1. |
 | Haiku misses the minimum scores                     | Improve the descriptions first, as a new version. They are what the eval tests.                                                                                                                                                                                                                                 |
 
 ## Not in this plan

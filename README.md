@@ -217,8 +217,7 @@ It stays visible on the other lines when it:
 
 - has fewer than 8 characters, is one plain word (`postgres`), or looks like the name of a secret
   (`MY_SECRET_PASS`) or a reference to one (`$MY_PASS`);
-- is written another way there: in URL encoding, in base64, in another letter case or with an escape
-  that is not JSON (`\x26`, `&amp;`);
+- is written another way there: in URL encoding, in base64, in another letter case, or as `\x26` or `&amp;`;
 - has a backslash, is written another way there and has fewer than 8 characters without its backslashes;
 - was hidden together with a user name (`credentials: user:value`), with a first word that ends in
   `:` (`password: abc: value`), with more text after an unquoted `::add-mask::`, or in quotes that
