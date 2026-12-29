@@ -21,7 +21,7 @@ const STEPS_PER_FORM = 50;
 const STEPS_PER_HEADER = 500;
 /** For each value. A log with too many of them must end at the limit before the search, which is slow. */
 const STEPS_PER_VALUE = 300;
-/** To read a value with a backslash. */
+/** To read a value with a backslash, besides one for each character. */
 const STEPS_TO_READ = 100;
 /** To look inside a hidden text, and for each match, item or bracket there. */
 const STEPS_PER_MATCH = 40;
@@ -418,8 +418,8 @@ function addForms(
  * backslash inside a word stays, because hunter\\dogs is not a plain word.
  */
 function bareReadOf(hidden: string, count: Count): string {
-  count(STEPS_TO_READ);
   if (hidden.length > MAX_ESCAPED_NAME) return hidden;
+  count(STEPS_TO_READ + hidden.length);
   const escaped = readEscapes(hidden);
   if (/[A-Za-z0-9]\\+[A-Za-z0-9]/.test(escaped)) return escaped;
   const read = escaped.replaceAll('\\', '');

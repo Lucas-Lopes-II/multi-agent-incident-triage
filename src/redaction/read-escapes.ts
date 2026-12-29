@@ -1,5 +1,5 @@
-/** A JSON escape after any number of backslashes, as in JSON inside JSON. */
-const ESCAPE = /\\+u([\dA-Fa-f]{4})/g;
+/** A JSON escape after any number of backslashes, as in JSON inside JSON. A run of them is read once. */
+const ESCAPE = /(?<!\\)\\+u([\dA-Fa-f]{4})/g;
 
 const [LINE_FEED, RETURN, BACKSLASH, LETTER_U] = [10, 13, 92, 117];
 

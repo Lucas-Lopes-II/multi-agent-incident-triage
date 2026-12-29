@@ -3,6 +3,7 @@ import { fakeSecrets } from '../../tests/support/fake-secrets.ts';
 import { seededRandom } from '../../tests/support/generated-runs.ts';
 import { countTo, findValues } from './find-values.ts';
 import { valuesOf } from './hidden-values.ts';
+import { readEscapes } from './read-escapes.ts';
 import { RedactionError, hideSecrets, redact } from './redact.ts';
 
 const TIME = '2026-11-29T10:15:42.1234567Z ';
@@ -542,15 +543,28 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
     ['values to read', 'pass=abcdefg\\!\n'.repeat(100), 40_000],
+    [
+      'characters to read',
+      `pass=${'\\u0061'.repeat(150)}\n`.repeat(10),
+      12_000,
+    ],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
     expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
   });
 
+  const run = '\\'.repeat(50_000);
+
+  it('GR-003: a long run of backslashes is read once', () => {
+    expect(readEscapes(`${run}!\\u0061`)).toBe(`${run}!a`);
+  }, 1_000);
+
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
-    ['backslashes in a list', `tokens: [${'\\'.repeat(50_000)}`],
-    ['backslashes after a word', `token: a: ${'\\'.repeat(50_000)}`],
+    ['backslashes in a list', `tokens: [${run}`],
+    ['backslashes in an item', `tokens: [a${run}/b, ${run}u002]`],
+    ['backslashes in a header', `Authorization: ["a${run}b"${run}]`],
+    ['backslashes after a word', `token: a: ${run}`],
     ['spaces in brackets', `token: (${' '.repeat(200_000)}a b`],
     ['spaces before a list', `::add-mask::${' '.repeat(200_000)}abc def`],
   ])('GR-003: many %s get an answer soon', { timeout: 1_000 }, (_, log) => {

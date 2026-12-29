@@ -307,10 +307,11 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
     kind: 'authorization-header',
     // "Authorization":["Bearer …"], up to the "]", since the list can hold several credentials or
     // name the header again, as Node does: authorization: [ 'Authorization', 'Bearer …' ].
+    // Only the first backslash of a run can start the quote, or a long run is read again from each one.
     regex: new RegExp(
       String.raw`${AUTH_NAME}${QUOTE}?[ \t]*${ASSIGNS_OR_ARROW}[ \t]*\[[ \t]*b?${QUOTE}(?:${AUTH_SCHEME}[ \t]+){0,3}` +
         String.raw`(?![\s"']|${QUOTE}[ \t]*[\],]|${AUTH_SCHEME}[ \t]|\[REDACTED:[a-z-]+\]${QUOTE}[ \t]*\])` +
-        String.raw`(?<secret>[^\r\n]+?(?=${QUOTE}[ \t]*\])|[^\r\n]+)`,
+        String.raw`(?<secret>[^\r\n]+?(?=(?<!\\)${QUOTE}[ \t]*\])|[^\r\n]+)`,
       'gi',
     ),
   },

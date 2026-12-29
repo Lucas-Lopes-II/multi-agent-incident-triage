@@ -83,11 +83,11 @@ const PART_OF_ESCAPE = /^u[\dA-Fa-f]{4}/;
 function readValues(text: string, inOrder: readonly Place[], count: Count) {
   const { text: readText, starts } = readLog(text);
   const startOf = (at: number) => starts[at] ?? text.length;
+  // Only an escape starts at a backslash. indexOf is fast on a long run of them.
   const endOf = (at: number) => {
-    let end = startOf(at);
-    if (text[end] !== '\\') return end + 1;
-    while (text[end] === '\\') end += 1;
-    return end + 'u0026'.length;
+    const from = startOf(at);
+    if (text[from] !== '\\') return from + 1;
+    return text.indexOf('u', from) + 'u0026'.length;
   };
   const toText = ({ start, end, kind }: Place): Place => {
     let from = startOf(start);
