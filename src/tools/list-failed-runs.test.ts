@@ -329,7 +329,7 @@ describe('list_failed_runs', () => {
     for (const sentence of [
       "Give branch, the exact name of 1 to 255 characters, to list only the repository's own runs on that branch: runs of pull requests from forks whose branch has the same name are left out. ",
       'Without branch, fromFork is true for a run whose code comes from another repository, such as a pull request from a fork. ',
-      'When runsMayBeMissing is true, GitHub had more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ',
+      'When runsMayBeMissing is true, GitHub may have more runs than this tool reads, so failed runs of the branch can be missing, even when runs is empty. ',
     ]) {
       expect(tool?.description).toContain(sentence);
     }
