@@ -219,6 +219,8 @@ function replaceSecrets(
     let from = secretStart;
     let to = secretEnd;
     const shiftBefore = shift;
+    // A marker can stand for the closing quote and what follows it, as in 'ab=pass=' x.
+    const isOwn = found.isOwn && !(earlier && startOf(earlier) < secretEnd);
     while (earlier && startOf(earlier) < secretEnd) {
       from = Math.min(from, startOf(earlier));
       to = Math.max(to, endOf(earlier));
@@ -233,7 +235,7 @@ function replaceSecrets(
     output.add(shown);
     end = to;
     const start = from + shiftBefore;
-    const replacement = { start, end: to + shift, kind, shown, quoted };
+    const replacement = { start, end: to + shift, kind, shown, quoted, isOwn };
     added.push(replacement);
     replacements.push(replacement);
   }

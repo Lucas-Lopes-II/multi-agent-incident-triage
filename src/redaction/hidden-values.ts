@@ -11,8 +11,8 @@ import {
 } from './patterns.ts';
 import { readEscapes } from './read-escapes.ts';
 
-/** A place that a pattern hid, and whether a quote opened before the value. */
-export type HiddenPlace = Place & { quoted: boolean };
+/** A place that a pattern hid, whether a quote opened before the value, and if the hidden text is just that. */
+export type HiddenPlace = Place & { quoted: boolean; isOwn: boolean };
 type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
@@ -300,7 +300,7 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
   // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
-  const own = FIRST_VALUE.exec(inQuotes ? hidden : '')?.[0];
+  const own = FIRST_VALUE.exec(inQuotes && !place.isOwn ? hidden : '')?.[0];
   if (own && own.length < hidden.length)
     return [place, { ...place, end: place.start + own.length }, ...items];
   // The first word of an object is often one of its names.
