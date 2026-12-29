@@ -269,7 +269,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"log":"{\"password\":\"①\\\"é②\"}\n"} | -p «①"é②» | {"a":"«①\"\u00E9②»"}`,
     String.raw`password="abcdef/🔑" | «\u0061bcde\u0066\/\uD83D\udd11»\/`,
     String.raw`{"password":"\/①"} | -p «/①» | \"«\/①»\"`,
-    String.raw`{"password":"①\\②"} | -p «①\②» | «①\\\\②» | «①\u005c②» | -p «①②»`,
+    String.raw`{"password":"①\\ubar②"} | -p «①\ubar②» | «①\\\\ubar②» | «①\u005cubar②» | -p «①ubar②»`,
     String.raw`(password=①\\u0029 | -p «①» x | -p «①)» x`,
     // What is written like the value, though an escape reads it in another way.
     String.raw`{"password":"\\①\\"} | {"a":"«\\①»\\ x"} | -p \«①»\ x`,
@@ -294,12 +294,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
-    const escape = (characters: RegExp) => (text: string) =>
-      json(text).replace(
-        characters,
-        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
-      );
-    const [gson, dotNet] = [escape(/[=&'<>]/g), escape(/[&'<>+`]/g)];
+    const hex = (c: string) => `\\u00${c.charCodeAt(0).toString(16)}`;
+    const gson = (text: string) => json(text).replace(/[=&'<>]/g, hex);
+    const dotNet = (text: string) => json(text).replace(/[&'<>+`]/g, hex);
     const writers = [
       json,
       gson,
@@ -517,20 +514,25 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(formsOf(String.raw`tokens: ["abcdefg1\n"]`)).toHaveLength(4);
     // Two parts of a text can have the same form.
     expect(formsOf(String.raw`pass=ab${first}&x\n`)).toHaveLength(3);
-    expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(3);
+    expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(2);
     // Backslashes alone are no item.
-    const run = '\\'.repeat(2_000);
     expect(formsOf(`tokens: [${run}, ${run} , abcdefg1]`)).toHaveLength(3);
     // A list in another one counts by its items only, or its copies cost too much to search.
     const nested = '{"a_tokens":["abcdefg1",'.repeat(200);
     expect(formsOf(nested).length).toBeLessThan(300);
     expect(() => formsOf(manyForms.repeat(10), 2_500)).toThrow(/limit/);
+    // A place that two patterns find counts once in the search.
+    const log = 'pass=abcdefg1.\n';
+    const places = Array.from({ length: 50 }, () => formsOf(log)).flat();
+    expect(findValues(log, places, countTo(3_100))).toHaveLength(1);
     const simple = `password=${first},\n`.repeat(10);
     expect(() => formsOf(simple, 1_500)).toThrow(/limit/);
   });
 
   it.each([
     ['forms of a value', `password="Bearer ${first})"\n`.repeat(10), 4_500],
+    ['tokens', `${fakeSecrets.awsAccessKey()}\n`.repeat(100), 4_000],
+    ['values before &', 'pass=abcdefg1&\n'.repeat(100), 44_000],
     ['simple values', `password=${first},\n`.repeat(10), 3_500],
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
@@ -543,11 +545,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
     ['values to read', 'pass=abcdefg\\!\n'.repeat(100), 40_000],
-    [
-      'characters to read',
-      `pass=${'\\u0061'.repeat(150)}\n`.repeat(10),
-      12_000,
-    ],
+    ['read characters', `pass=${'\\u0061'.repeat(150)}\n`.repeat(10), 12_000],
     ['items', `tokens: [${String.raw`"abcdefg1\n",`.repeat(1_000)}]`, 130_000],
     ['lines of a key', `${begin}\n${'QUJDabc1\n'.repeat(500)}${end}`, 125_000],
   ])('GR-003: the limit of work counts the %s', (_, log, maxSteps) => {
@@ -585,19 +583,16 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['JSON', '{"level":"info","token":"①"}'],
     ['objects', 'credentials: {"user":"deploy-bot","password":"①"}'],
     ['values before a line break', String.raw`pass=①\n pass=①\n`],
-    [
-      'escapes',
-      String.raw`{"log":"DB_PASSWORD=ab\u0026①\n","time":"${TIME.trim()}"}`,
-    ],
-    [
-      'items before a line break',
-      String.raw`{"level":"info","tokens":["①\n","①\n"]}`,
-    ],
+    ['escapes', String.raw`{"log":"DB_PASSWORD=ab\u0026①\n","stream":"o"}`],
+    ['items', String.raw`{"level":"info","tokens":["①\n","①\n"]}`],
+    ['AWS key ids', String.raw`{"level":"info","tokens":["②\n","②\n"]}`],
+    ['live keys', String.raw`tokens: ["sk_live_①\n","sk_live_①\n"]`],
     ['short values', 'pass=[[[[[[[\nAuthorization: a b c d e\n'.repeat(9)],
   ])('GR-003: a log full of %s stays under the limit of work', (_, text) => {
     const log = `${TIME}${text}\n`
       .repeat(1_000)
-      .replaceAll('①', () => fakeSecrets.password());
+      .replaceAll('①', () => fakeSecrets.password())
+      .replaceAll('②', () => fakeSecrets.awsAccessKey());
     // In 50 MB, that is 75% of the limit.
     const count = countTo(15 * log.length);
     const values = valuesOf(log, hideSecrets(log).places, count);

@@ -153,8 +153,8 @@ const SECRET_TO_CLOSING_QUOTE = String.raw`(?<secret>[^\r\n]+?(?=["'\\])(?:(?=${
 
 // A quoted value ends at the same kind of quote that opened it, \" included, or at the end of the
 // line if none does. It is looked for first, as above. "Bearer" or "Basic" goes with the value.
-// Bash writes a value with a line break as $'…', and Python writes bytes as b'…'. The quote is hidden
-// with the value, so its group is `own`, not `quote`.
+// Bash writes a value with a line break as $'…', and Python writes bytes as b'…'.
+// This quote is hidden with the value, so its group is `own`, not `quote`.
 const VALUE = (
   String.raw`(?:(?:bearer|basic)[ \t]+(?![- \t]))?` +
   String.raw`(?:[$b]?(?<quote>${QUOTE})(?:[^\r\n]*?(?=(?:["\\]|\\u0022)?\k<quote>)(?:${CLOSING_QUOTE}|${UNCLEAR_QUOTE})|[^\r\n]*)|(?<word>\S))`
@@ -462,12 +462,8 @@ export function nextSecret(regex: RegExp, text: string) {
     if (at > 0) regex.lastIndex = start + at;
   }
   const isOwn = own !== undefined;
-  return {
-    start,
-    end: regex.lastIndex,
-    quoted: isOwn || quote !== undefined,
-    isOwn,
-  };
+  const quoted = isOwn || quote !== undefined;
+  return { start, end: regex.lastIndex, quoted, isOwn };
 }
 
 /**
