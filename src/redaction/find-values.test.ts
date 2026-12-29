@@ -73,6 +73,8 @@ describe('findValues', () => {
     const place = { start: 0, end: 512 + value.length, kind: 'jwt' } as const;
 
     expect(findValues(text, [place])).toEqual([place]);
+    const escape = { start: 0, end: 8, kind: 'jwt' } as const;
+    expect(findValues('ubee1000 \\u0017000', [escape])).toEqual([escape]);
   });
 
   const at = (start: number, end: number) =>
@@ -86,6 +88,18 @@ describe('findValues', () => {
   it('GR-001: finds a value whose place ends inside an escape', () => {
     const text = String.raw`abcdefgh\\u0022 abcdefgh`;
     expect(findValues(text, [at(0, 9)])).toEqual([at(0, 9), at(16, 24)]);
+  });
+
+  it('GR-001: finds a copy that starts in an escape among many values', () => {
+    const numbers = Array.from({ length: 200 }, (_, n) => String(1_000 + n));
+    const listed = numbers.map((n) => `ubee${n} zbee${n} `).join('');
+    const text = listed + numbers.map((n) => `\\ubee${n} `).join('');
+    const values = numbers.flatMap((_, n) => [
+      at(18 * n, 18 * n + 8),
+      at(18 * n + 9, 18 * n + 17),
+    ]);
+
+    expect(findValues(text, values)).toHaveLength(600);
   });
 
   it('is not slow for many values with the same start, as the JWTs of one server', () => {
@@ -113,14 +127,19 @@ describe('findValues', () => {
   // Without the steps that its name says, each search ends below its limit.
   const nested = `abcdefgh${'a'.repeat(999)}${'abcdefghaaaaaaaab'.repeat(200)}`;
   const ends = Array.from({ length: 100 }, (_, n) => 8 + n);
+  const inEscapes = `u0061bcd${'a'.repeat(100)}${'\\u0061bcdaaaaaaaaab'.repeat(100)}`;
+  const unfinished = `${'abcdefgh\\u'.repeat(20)}${' '.repeat(1_000)}`;
+  const unfinishedEnds = Array.from({ length: 20 }, (_, n) => 10 * (n + 1));
   const nestedEnds = Array.from({ length: 1_000 }, (_, n) => 8 + n);
   it.each([
     ['comparisons', 'abcdefgh '.repeat(100), [8], 1_250],
     ['values', 'abcdefgh', Array<number>(100).fill(8), 2_500],
     ['sorted values', `abcdefg${'a'.repeat(100)}`, ends, 3_500],
     ['values to read', `abcdefg\\${'a'.repeat(99)}`, ends, 4_700],
-    ['escapes in a value', '\\u0061'.repeat(1_000), [6_000], 4_000],
-    ['second search', `ubeef12${'a'.repeat(2_999)}\\`, ends, 9_500],
+    ['escapes', '\\u0061'.repeat(1_000), [6_000], 42_000],
+    ['second search', `\\bcdefg${'a'.repeat(3_000)}`, ends, 10_500],
+    ['search for unfinished escapes', unfinished, unfinishedEnds, 17_600],
+    ['values that start in an escape', inEscapes, ends, 10_000],
     ['shorter values inside a longer one', nested, nestedEnds, 100_000],
   ])('GR-003: its limit of work counts the %s', (_, text, ends, maxSteps) => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));

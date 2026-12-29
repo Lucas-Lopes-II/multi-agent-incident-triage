@@ -275,6 +275,14 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"password":"\\①\\"} | {"a":"«\\①»\\ x"} | -p \«①»\ x`,
     String.raw`{"password":"\"\"abc12"} | {"a":"«\"\"abc12»"} | ""abc12`,
     String.raw`password=ubeef123 | DOMAIN\«ubeef123»`,
+    String.raw`password=ubeef123Kq7Zp2Xw | DOMAIN\«ubeef123Kq7Zp2Xw»`,
+    String.raw`tokens=[ubeef496\Ix0q, x] | DOMAIN\«ubeef496\\Ix0q» | DOMAIN\\«ubeef496\Ix0q»`,
+    String.raw`password=beef12345678 | DOMAIN\u«beef12345678»`,
+    String.raw`password=Ab3defgh\u37 | x«Ab3defgh\u37»cafe | {"a":"x«Ab3defgh\\u37»cafe"}`,
+    'password=Ab3defgh\\ | x«Ab3defgh\\»cafe | x«Ab3defgh\\»u37cafe',
+    String.raw`password=Ab3&efgh1\u3 | x«Ab3\u0026efgh1»\u37fe`,
+    String.raw`password=Ab3def\u37 | xAb3defu3 y`,
+    String.raw`{"Authorization":["Bearer ①","\u002B②"]} | -p «①» «+②»`,
     // What is not a secret, and a backslash in a word, which makes it one.
     String.raw`{"password":"p\u006fstgres"} | role postgres | role p\u006fstgres`,
     String.raw`{"password":"(\u0070ostgres\u0029\u002c"} | role postgres`,
@@ -283,6 +291,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`password="${String.raw`\ud83d\udd11`.repeat(7)}" | 🔑🔑🔑🔑🔑🔑🔑`,
     String.raw`password=hunter\dogs | «hunter\dogs» | «hunter\\dogs»`,
     String.raw`{"password":"hunter\u005cdogs"} | «hunter\dogs»`,
+    String.raw`{"m":"tokens: [hunter\\dogs, ab]"} | «hunter\dogs»`,
+    String.raw`{"log":"{\"password\":\"hunter\\\\dogs\"}"} | «hunter\dogs» | {"a":"«hunter\\dogs»"}`,
+    String.raw`{"m":"tokens: [p\u006fstgres, \u0024MY_PASS, ①]"} | role postgres | $MY_PASS «①»`,
+    String.raw`{"to":"jos\u00e9.silva@example.com"} | to «josé.silva@example.com»`,
+    String.raw`to josé.silva@example.com | {"to":"«jos\u00e9.silva@example.com»"}`,
+    // A date that a mask hides stays in the time at the start of each line.
+    String.raw`::add-mask::2026\u002d11\u002d29 | on «2026-11-29» | on «2026\u002D11-29»`,
     String.raw`::add-mask::p\u006fstgres | role «postgres»`,
     // An item without quotes, up to a quote or a line break that is written as an escape.
     String.raw`{"m":"tokens: [ab\u0026cd1\u002Bef, \\u003c①]"} | -p «ab&cd1+ef» | «<①»`,
@@ -291,6 +306,25 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"m":"tokens: [\n  ①,\n  \u0026②\n]"} | -p «①» n | «&②»`,
     String.raw`{"m":"tokens: [\u000a①\u000Dq=\u0022②\u0022]"} | -p «①» | q=«②»`,
   ])('GR-001: a value that is read the same: %s', expectOtherLines);
+
+  it.each(['\\u', '\\u3', '\\u37', '\\u37c'])(
+    'GR-001: a value that ends in %s is hidden before any character',
+    (end) => {
+      const value = `Ab3defgh${end}`;
+      const copies = ['cafe', 'F', '7x', 'g', ' x', '"', ''].map(
+        (after) => `-p«${value}»${after}`,
+      );
+      for (const line of [
+        `password=${value}`,
+        `password="${value}"`,
+        `tokens=[${value}, x]`,
+        `tokens: ["${value}","x"]`,
+        `::add-mask::${value}`,
+        `Authorization: Bearer ${value}`,
+      ])
+        expectOtherLines([line, ...copies].join(' | '));
+    },
+  );
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
@@ -346,6 +380,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // A credential in a list can start with an escape, and an empty one stays visible.
     String.raw`{"Authorization":["Bearer \/①"]} → {"Authorization":["Bearer ¤"]}`,
     String.raw`{"Authorization":["\u002B①","②"]} → {"Authorization":["¤"]}`,
+    String.raw`{"log":"{\"Authorization\":[\"Bearer \\/①\"]}\n"} → {"log":"{\"Authorization\":[\"Bearer ¤\"]}\n"}`,
     String.raw`{\"Authorization\":[\"Bearer \"],\"a\":1} → {\"Authorization\":[\"Bearer \"],\"a\":1}`,
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
@@ -498,8 +533,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
     [String.raw`QUJ\/Dab\u002B\u003d=`, 'QUJ/Dab+=='],
     [String.raw`QUJ\\\/Dab\\u002b\\u003D=`, 'QUJ/Dab+=='],
     [String.raw`\u0051UJ\u002FDab\u0037\u005A\u004A`, 'QUJ/Dab7ZJ'],
+    [String.raw`\u0051\u0055\u004a\u002f\u0044\u0061\u0062\u002b`, 'QUJ/Dab+'],
   ])('GR-001: a key line can have escapes: %s', (written, line) => {
-    for (const between of ['\n', String.raw`\n`]) {
+    for (const between of ['\n', String.raw`\n`, `\n${TIME}`]) {
       const { text } = redact([begin, written, end, line].join(between));
       expect(text.endsWith(between + marker)).toBe(true);
     }
@@ -595,6 +631,17 @@ describe('redact: a value hidden once is hidden on every line', () => {
       .replaceAll('②', () => fakeSecrets.awsAccessKey());
     // In 50 MB, that is 75% of the limit.
     const count = countTo(15 * log.length);
+    const values = valuesOf(log, hideSecrets(log).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
+  });
+
+  it('GR-003: objects with two short secrets cost no more steps than now', () => {
+    const lines = Array.from({ length: 1_000 }, (_, n) => {
+      const digits = String(1_000 + n);
+      return `token: {"pwd":"ubee${digits}","pwd":"ubed${digits}"}\n`;
+    });
+    const log = `\\u0061\n${lines.join('')}`;
+    const count = countTo(18 * log.length);
     const values = valuesOf(log, hideSecrets(log).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });

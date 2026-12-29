@@ -402,17 +402,18 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     of log reach it: one made to be slow, such as values that start with a long run of one letter;
     one with millions of values, such as a list of two AWS key ids on each line, while one `sk_live_…` on
     each line without time needs 48%; and a log near 50 MB with a secret on every line, because a
-    value has more forms since T25k. A list of two AWS key ids that end in a written line break, with no
-    time on the line, gets an answer at 41 MB and none at 42. A list of two `sk_live_…`, or Docker's JSON
-    with an `Authorization` header or two settings, gets one at 50 MB (2026-12-29). One exception to the 20
-    seconds was accepted that day: a log of about 48 to 52 MB with an object of two short secrets on each line,
-    such as `token: {"pwd":"ubeefab1","pwd":"ubeefcd1"}` or `credentials: {…}`, gets an answer in 22 to 25 s,
-    with up to 2.2 GB (18.9 s at 40 MB). Before T25n, it was refused after 8.5 to 10.4 s. With two 12-character
-    secrets, 52 MB are refused after 20.6 s. Each ran alone on an idle computer, like the slowest log before
-    T25n (19.3 to 19.9 s). Accepted: such logs are rare, nothing leaks, and a higher limit would make the
-    worst log slower. At the limit, redaction fails: the log is not used (GR-003 of spec 001), the
-    caller gets the error of any failed redaction (`redaction-failed`, "Logs"), and the server keeps
-    running (FR-010).
+    value has more forms since T25k. A list of two AWS key ids that end in a written line break,
+    with no time on the line, gets an answer at 41 MB and none at 42. A list of two `sk_live_…`, or
+    Docker's JSON with an `Authorization` header or two settings, gets one at 50 MB (2026-12-29).
+    One exception to the 20 seconds was accepted that day: a log of about 46 to 50 MB with an object
+    of two short secrets on each line, such as `token: {"pwd":"ubeefab1","pwd":"ubeefcd1"}` or
+    `credentials: {…}`, gets an answer in 22 to 25 s, with up to 2.2 GB (18.9 s at 38 MB). Before
+    T25n, it was refused after 8.5 to 10.4 s. With two 12-character secrets, 50 MB are refused after
+    20.6 s. Each ran alone on an idle computer, like the slowest log before T25n (19.3 to 19.9 s).
+    Accepted: such logs are rare, nothing leaks, and a higher limit would make the worst log slower.
+    At the limit, redaction fails: the log is not used (GR-003 of spec 001), the caller gets the
+    error of any failed redaction (`redaction-failed`, "Logs"), and the server keeps running
+    (FR-010).
   - **What the search returns:** places that cover every character of every copy of a value. One that
     lies inside another can be left out, and places that overlap can be joined. A value shorter than
     8 characters is an error of the caller, because skipping it would leak in silence.
@@ -473,6 +474,9 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash at either end of a copy can stay visible.
   - **A value is also searched as it is written,** as before. Without this, 167 of those pairs that
     were hidden became visible.
+  - **A copy can make an escape with the text next to it,** and is found there too: a value that ends
+    in `\u37` before `cafe`, `ubeef496\Ix0q` in `DOMAIN\ubeef496\\Ix0q`, or `beef12345678` in
+    `DOMAIN\ubeef12345678`.
   - **The 8 characters** are counted on each form by itself: the written one as before, and the read
     one without its backslashes. A password with a real backslash that has fewer than 8 characters
     without its backslashes is a known miss when it is written another way elsewhere.
@@ -481,8 +485,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash between two letters or digits counts as a character, unless it starts another escape.
     It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
     JSON, is not a plain word, and stays hidden on every line.
-  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it, so the
-    hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
+  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it,
+    so the hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
     `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
     have spaces after it. The value's own line stays as it is, and the value up to that quote counts
     on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
@@ -501,9 +505,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     reach it sooner. Of the kinds of log that have a size in "The search compares the text itself",
     none may reach it below 40 MB, and neither may Docker's JSON with a `\u002B` in an
     `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. A
-    `DB_PASSWORD` log takes 12.1 s and 1.2 GB (8.3 s, 0.76 GB before). But for the exception there, the worst log still
-    ends in under 20 seconds, with an answer or at the limit of work. Two full searches of the whole
-    text took up to 23.1 s, so only a value with a backslash may need the second one.
+    `DB_PASSWORD` log takes 12.1 s and 1.2 GB (8.3 s, 0.76 GB before). But for the exception there,
+    the worst log still ends in under 20 seconds, with an answer or at the limit of work. Two full
+    searches of the whole text took up to 23.1 s, so only a value with a backslash may need the
+    second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
   - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
   - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break

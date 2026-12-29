@@ -217,8 +217,10 @@ It stays visible on the other lines when it:
 
 - has fewer than 8 characters, is one plain word (`postgres`), or looks like the name of a secret
   (`MY_SECRET_PASS`) or a reference to one (`$MY_PASS`);
-- is written another way there: in URL encoding, in base64, in another letter case, or as `\x26` or `&amp;`;
-- has a backslash, is written another way there and has fewer than 8 characters without its backslashes;
+- is written another way there: in URL encoding, in base64, in another letter case, or as `\x26` or
+  `&amp;`;
+- has a backslash, is written another way there and has fewer than 8 characters without its
+  backslashes;
 - was hidden together with a user name (`credentials: user:value`), with a first word that ends in
   `:` (`password: abc: value`), with more text after an unquoted `::add-mask::`, or in quotes that
   never close or that the shell joins (`'ab'\''cd'`);
@@ -226,8 +228,9 @@ It stays visible on the other lines when it:
   (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`, `tokens: [value value]`);
 - was in an object or an `Authorization` header under a name that doesn't suggest a secret
   (`{"npm": "value"}`, `response` in `Digest`);
-- was after a written line break in a quoted value (`"value\nvalue"`), before a list item without
-  quotes (`["x --token=value",5]`), after a tab inside a value, or ended in `\`, `:`, `:b` or `\'` in quotes, with more text after it (`["PASS='value:' x",{"n":1}]`);
+- was after a written line break in a quoted value (`"value\nvalue"`), after a tab inside a value, or
+  before a list item without quotes (`["x --token=value",5]`);
+- ended in `\`, `:`, `:b` or `\'` in quotes, with more text after it (`["PASS='value:' x",{"n":1}]`);
 - was in a private key that is cut off, that is on one line with nothing between its base64 lines, or
   whose every line is in a JSON object of its own.
 
