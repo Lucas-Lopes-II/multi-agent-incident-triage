@@ -554,6 +554,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(() => formsOf(log, maxSteps)).toThrow(/limit/);
   });
 
+  it('GR-003: a key line or an item of many escapes gets an answer', () => {
+    const line = String.raw`\/`.repeat(5_000_000);
+    const { counts } = redact([begin, line, end].join('\n'));
+    expect(counts).toEqual({ 'private-key': 1 });
+    expect(formsOf(`tokens: [${line}, ${first}]`).length).toBeGreaterThan(1);
+  }, 30_000);
+
   const run = '\\'.repeat(50_000);
 
   it('GR-003: a long run of backslashes is read once', () => {
