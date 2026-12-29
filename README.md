@@ -226,9 +226,8 @@ It stays visible on the other lines when it:
   (`API_KEYS=value,value`, `Server=db;Password=value;Database=shop`, `tokens: [value value]`);
 - was in an object or an `Authorization` header under a name that doesn't suggest a secret
   (`{"npm": "value"}`, `response` in `Digest`);
-- was after a written line break in a quoted value (`"value\nvalue"`), after a tab inside a value, or
-  before a list item without quotes (`["x --token=value",5]`);
-- ended in `\`, `:`, `:b` or `\'` in quotes, with more text after it (`["PASS='value:' x",{"n":1}]`);
+- was after a written line break in a quoted value (`"value\nvalue"`), before a list item without
+  quotes (`["x --token=value",5]`), after a tab inside a value, or ended in `\`, `:`, `:b` or `\'` in quotes, with more text after it (`["PASS='value:' x",{"n":1}]`);
 - was in a private key that is cut off, that is on one line with nothing between its base64 lines, or
   whose every line is in a JSON object of its own.
 

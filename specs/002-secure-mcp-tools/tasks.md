@@ -485,7 +485,7 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     inside a value").
   - A credential that starts with an escape in an `Authorization` list is hidden on its own line.
   - A plain word, a name or a reference stays visible when it is written with escapes too.
-  - A 50 MB log in Docker's JSON with a new escaped `DB_PASSWORD` on each line gets an answer, and the worst
+  - A 50 MB log in Docker's JSON with a new escaped `DB_PASSWORD` on each line gets an answer. But for the plan's exception, the worst
     log still ends in under 20 seconds. Write the times and the memory in the risks of `plan.md`.
   - The README lists the new known misses of this task.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
