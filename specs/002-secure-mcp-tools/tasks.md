@@ -491,14 +491,29 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     risks of `plan.md`.
   - The README lists the new known misses of this task.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
-- [ ] **T25o · Rare forms of a secret** — `fix(001): hide rare forms of a secret`
-  - The forms that the reviews of T25c, T25d, T25l and T25m left open are hidden, as the plan lists
-    them ("Redaction", "Rare forms"). The words that explain a failure stay visible.
-  - The plan's rule "A quote after a backslash, a colon, `:b` or `\'`" holds (from T25n).
-  - A known token alone after `Authorization:`, or as the user of a URL, is one marker, counted once.
-    The test that held the marker inside a marker changes with it, with the maintainer's OK.
+- [x] **T25o · A quote at the end of a value** —
+      `fix(001): hide a value that ends in an unclear quote`
+  - A quoted value that ends in `\`, `:`, `:b`, `:B`, `\'` or `'"`, with more text after it, is
+    hidden on every other line too. This holds for a setting, an option, an `Authorization` header
+    and a quoted `::add-mask::` (plan, "Redaction", "A quote after a backslash, a colon").
+  - An error message with quotes inside stays visible on the other lines, as in
+    `{"token":"InvalidTokenError: \"db\" is down"}`.
+  - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
+    is refused below 40 MB.
+  - The README drops the known miss about these ends, and lists the new ones of this task.
+  - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
+- [ ] **T25p · Rare forms of a secret** — `fix(001): hide rare forms of a secret`
+  - The forms that the reviews of T25c, T25d, T25l and T25m left open, and those found before T25o,
+    are hidden, as the plan lists them ("Redaction", "Rare forms"). The words that explain a failure
+    stay visible.
+  - A known token alone after `Authorization:`, or as the user of a URL, is one marker, counted
+    once. The test that held the marker inside a marker changes with it, with the maintainer's OK.
+  - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
+    is refused below 40 MB.
   - The README lists the new known misses of this task.
-  - Refs: spec 001 GR-001, GR-002; GR-001.
+  - If it is expected to pass 400 lines, it becomes two pull requests: `Authorization` headers and
+    URLs, and then settings, masks and lists.
+  - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
 
 ### The first run
 

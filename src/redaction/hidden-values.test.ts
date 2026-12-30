@@ -302,6 +302,47 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"m":"tokens: [\u000a①\u000Dq=\u0022②\u0022]"} | -p «①» | q=«②»`,
   ])('GR-001: a value that is read the same: %s', expectOtherLines);
 
+  it.each([
+    // After a backslash, a colon, ":b", "\'" or "'\"", a quote can close the value or belong to it.
+    String.raw`{"password":"①\\","user":"bob"} | «①»\ x | bob is here`,
+    '{"password":"①:","user":"bob"} | «①:» x',
+    '{"password":"①: ","user":"bob"} | «①: »x',
+    String.raw`{\"password\":\"① :b\",\"user\":\"bob\"} | «① :b» x`,
+    '{"password":"①:B","user":"bob"} | «①:B» x',
+    String.raw`{"password":"①!\\'","user":"bob"} | «①!»\' x`,
+    String.raw`{"password":"①\"a'\"","user":"bob"} | «①"a»'" x`,
+    String.raw`{\u0022password\u0022:\u0022①\\\\\u0022,\u0022user\u0022:1} | «①» x`,
+    String.raw`DB_PASSWORD='①\' ./deploy.sh | «①»\ x | ./deploy.sh`,
+    String.raw`DB_PASSWORD='①!\'' ./deploy.sh | «①!»\' x`,
+    // In an option, a header, a masked value, and with the quote before the name.
+    '{"cmd":"run --password \'①:\'","level":"info"} | «①:» x',
+    'curl -H "Authorization: Bearer ab, ①:" https://r/a | «ab, ①:» x | https://r/a',
+    '{"Authorization":"ApiKey ab,①:","n":1} | «ab,①:» x',
+    '{"Authorization":"Bearer ①: ","n":1} | «①: »x',
+    'echo "::add-mask::①:"; npm test | «①:» x | ; npm test',
+    `["PASS='①:' x",{"n":1}] | «①:» x`,
+    '["API_KEY=①:","x"] | «①:» x',
+    `'DB_PASSWORD="①:' x | «①:» y`,
+    String.raw`{"cmd":"API_KEY=\"①:\" ./x.sh","n":1} | «①:» x | ./x.sh is here`,
+    // The one that is as escaped as the opening quote closes the value, and also the first one.
+    String.raw`{"password":"①\", ②\\","user":"bob"} | «①» x | «①", ②» x`,
+    `{"password":"①:', ②:","user":"bob"} | «①:', ②:» x | ①`,
+    // One in an error message, and those after it, don't.
+    String.raw`{"token":"InvalidTokenError: \"db\" is down"} | InvalidTokenError: «"db"» is up`,
+    String.raw`{"token":"InvalidTokenError: \"/run/db\" is down"} | InvalidTokenError: «"/run/db"» is up`,
+    String.raw`{\u0022token\u0022:\u0022DbError: \\\u0022db\\\u0022 is down\u0022} | DbError: "db" is up`,
+    'password="ConnectError" = "x y" | ConnectError: x',
+    'Authorization: ConnectionError: " | ConnectionError: x',
+    '{"token":"InvalidTokenError:","n":1} | got «InvalidTokenError:»',
+  ])('GR-001: a quote that can close the value: %s', expectOtherLines);
+
+  it.each([
+    ...Array.from(` "'\`)]}>,;.:&|`),
+    ...['/>', '\\/>', '\\u0022', '\\u0026', '\\u003e', '\\n', '\\\\u000A'],
+  ])('GR-001: a quote before %s can close the value', (after) => {
+    expectOtherLines(`'token=Error: a&①:'${after}x y | «Error: a&①:» y`);
+  });
+
   it('GR-001: a password in two of eight writings is hidden in both', () => {
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
     const hex = (c: string) => `\\u00${c.charCodeAt(0).toString(16)}`;
@@ -528,6 +569,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // Two parts of a text can have the same form.
     expect(formsOf(String.raw`pass=ab${first}&x\n`)).toHaveLength(3);
     expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(2);
+    // It can end at the first of these quotes, and at the end.
+    expect(formsOf(`pass="${first}:" x:" y:" z:"!`)).toHaveLength(2);
     // Backslashes alone are no item.
     expect(formsOf(`tokens: [${run}, ${run} , abcdefg1]`)).toHaveLength(3);
     // A list in another one counts by its items only, or its copies cost too much to search.

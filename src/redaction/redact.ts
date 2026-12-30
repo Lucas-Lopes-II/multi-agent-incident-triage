@@ -206,7 +206,7 @@ function replaceSecrets(
   regex.lastIndex = 0;
   let found = nextSecret(regex, text);
   for (; found; found = nextSecret(regex, text)) {
-    const { start: secretStart, end: secretEnd, quoted } = found;
+    const { start: secretStart, end: secretEnd, quote } = found;
     const secret = text.slice(secretStart, secretEnd);
 
     let earlier = before.replacements[next];
@@ -235,7 +235,7 @@ function replaceSecrets(
     output.add(shown);
     end = to;
     const start = from + shiftBefore;
-    const replacement = { start, end: to + shift, kind, shown, quoted, isOwn };
+    const replacement = { start, end: to + shift, kind, shown, quote, isOwn };
     added.push(replacement);
     replacements.push(replacement);
   }
