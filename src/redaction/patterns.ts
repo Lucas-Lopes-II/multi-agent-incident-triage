@@ -607,8 +607,7 @@ export function secretsAfter(
   let last = first;
   for (;;) {
     const { start, end, quote } = last;
-    const hidden = text.slice(start, end);
-    const [closed] = quote ? unclearEndsOf(hidden, quote) : [];
+    const [closed] = quote ? unclearEndsOf(text.slice(start, end), quote) : [];
     if (closed === undefined) return secrets;
     // Only a name that is near the end can have its value after it. A line can be the whole log.
     const from = Math.max(start + closed, end - MAX_TO_VALUE);
