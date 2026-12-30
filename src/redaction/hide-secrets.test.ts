@@ -53,53 +53,6 @@ describe('hideSecrets', () => {
     expect(result.text.split('\n')).toHaveLength(text.split('\n').length);
   });
 
-  it('GR-001: one marker can hide several secrets, and each one keeps its place', () => {
-    const line = `${token} API_KEY="${first}:" X_TOKEN="#${token}${second}:" PASS="#${key}" x`;
-    const { places } = hideSecrets(line);
-
-    const { text: shown } = redactLog(line);
-    expect(shown).toMatch(/^\S+ API_KEY=\[REDACTED:secret-variable\] x$/);
-    const found = places.filter(({ kind }) => kind === 'secret-variable');
-    expect(found.map(({ start, end }) => line.slice(start, end))).toEqual([
-      `"${first}:" X_TOKEN="`,
-      `"#${key}"`,
-      `"#${token}${second}:" PASS="`,
-    ]);
-    // A name inside the value is a part of it, so the hidden text ends where it did.
-    const json = `{"pass":"a pwd='${first}:","n":"b"}`;
-    expect(redactLog(`${json} 'x'`).text).toMatch(/^[^x]*\]\} 'x'$/);
-  });
-
-  it.each([
-    [
-      String.raw`[["TOKEN", "?token=①:b"], ["PWD", "a token=\"②"], ["SECRET", "③\" ④"]]`,
-      5,
-    ],
-    [
-      String.raw`[{"PASS": "'①: "}, {"PWD": "key: ②\\'"}, {"SECRET": "a token=\"③;"}, {"TOKEN": "api_key: ④\""}]`,
-      4,
-    ],
-    [
-      String.raw`["PASS=a token=\"①:b", "SECRET=Password=②\"&③\"", "API_KEY=--password ④"]`,
-      3,
-    ],
-    // The second value has a setting that ends before it does.
-    [`["PASS=①:", 'SECRET=x?token=②" ③', 'n']`, 2],
-    // No marker covers the second name.
-    [String.raw`["--api-key","①\" ②","--password","?token=③\"④:b","end"]`, 3],
-    // Values that are too short to look for on the other lines.
-    ['["--password", "a", "--token", ":", "--api-key", "④"]', 3],
-  ])('GR-001: each secret of a line counts once: %s', (line, count) => {
-    const secrets = ['Kq7Zp2XwV9mT', 'Yt5Rb8NcQ3vW', 'Gm3Hd6Fs9BnK', 'z'];
-    const own = line.replace(
-      /[①-④]/g,
-      (one) => secrets['①②③④'.indexOf(one)] ?? '',
-    );
-    const { text: shown, counts } = redactLog(own);
-    expect(secrets.filter((one) => shown.includes(one))).toEqual([]);
-    expect(counts).toEqual({ 'secret-variable': count });
-  });
-
   it('GR-001: neither the places nor their values leave redaction', () => {
     const redacted = redactLog(log);
 

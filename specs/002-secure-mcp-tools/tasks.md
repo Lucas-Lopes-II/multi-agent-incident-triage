@@ -496,14 +496,24 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - A quoted value that ends in `\`, `:`, `:b`, `:B`, `\'` or `'"`, with more text after it, is
     hidden on every other line too. This holds for a setting, an option, an `Authorization` header
     and a quoted `::add-mask::` (plan, "Redaction", "A quote after a backslash, a colon").
-  - A secret whose name is inside the hidden text, or right after it, is hidden too, on its own line
-    and on the others. This also holds after a value with a setting of its own, as in
-    `Server=db;Password=<value>`.
   - An error message with quotes inside stays visible on the other lines, as in
     `{"token":"InvalidTokenError: \"db\" is down"}`.
   - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
     is refused below 40 MB.
   - The README drops the known miss about these ends, and lists the new ones of this task.
+  - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
+- [ ] **T25q · The secret after a hidden text** —
+      `fix(001): hide the secrets that a hidden text covers`
+  - A secret whose name is inside the hidden text of another one, or right after it, is hidden too,
+    on its own line and on the others. This holds after a value that ends in an unclear quote and
+    after one with a setting of its own, as in `Server=db;Password=<value>` (plan, "Redaction", "A
+    quote after a backslash, a colon").
+  - Nothing that is hidden before this task becomes visible, not even a part of a value.
+  - The new search counts in the limit of work, so a log made to be slow is refused as early as
+    before.
+  - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
+    is refused below 40 MB.
+  - The README lists the new known misses of this task.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
 - [ ] **T25p · Rare forms of a secret** — `fix(001): hide rare forms of a secret`
   - The forms that the reviews of T25c, T25d, T25l and T25m left open, and those found before T25o,

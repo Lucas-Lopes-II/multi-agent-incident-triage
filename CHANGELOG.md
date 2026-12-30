@@ -84,9 +84,7 @@ What changed for people who use this project, newest first. The format follows
   `\u0026` for `&`, and in JSON inside JSON. This includes the lines of a private key. It also finds a
   credential that starts with an escape in a list, as in `{"Authorization":["Bearer \/value"]}`.
 - Redaction hides a value on every line also when it ends in a backslash or a colon and other text
-  follows its closing quote, as in `{"password":"value:","user":"bob"}`. The next secret of that line
-  is hidden too, as in `DB_PASSWORD="value:" API_KEY="#other"`, also after a value with a setting of its
-  own, as in `[{"name": "DB_SECRET", "value": "Password=value"}, {"name": "API_KEY", "value": "other"}]`.
+  follows its closing quote, as in `{"password":"value:","user":"bob"}`.
 
 ### Fixed
 

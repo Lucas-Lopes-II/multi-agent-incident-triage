@@ -2,10 +2,8 @@ import { splitLines } from '../context/select.ts';
 import { countTo, findValues, type Place } from './find-values.ts';
 import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
-  firstEndOf,
   nextSecret,
   SECRET_PATTERNS,
-  secretOver,
   type SecretKind,
   type SecretPattern,
 } from './patterns.ts';
@@ -164,8 +162,6 @@ export type HiddenSecrets = {
   text: string;
   /** Where each secret was in the original text, also one that is inside a longer one. */
   places: readonly HiddenPlace[];
-  /** Those whose name is inside the hidden text of another secret, so `text` can still show them. */
-  covered: readonly HiddenPlace[];
   /** What changed in the original text, in order. */
   replacements: readonly Replacement[];
 };
@@ -175,53 +171,11 @@ export type HiddenSecrets = {
  * may call it: the places show where the secrets are.
  */
 export function hideSecrets(text: string): HiddenSecrets {
-  const hidden = SECRET_PATTERNS.reduce<HiddenSecrets>(replaceSecrets, {
+  return SECRET_PATTERNS.reduce(replaceSecrets, {
     text,
     places: [],
-    covered: [],
     replacements: [],
   });
-  const covered = coveredSecrets(text, hidden);
-  return { ...hidden, places: hidden.places.concat(covered), covered };
-}
-
-/** The secrets whose name is inside a marker, but not their whole value. */
-function coveredSecrets(
-  text: string,
-  { places, replacements }: HiddenSecrets,
-): HiddenPlace[] {
-  // The first marker that ends there or later. They are in order.
-  const markerAt = (position: number) => {
-    let [low, high] = [0, replacements.length];
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if ((replacements[middle]?.end ?? 0) < position) low = middle + 1;
-      else high = middle;
-    }
-    return low;
-  };
-  const firstEnds = replacements.map(({ end }) => end);
-  const known = new Map<number, number>();
-  for (const place of places) {
-    firstEnds[markerAt(place.end)] = firstEndOf(text, place);
-    known.set(place.start, Math.max(known.get(place.start) ?? 0, place.end));
-  }
-  const covered: HiddenPlace[] = [];
-  for (const [index, { end }] of replacements.entries()) {
-    let [from, until] = [firstEnds[index] ?? end, end];
-    while (from < until) {
-      const next = secretOver(text, from, until);
-      // What comes after a known one is found from there.
-      if (!next || (known.get(next.start) ?? 0) >= next.end) break;
-      covered.push(next);
-      known.set(next.start, next.end);
-      from = firstEndOf(text, next);
-      // Another secret can start inside this one and end after it.
-      const over = replacements[markerAt(next.end)];
-      until = over && over.start < next.end ? over.end : next.end;
-    }
-  }
-  return covered;
 }
 
 function replaceSecrets(
@@ -291,7 +245,6 @@ function replaceSecrets(
   return {
     text: output.text,
     places: before.places.concat(added),
-    covered: before.covered,
     replacements: replacements.concat(before.replacements.slice(next)),
   };
 }
@@ -307,12 +260,11 @@ const NEVER_CHANGED =
  */
 function hideCopies(
   text: string,
-  { text: shownBefore, places, covered, replacements }: HiddenSecrets,
+  { text: shownBefore, places, replacements }: HiddenSecrets,
 ): { text: string; copies: readonly Place[] } {
   const count = countTo();
   const values = valuesOf(text, places, count);
-  if (values.length + covered.length === 0)
-    return { text: shownBefore, copies: [] };
+  if (values.length === 0) return { text: shownBefore, copies: [] };
 
   // No value has a line break in it, so one stands for each character that stays.
   const canChange = text.replace(NEVER_CHANGED, ({ length }) =>
@@ -326,9 +278,6 @@ function hideCopies(
       return { ...place, start, end: start + part.length };
     });
   });
-  const hidden = found.concat(covered).sort((a, b) => a.start - b.start);
-  // They count as secrets already.
-  const isCounted = new Set<Place>(covered);
   const copies: Place[] = [];
   const output = new StepText();
   let copied = 0;
@@ -340,7 +289,7 @@ function hideCopies(
   let next = 0;
   // Not written yet, because the next place can touch it.
   let last: Replacement | undefined;
-  for (const place of hidden) {
+  for (const place of found) {
     const touched: Replacement[] = [];
     const pass = (earlier: Replacement) => {
       if (earlier.end > place.start) touched.push(earlier);
@@ -353,21 +302,14 @@ function hideCopies(
       next += 1;
     }
     const [first] = touched;
-    if (!first && !isCounted.has(place)) copies.push(place);
+    if (!first) copies.push(place);
     const { kind } = first ?? place;
     const start = Math.min(place.start, first?.start ?? place.start);
     const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
     if (first?.start === start && first.end === end) last = first;
     else {
-      // Only when it is written, because many places can grow into one that is as long as the log.
-      last = {
-        start,
-        end,
-        kind,
-        get shown() {
-          return markLines(text.slice(start, end), kind);
-        },
-      };
+      const shown = markLines(text.slice(start, end), kind);
+      last = { start, end, kind, shown };
     }
   }
 

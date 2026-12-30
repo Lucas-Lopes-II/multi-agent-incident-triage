@@ -327,7 +327,6 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // The one that is as escaped as the opening quote closes the value, and also the first one.
     String.raw`{"password":"①\", ②\\","user":"bob"} | «①» x | «①", ②» x`,
     `{"password":"①:', ②:","user":"bob"} | «①:', ②:» x | ①`,
-    '{"password":"①:","api_key":"[②\\"ab","n":1} | «[②"ab» x',
     // One in an error message, and those after it, don't.
     String.raw`{"token":"InvalidTokenError: \"db\" is down"} | InvalidTokenError: «"db"» is up`,
     String.raw`{"token":"InvalidTokenError: \"/run/db\" is down"} | InvalidTokenError: «"/run/db"» is up`,
@@ -342,68 +341,6 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ...['/>', '\\/>', '\\u0022', '\\u0026', '\\u003e', '\\n', '\\\\u000A'],
   ])('GR-001: a quote before %s can close the value', (after) => {
     expectOtherLines(`'token=Error: a&①:'${after}x y | «Error: a&①:» y`);
-  });
-
-  // Each § is a secret. The text hidden for one can stop in the middle of the next.
-  it.each([
-    '[{"name":"DB_PASSWORD","value":"§"},{"name":"API_KEY","value":"§"},{"name":"X_TOKEN","value":"§"}]',
-    '["run","--password","§","--token","§","--secret","§","x"]',
-    '{"password":"§","api_key":"§","token":"§","n":1}',
-    '[["Authorization","Bearer §"],["x-api-key","§"],["x-token","§"]]',
-    String.raw`{"log":"{\"password\":\"§\",\"token\":\"§\",\"pwd\":\"§\"}"}`,
-    'DB_PASSWORD="§" DB_PWD=x API_KEY="§" X_TOKEN="§" ./x',
-    'x --password "§" --token "§" --secret="§" y',
-    'x --token "§"; echo "::add-mask::§"; x --token "§" y',
-    // The marker of a setting inside the second value hides the quote that closes it.
-    '[{"name": "DB_PASSWORD", "value": "§"}, {"name": "DB_URL_SECRET", "value": "Server=db;Password=§"}, {"name": "API_KEY", "value": "§"}]',
-    '["run", "--password", "§", "--secret", "https://x.io/?token=§", "--api-key", "§"]',
-    // The second value can start with a quote that closes inside the third one.
-    '["PGPASSWORD=§","APP_SECRET=§","JWT_TOKEN=§"]',
-    'docker run -e "PGPASSWORD=§" -e "APP_SECRET=§" -e "JWT_TOKEN=§" img',
-  ])('GR-001: hides each secret after an unclear quote: %s', (line) => {
-    const isJson = /^[[{]/.test(line);
-    const json = (text: string) => JSON.stringify(text).slice(1, -1);
-    const write = (text: string) => {
-      if (line.includes('\\"')) return json(json(text));
-      return isJson ? json(text) : text;
-    };
-    // The whole value counts for the other lines, with the setting that it starts with.
-    const [setting = ''] = /(?:Server|https)[^§]*/.exec(line) ?? [];
-    const ends = ['a', ':', ': ', ':b', ':B', '\\', "\\'", `'"`];
-    const third = `${'x'.repeat(200)}" y${fakeSecrets.password()}`;
-    const visible: string[] = [];
-    for (const start of ['', '#', ']', '[a, ', ', ', '"'])
-      for (const [n, end] of ends.entries())
-        for (const other of ends) {
-          const last = ends[(n + 3) % ends.length] ?? '';
-          const secrets = [first + end, setting + start + second + other];
-          secrets.push(start + third + last);
-          // A shell ends the text at the quote around it, so the value has the other one.
-          const values = secrets.map((one) =>
-            isJson ? one : one.replaceAll('"', "'"),
-          );
-          let next = 0;
-          const own = line
-            .replace(setting, '')
-            .replace(/§/g, () => write(values[next++] ?? ''));
-          const { text } = redact([own, ...values].join('\nx '));
-          const shown = [first, second, third.slice(-20)];
-          if (shown.some((one) => text.includes(one))) visible.push(own);
-        }
-    expect(visible).toEqual([]);
-  });
-
-  it('GR-001: after a value with a setting of its own, only a secret is hidden', () => {
-    const line = (name: string, value: string) =>
-      `[{"name": "URL_SECRET", "value": "Server=db;Password=${first}"}, {"name": "${name}", "value": "${value}"}, {"name": "LOG_LEVEL", "value": "debug"}]`;
-    const hidden = '[REDACTED:secret-variable]';
-    const start = `[{"name": "URL_SECRET", "value": ${hidden}, "value": `;
-    const end = `}, {"name": "LOG_LEVEL", "value": "debug"}]`;
-    expect(redact(line('REGION', 'eu-1')).text).toBe(`${start}"eu-1"${end}`);
-    expect(redact(line('API_KEY', second)).text).toBe(start + hidden + end);
-    // Compact JSON has it too, when the value ends in the name of a secret.
-    const compact = `["--secret","a token:","--api-key","${second}","x"]`;
-    expect(redact(`${compact}\nx ${second}`).text).not.toContain(second);
   });
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
@@ -652,7 +589,6 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['forms of a value', `password="Bearer ${first})"\n`.repeat(10), 4_500],
     ['tokens', `${fakeSecrets.awsAccessKey()}\n`.repeat(100), 4_000],
     ['values before &', 'pass=abcdefg1&\n'.repeat(100), 44_000],
-    ['values before a quote', 'pass="abc:" x\n'.repeat(100), 36_000],
     ['simple values', `password=${first},\n`.repeat(10), 3_500],
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
@@ -687,18 +623,12 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(() => formsOf(long, 10_000)).not.toThrow();
   });
 
-  it('GR-003: a marker that grows over many secrets is made once', () => {
-    const { text } = redact('pass=":" pass="#'.repeat(50_000));
-    expect(text).toBe('pass=[REDACTED:secret-variable]');
-  }, 8_000);
-
   it('GR-003: a long run of backslashes is read once', () => {
     expect(readEscapes(`${run}!\\u0061`)).toBe(`${run}!a`);
   }, 1_000);
 
   it.each([
     ['quotes that never close', 'pass="'.repeat(8_500)],
-    ['headers with a colon', 'Authorization: "a b:" x\n'.repeat(5_000)],
     ['backslashes in a list', `tokens: [${run}`],
     ['backslashes in an item', `tokens: [a${run}/b, ${run}u002]`],
     ['backslashes in a header', `Authorization: ["a${run}b"${run}]`],
