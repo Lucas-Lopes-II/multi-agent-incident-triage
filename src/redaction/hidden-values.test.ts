@@ -624,7 +624,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['forms of a value', `password="Bearer ${first})"\n`.repeat(10), 4_500],
     ['tokens', `${fakeSecrets.awsAccessKey()}\n`.repeat(100), 4_000],
     ['values before &', 'pass=abcdefg1&\n'.repeat(100), 44_000],
-    ['values before a quote', 'pass="abc:" x\n'.repeat(100), 45_000],
+    ['values before a quote', 'pass="abc:" x\n'.repeat(100), 36_000],
     ['simple values', `password=${first},\n`.repeat(10), 3_500],
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],

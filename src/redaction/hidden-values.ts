@@ -231,7 +231,7 @@ function valuesIn(log: Log, place: HiddenPlace): Place[] {
     // A mask without its quote goes on to the end of the line. With no other quote, this adds nothing.
     if (!place.quote) ends.push(hidden.indexOf(one));
     for (const length of ends) {
-      log.count(STEPS_PER_PART);
+      log.count(STEPS_PER_MATCH);
       const cut = { ...place, end: place.start + length };
       const text = hidden.slice(0, length);
       for (const value of valuesUpTo(log, cut, text)) values.push(value);
