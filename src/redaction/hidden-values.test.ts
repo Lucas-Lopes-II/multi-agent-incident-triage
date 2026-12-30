@@ -275,6 +275,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"password":"\\①\\"} | {"a":"«\\①»\\ x"} | -p \«①»\ x`,
     String.raw`{"password":"\"\"abc12"} | {"a":"«\"\"abc12»"} | ""abc12`,
     String.raw`password=ubeef123 | DOMAIN\«ubeef123»`,
+    String.raw`password=①\\u0029\\u002c | -p «①»`,
+    String.raw`{"Authorization":["Bearer ①","\u002B②"]} | -p «①» «+②»`,
+    `API_KEY='abc12345=pass=' x | -p «abc12345=pass=»`,
     // What is not a secret, and a backslash in a word, which makes it one.
     String.raw`{"password":"p\u006fstgres"} | role postgres | role p\u006fstgres`,
     String.raw`{"password":"(\u0070ostgres\u0029\u002c"} | role postgres`,
@@ -283,6 +286,13 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`password="${String.raw`\ud83d\udd11`.repeat(7)}" | 🔑🔑🔑🔑🔑🔑🔑`,
     String.raw`password=hunter\dogs | «hunter\dogs» | «hunter\\dogs»`,
     String.raw`{"password":"hunter\u005cdogs"} | «hunter\dogs»`,
+    String.raw`{"m":"tokens: [hunter\\dogs, ab]"} | «hunter\dogs»`,
+    String.raw`{"log":"{\"password\":\"hunter\\\\dogs\"}"} | «hunter\dogs» | {"a":"«hunter\\dogs»"}`,
+    String.raw`{"m":"tokens: [p\u006fstgres, \u0024MY_PASS, ①]"} | role postgres | $MY_PASS «①»`,
+    String.raw`{"to":"jos\u00e9.silva@example.com"} | to «josé.silva@example.com»`,
+    String.raw`to josé.silva@example.com | {"to":"«jos\u00e9.silva@example.com»"}`,
+    // A date that a mask hides stays in the time at the start of each line.
+    String.raw`::add-mask::2026\u002d11\u002d29 | on «2026-11-29» | on «2026\u002D11-29»`,
     String.raw`::add-mask::p\u006fstgres | role «postgres»`,
     // An item without quotes, up to a quote or a line break that is written as an escape.
     String.raw`{"m":"tokens: [ab\u0026cd1\u002Bef, \\u003c①]"} | -p «ab&cd1+ef» | «<①»`,
@@ -346,6 +356,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // A credential in a list can start with an escape, and an empty one stays visible.
     String.raw`{"Authorization":["Bearer \/①"]} → {"Authorization":["Bearer ¤"]}`,
     String.raw`{"Authorization":["\u002B①","②"]} → {"Authorization":["¤"]}`,
+    String.raw`{"log":"{\"Authorization\":[\"Bearer \\/①\"]}\n"} → {"log":"{\"Authorization\":[\"Bearer ¤\"]}\n"}`,
     String.raw`{\"Authorization\":[\"Bearer \"],\"a\":1} → {\"Authorization\":[\"Bearer \"],\"a\":1}`,
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
@@ -498,8 +509,9 @@ describe('redact: a value hidden once is hidden on every line', () => {
     [String.raw`QUJ\/Dab\u002B\u003d=`, 'QUJ/Dab+=='],
     [String.raw`QUJ\\\/Dab\\u002b\\u003D=`, 'QUJ/Dab+=='],
     [String.raw`\u0051UJ\u002FDab\u0037\u005A\u004A`, 'QUJ/Dab7ZJ'],
+    [String.raw`\u0051\u0055\u004a\u002f\u0044\u0061\u0062\u002b`, 'QUJ/Dab+'],
   ])('GR-001: a key line can have escapes: %s', (written, line) => {
-    for (const between of ['\n', String.raw`\n`]) {
+    for (const between of ['\n', String.raw`\n`, `\n${TIME}`]) {
       const { text } = redact([begin, written, end, line].join(between));
       expect(text.endsWith(between + marker)).toBe(true);
     }
@@ -508,6 +520,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
   const formsOf = (log: string, maxSteps?: number) =>
     valuesOf(log, hideSecrets(log).places, countTo(maxSteps));
   const manyForms = `password="Bearer ${first}${')'.repeat(1_000)}"\n`;
+  const readAgain = `password="Bearer x1\\!${')'.repeat(900)}\n`;
 
   it('GR-003: a value has few forms, and the limit of work counts them', () => {
     expect(formsOf(manyForms)).toHaveLength(4);
@@ -544,6 +557,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['headers inside', 'token: authorization: x","'.repeat(100), 20_000],
     ['headers in a list', `authorization:[${'"Basic x",'.repeat(500)}`, 40_000],
     ['punctuation after a value', manyForms.repeat(5), 40_000],
+    ['punctuation that is read three times', readAgain.repeat(10), 250_000],
     ['values to read', 'pass=abcdefg\\!\n'.repeat(100), 40_000],
     ['read characters', `pass=${'\\u0061'.repeat(150)}\n`.repeat(10), 12_000],
     ['items', `tokens: [${String.raw`"abcdefg1\n",`.repeat(1_000)}]`, 130_000],
@@ -560,6 +574,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
   }, 30_000);
 
   const run = '\\'.repeat(50_000);
+
+  it('GR-003: a long value is not read to see if it is a plain word', () => {
+    const long = `pass="\\!${'x'.repeat(10_000)}"`;
+    expect(() => formsOf(long, 10_000)).not.toThrow();
+  });
 
   it('GR-003: a long run of backslashes is read once', () => {
     expect(readEscapes(`${run}!\\u0061`)).toBe(`${run}!a`);
@@ -595,6 +614,17 @@ describe('redact: a value hidden once is hidden on every line', () => {
       .replaceAll('②', () => fakeSecrets.awsAccessKey());
     // In 50 MB, that is 75% of the limit.
     const count = countTo(15 * log.length);
+    const values = valuesOf(log, hideSecrets(log).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
+  });
+
+  it('GR-003: objects with two short secrets cost no more steps than now', () => {
+    const lines = Array.from({ length: 1_000 }, (_, n) => {
+      const digits = String(1_000 + n);
+      return `token: {"pwd":"ubee${digits}","pwd":"ubed${digits}"}\n`;
+    });
+    const log = `\\u0061\n${lines.join('')}`;
+    const count = countTo(22 * log.length);
     const values = valuesOf(log, hideSecrets(log).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });
