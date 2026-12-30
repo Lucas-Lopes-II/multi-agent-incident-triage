@@ -53,6 +53,28 @@ describe('hideSecrets', () => {
     expect(result.text.split('\n')).toHaveLength(text.split('\n').length);
   });
 
+  it('GR-001: one marker can hide several secrets, and each one keeps its place', () => {
+    const line = `${token} API_KEY="${first}:" X_TOKEN="#${token}${second}:" PASS="#${key}" x`;
+    const { text: shown, places } = hideSecrets(line);
+
+    expect(shown).toBe(
+      '[REDACTED:github-token] API_KEY=[REDACTED:secret-variable] x',
+    );
+    const found = places.filter(({ kind }) => kind === 'secret-variable');
+    expect(found.map(({ start, end }) => line.slice(start, end))).toEqual([
+      `"${first}:" X_TOKEN="`,
+      `"#${token}${second}:" PASS="`,
+      `"#${key}"`,
+    ]);
+    // The last one can end inside the marker of a key.
+    const cut = `pass="${first}:" pwd="# `;
+    const last = hideSecrets(cut + privateKey).places.at(-1);
+    expect(last).toMatchObject({ start: cut.length - 3, end: cut.length });
+    // A name inside the value is a part of it, so the hidden text ends where it did.
+    const json = `{"pass":"a pwd='${first}:","n":"b"}`;
+    expect(hideSecrets(`${json} 'x'`).text).toMatch(/^[^x]*\]\} 'x'$/);
+  });
+
   it('GR-001: neither the places nor their values leave redaction', () => {
     const redacted = redactLog(log);
 

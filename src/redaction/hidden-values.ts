@@ -3,11 +3,12 @@ import {
   AUTH_SCHEME,
   EQUALS,
   FIRST_VALUE,
+  IN_CONTEXT,
+  MASK_COMMAND,
   NO_VALUE,
   nextSecret,
   QUOTE,
   SECRET_NAME_OR_PASS,
-  SECRET_PATTERNS,
   unclearEndsOf,
 } from './patterns.ts';
 import { readEscapes } from './read-escapes.ts';
@@ -91,6 +92,7 @@ const VISIBLE_BEFORE = new RegExp(
   'i',
 );
 const BEFORE_CREDENTIAL = 150;
+const QUOTE_OF_MASK = new RegExp(`(${QUOTE})${MASK_COMMAND}$`, 'i');
 // As in "name":"Authorization","value":"Bearer value".
 const VALUE_FIELD = new RegExp(String.raw`^\w*value${QUOTE}\s*[:=]>?\s*`, 'i');
 const HEADER_FIELD = /authorization[^{}]*value(?:\W|u0022|u0027)*$/i;
@@ -121,10 +123,6 @@ const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
 // A line break or a tab that is written as text.
 const WRITTEN_BREAK = /(?<!\\)\\+(?:[nrt]|u000[aAdD9])/;
 
-// The secrets that only the text around them shows, in the order in which their patterns run.
-const INSIDE = SECRET_PATTERNS.filter(({ kind }) =>
-  /^(?:authorization-header|url-password|secret-variable)$/.test(kind),
-);
 /** A text without this has none of these secrets, and most texts don't have it. */
 const SIGN = new RegExp(`@|authorization|${SECRET_NAME_OR_PASS}`, 'i');
 /** Most hidden texts: with nothing in them that could end the value or start another one. */
@@ -204,12 +202,13 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
   }
   // Not flat() or push(...), because one is slow and the other fails on a long list.
   const parts = valuesIn(log, place);
-  for (const { kind, regex } of SIGN.test(hidden) ? INSIDE : []) {
+  for (const { kind, regex } of SIGN.test(hidden) ? IN_CONTEXT : []) {
     for (const match of matchesIn(log, { ...place, kind }, regex)) {
       const values = valuesIn(log, match);
-      // The items of a list inside a text are enough, without the list.
+      // The items of a list inside a text are enough, without the list. In quotes, it can be a password.
       const isList =
         kind === 'secret-variable' &&
+        !match.quote &&
         values.some(({ start }) => start !== match.start);
       for (const value of values)
         if (!isList || value !== match) parts.push(value);
@@ -223,17 +222,29 @@ function valuesIn(log: Log, place: HiddenPlace): Place[] {
   const hidden = log.text.slice(place.start, place.end);
   if (isOneValue(hidden)) return [place];
   const values = valuesUpTo(log, place, hidden);
-  if (!place.quote) return values;
+  const quote = place.quote ?? quoteOfMask(log, place);
+  if (!quote) return values;
   // The value can have quotes of its own after the first one, as in "API_KEY='value:' ./deploy.sh".
-  const own = OWN_QUOTE.exec(hidden)?.[1] ?? place.quote;
-  for (const quote of new Set([place.quote, own]))
-    for (const length of unclearEndsOf(hidden, quote)) {
+  const own = OWN_QUOTE.exec(hidden)?.[1] ?? quote;
+  for (const one of new Set([quote, own])) {
+    const ends = unclearEndsOf(hidden, one);
+    // A mask without its quote goes on to the end of the line. With no other quote, this adds nothing.
+    if (!place.quote) ends.push(hidden.indexOf(one));
+    for (const length of ends) {
+      log.count(STEPS_PER_PART);
       const cut = { ...place, end: place.start + length };
       const text = hidden.slice(0, length);
       for (const value of valuesUpTo(log, cut, text)) values.push(value);
     }
+  }
   return values;
 }
+
+/** The quote before the command, when the hidden text of another secret took it, so no pattern saw it. */
+const quoteOfMask = (log: Log, { kind, start }: Place) =>
+  kind === 'masked-value'
+    ? QUOTE_OF_MASK.exec(textBefore(log, start))?.[1]
+    : undefined;
 
 /** The values of a hidden text that ends where its place does. */
 function valuesUpTo(log: Log, place: HiddenPlace, hidden: string): Place[] {

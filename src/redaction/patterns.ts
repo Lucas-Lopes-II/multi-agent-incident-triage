@@ -217,7 +217,7 @@ const TOP_LEVEL_DOMAIN_CHARACTER = `A-Za-z${codeUnitsOutsideAscii(/[\p{L}\p{M}]/
 const AT_SIGN = '(?:@|%40)';
 
 // The runner's command to mask a value, which it takes in any letter case, and its old form.
-const MASK_COMMAND = String.raw`(?:::add-mask::|##\[add-mask\])`;
+export const MASK_COMMAND = String.raw`(?:::add-mask::|##\[add-mask\])`;
 
 // A quote that is still open where the command starts. In `echo "a" ::add-mask::…`, both have
 // closed. So it comes after a space or punctuation, and only whole quoted texts and apostrophes are
@@ -431,6 +431,15 @@ export const SECRET_PATTERNS: readonly SecretPattern[] = [
   },
 ];
 
+/** The secrets that only the text around them shows, in the order in which their patterns run. */
+export const IN_CONTEXT = SECRET_PATTERNS.filter(({ kind }) =>
+  /^(?:authorization-header|url-password|secret-variable)$/.test(kind),
+);
+/** The same patterns, each only where it is asked to look. */
+const HERE = new Map(
+  IN_CONTEXT.map(({ regex }) => [regex, new RegExp(regex, 'iy')]),
+);
+
 // After a quote, the next field of a compact JSON line, as in {"msg":"token=value","level":"info"}.
 const NEXT_FIELD = new RegExp(String.raw`[\]}]*,(?:${QUOTE}|[[{])`, 'iy');
 // Where a quote opens an item of a list, also as Python's rb'…', and where it can open a text in any other value.
@@ -465,7 +474,8 @@ export function nextSecret(regex: RegExp, text: string) {
     if (at > 0) regex.lastIndex = start + at;
   }
   const isOwn = own !== undefined;
-  return { start, end: regex.lastIndex, quote: own ?? quote, isOwn };
+  const { index } = match;
+  return { index, start, end: regex.lastIndex, quote: own ?? quote, isOwn };
 }
 
 /**
@@ -569,9 +579,63 @@ export function unclearEndsOf(hidden: string, quote: string): number[] {
 }
 
 function depthOfQuote(text: string, end: number): number {
-  const isEscaped = /\d/.test(text.charAt(end - 1));
+  const isEscaped = '27'.includes(text.charAt(end - 1));
   const last = end - (isEscaped ? 'u0022' : '"').length;
   let first = last;
   while (text[first - 1] === '\\') first -= 1;
   return depthOf(last - first, isEscaped);
+}
+
+/** More than what can be between the name of a secret and the start of its value. */
+const MAX_TO_VALUE = 200;
+
+type Found = NonNullable<ReturnType<typeof nextSecret>>;
+
+/**
+ * The secrets that no pattern would find after this one. After a quote that can close the value, the
+ * hidden text can go on over the name of another secret and stop before its value ends, as in
+ * API_KEY="value:" DB_PASSWORD="#other". That one can go over the name of a third one, and so on.
+ */
+export function secretsAfter(
+  text: string,
+  first: Found,
+  pattern: SecretPattern,
+) {
+  const secrets: (Found & { kind: SecretKind })[] = [];
+  // The patterns before this one have already seen the whole line.
+  const patterns = SECRET_PATTERNS.slice(SECRET_PATTERNS.indexOf(pattern));
+  let last = first;
+  for (;;) {
+    const { start, end, quote } = last;
+    const hidden = text.slice(start, end);
+    const [closed] = quote ? unclearEndsOf(hidden, quote) : [];
+    if (closed === undefined) return secrets;
+    // Only a name that is near the end can have its value after it. A line can be the whole log.
+    const from = Math.max(start + closed, end - MAX_TO_VALUE);
+    const rest = text.slice(from);
+    const near = rest.slice(0, end - from + MAX_TO_VALUE);
+    let next: (typeof secrets)[number] | undefined;
+    for (const { kind, regex } of patterns) {
+      const here = HERE.get(regex);
+      if (!here) continue;
+      regex.lastIndex = 0;
+      let found = nextSecret(regex, near);
+      while (found && from + found.end <= end) {
+        regex.lastIndex = found.start;
+        found = nextSecret(regex, near);
+      }
+      if (!found || from + found.index >= end) continue;
+      here.lastIndex = found.index;
+      // To read it again takes time, and what follows a secret can only change its end near the cut.
+      const isWhole = found.end + MAX_TO_VALUE / 2 < near.length;
+      const whole = isWhole ? found : nextSecret(here, rest);
+      if (!whole || from + whole.end <= end) continue;
+      const place = { start: from + whole.start, end: from + whole.end };
+      next = { ...whole, ...place, kind };
+      break;
+    }
+    if (!next) return secrets;
+    secrets.push(next);
+    last = next;
+  }
 }

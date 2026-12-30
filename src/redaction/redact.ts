@@ -4,6 +4,7 @@ import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
   nextSecret,
   SECRET_PATTERNS,
+  secretsAfter,
   type SecretKind,
   type SecretPattern,
 } from './patterns.ts';
@@ -180,12 +181,13 @@ export function hideSecrets(text: string): HiddenSecrets {
 
 function replaceSecrets(
   before: HiddenSecrets,
-  { kind, regex }: SecretPattern,
+  pattern: SecretPattern,
 ): HiddenSecrets {
   const { text } = before;
+  const { kind, regex } = pattern;
   // Shared by the secrets without a line break, because a log can have millions of them.
   const mark = marker(kind);
-  const added: (Replacement & HiddenPlace)[] = [];
+  const places: HiddenPlace[] = [];
   const replacements: Replacement[] = [];
   const output = new StepText();
   let end = 0;
@@ -202,17 +204,48 @@ function replaceSecrets(
     return before.replacements[next];
   };
 
+  // Says where a position is in the original text, from left to right. A secret can also start at the
+  // last quote of the one before, because no marker is there.
+  const inOriginal = () => {
+    let [at, moved] = [next, shift];
+    return (position: number) => {
+      let earlier = before.replacements[at];
+      while (earlier && earlier.start - moved < position) {
+        const { start, end, shown } = earlier;
+        // A place inside a marker counts from the start of what the marker hides.
+        if (start - moved + shown.length > position) return start;
+        moved += end - start - shown.length;
+        at += 1;
+        earlier = before.replacements[at];
+      }
+      return position + moved;
+    };
+  };
+
   // Not matchAll, which builds the pattern again on each call.
   regex.lastIndex = 0;
   let found = nextSecret(regex, text);
   for (; found; found = nextSecret(regex, text)) {
-    const { start: secretStart, end: secretEnd, quote } = found;
+    const { start: secretStart, quote } = found;
+    const others = secretsAfter(text, found, pattern);
+    const secretEnd = others.at(-1)?.end ?? found.end;
+    regex.lastIndex = secretEnd;
     const secret = text.slice(secretStart, secretEnd);
 
     let earlier = before.replacements[next];
     while (earlier && endOf(earlier) <= secretStart) {
       replacements.push(earlier);
       earlier = pass(earlier);
+    }
+    // One marker covers them all, and each of them keeps a place of its own.
+    if (others.length > 0) {
+      const originalAt = inOriginal();
+      for (const one of [{ ...found, kind }, ...others])
+        places.push({
+          ...one,
+          start: originalAt(one.start),
+          end: originalAt(one.end),
+        });
     }
     // The markers that the secret touches become a part of the new replacement. They are taken whole,
     // because a header hides only the first line of a private key's marker.
@@ -236,15 +269,15 @@ function replaceSecrets(
     end = to;
     const start = from + shiftBefore;
     const replacement = { start, end: to + shift, kind, shown, quote, isOwn };
-    added.push(replacement);
+    if (others.length === 0) places.push(replacement);
     replacements.push(replacement);
   }
-  if (added.length === 0) return before;
+  if (places.length === 0) return before;
 
   output.add(text.slice(end));
   return {
     text: output.text,
-    places: before.places.concat(added),
+    places: before.places.concat(places),
     replacements: replacements.concat(before.replacements.slice(next)),
   };
 }
