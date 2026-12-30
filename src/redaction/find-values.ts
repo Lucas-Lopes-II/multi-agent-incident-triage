@@ -21,21 +21,8 @@ const STEPS_TO_COMPARE = 10;
 /** To find what a value with a backslash is when it is read. */
 const STEPS_TO_READ = 10;
 
-/** To look for the values that start inside one escape. */
-const STEPS_PER_ESCAPE = 40;
-
 /** To put a value in its group. */
 const STEPS_PER_VALUE = 30;
-
-/** To see if the part of a value before its unfinished escape is a new one, and to keep a new one. */
-const STEPS_PER_UNFINISHED = 30;
-const STEPS_PER_CUT = 250;
-
-/** For each character of a text that is read and searched again. */
-const STEPS_TO_SEARCH_AGAIN = 3;
-
-/** To keep a place that was found, and to put it in order with those of the other searches. */
-const STEPS_PER_PLACE = 5;
 
 export type Count = (steps: number) => void;
 
@@ -66,38 +53,21 @@ export function findValues(
       ({ start, end }, at, all) =>
         start !== all[at - 1]?.start || end !== all[at - 1]?.end,
     );
-  if (!text.includes('\\'))
-    return search(text, indexValues(text, inOrder, count));
-  const read = readValues(text, inOrder, readLog(text), count);
-  const index = indexValues(read.text, read.values, count);
-  let found = search(read.text, index).map(read.toText);
-  const inEscapes = searchInEscapes(text, read, index, count);
-  const { unfinished, written } = read;
-  if (inEscapes.length + unfinished.length + written.length === 0) return found;
-  found = found.concat(inEscapes);
-  // Each of these reads the whole text again.
-  if (unfinished.length > 0) {
-    count(
-      STEPS_TO_SEARCH_AGAIN * text.length + STEPS_PER_VALUE * unfinished.length,
-    );
-    const plain = readValues(text, unfinished, readLog(text, false), count);
-    const again = indexValues(plain.text, plain.values, count);
-    found = found.concat(search(plain.text, again).map(plain.toText));
-  }
-  if (written.length > 0) {
-    count(text.length + STEPS_PER_VALUE * written.length);
-    found = found.concat(search(text, indexValues(text, written, count)));
-  }
-  count(STEPS_PER_PLACE * found.length);
-  return found.sort((a, b) => a.start - b.start).reduce(join, []);
+  if (!text.includes('\\')) return search(text, inOrder, count);
+  const { read, written, toText } = readValues(text, inOrder, count);
+  const found = search(read.text, read.values, count).map(toText);
+  if (written.length === 0) return found;
+  // It reads the whole text again.
+  count(text.length + STEPS_PER_VALUE * written.length);
+  const all = found.concat(search(text, written, count));
+  return all.sort((a, b) => a.start - b.start).reduce(join, []);
 }
 
-type Index = ReturnType<typeof indexValues>;
-
-function search(text: string, { longestAt }: Index) {
+function search(text: string, values: readonly Place[], count: Count) {
+  const longestValueAt = indexValues(text, values, count);
   const found: Place[] = [];
   for (let start = 0; start <= text.length - MIN_VALUE_LENGTH; start++) {
-    const value = longestAt(start);
+    const value = longestValueAt(start);
     if (value === undefined) continue;
     const { kind } = value;
     join(found, { start, end: start + value.end - value.start, kind });
@@ -105,110 +75,24 @@ function search(text: string, { longestAt }: Index) {
   return found;
 }
 
-/** Adds a place, joined with the last ones that it overlaps. The first of them in the text gives the kind. */
-function join(found: Place[], { start, end, kind }: Place): Place[] {
-  for (;;) {
-    const last = found.at(-1);
-    if (!last || start >= last.end) break;
-    if (last.start <= start) ({ start, kind } = last);
-    end = Math.max(end, last.end);
-    found.pop();
-  }
-  found.push({ start, end, kind });
+/** Adds the next place, or makes the last one longer when they overlap. */
+function join(found: Place[], place: Place): Place[] {
+  const last = found.at(-1);
+  if (last && place.start < last.end) last.end = Math.max(last.end, place.end);
+  else found.push(place);
   return found;
 }
 
-/** A copy at a position of the text, which counts the characters that it compares. */
-function isCopy(
-  text: string,
-  value: number,
-  length: number,
-  position: number,
-  count: Count,
-): boolean {
-  // The last character first, or a long run of one letter is compared at each of its letters.
-  if (text[value + length - 1] !== text[position + length - 1]) return false;
-  let same = 0;
-  while (
-    same < length &&
-    text.charCodeAt(value + same) === text.charCodeAt(position + same)
-  )
-    same += 1;
-  count(same / 2);
-  return same === length;
-}
-
-/**
- * The copies that start or end inside an escape, because the text next to them makes one with a part of
- * them: DOMAIN\ubeef1234 for the value ubeef1234, or beef1234, and abcdefg\u37cafe for abcdefg\u37.
- * Many values can match at one escape, so their copies are joined at once, or they fill the memory.
- */
-function searchInEscapes(
-  text: string,
-  { text: readText, values, cuts, startOf, endOf, toText }: Reading,
-  { longestInEscape }: Index,
-  count: Count,
-): Place[] {
-  const found: Place[] = [];
-  const lengths = new Set(Array.from(cuts.keys(), ({ length }) => length));
-  let after = 0;
-  let at = values.length > 0 ? text.indexOf('\\u') : -1;
-  for (; at !== -1; at = text.indexOf('\\u', at + 2)) {
-    const escape = text.slice(at + 1, at + 6);
-    if (!ESCAPE.test(escape)) continue;
-    count(STEPS_PER_ESCAPE);
-    while (startOf(after) < at + 6) after += 1;
-    // An escaped backslash is no character of the text as it is read.
-    const before = endOf(after - 1) === at + 6 ? after - 1 : after;
-    for (const length of lengths) {
-      const key = readText.slice(Math.max(0, before - length), before);
-      for (const { start, end, tail, kind } of cuts.get(key) ?? []) {
-        count(STEPS_TO_COMPARE);
-        const from = before - (end - start);
-        if (!escape.startsWith(tail)) continue;
-        if (!isCopy(readText, start, end - start, from, count)) continue;
-        const copy = toText({ start: from, end: before, kind });
-        join(found, { ...copy, end: at + 1 + tail.length });
-      }
-    }
-    // After the copies that end here, because these start later.
-    for (const [from, value] of longestInEscape(escape, after).entries()) {
-      if (!value) continue;
-      const last = after + value.end - value.start - (ESCAPE_LENGTH - from) - 1;
-      const { kind } = value;
-      join(found, { start: at + 1 + from, end: endOf(last), kind });
-    }
-  }
-  return found;
-}
-
-/** An escape without its backslash. */
-const ESCAPE = /^u[\dA-Fa-f]{4}$/;
-const ESCAPE_LENGTH = 'u0026'.length;
-const OFFSETS = [0, 1, 2, 3, 4];
-/** The end of a value that hex digits after it make an escape, as in abcdefg\u37 before cafe. */
-const UNFINISHED = /\\(u[\dA-Fa-f]{0,3})$/;
-
-/** A value that another escape can start in, or that an escape is in when its backslash comes back. */
-const HAS_ESCAPE_DIGITS = /^[\da-f]|u(?:\\*[\da-f]){4}/i;
-
-/** The part of a value before its unfinished escape, and that end without its backslash. */
-type Cut = Place & { tail: string };
-type Reading = ReturnType<typeof readValues>;
+/** The start of a value that a backslash before it makes an escape, as in DOMAIN\ubeef1234. */
+const PART_OF_ESCAPE = /^u[\dA-Fa-f]{4}/;
 
 /**
  * The values as they are read, in the text as it is read. A search there also finds each copy that is
- * written like its value. Only a few need another one: those in `unfinished`, which end in a part of an
- * escape and can also start in one, and those in `written`, which are too short when they are read, or
- * start or end in a backslash. `cuts` has each value that ends in a part of an escape, by the last
- * characters before that part.
+ * written like its value. Only a few, in `written`, need a search of the text as it is: one that is too
+ * short when it is read, starts or ends in a backslash, or can be a part of an escape.
  */
-function readValues(
-  text: string,
-  inOrder: readonly Place[],
-  { text: readText, starts, hasEscapes }: ReturnType<typeof readLog>,
-  count: Count,
-) {
+function readValues(text: string, inOrder: readonly Place[], count: Count) {
+  const { text: readText, starts } = readLog(text);
   const startOf = (at: number) => starts[at] ?? text.length;
   // Only an escape starts at a backslash. indexOf is fast on a long run of them.
   const endOf = (at: number) => {
@@ -225,9 +109,6 @@ function readValues(
   };
   const values: Place[] = [];
   const written: Place[] = [];
-  const unfinished: Place[] = [];
-  const cuts = new Map<string, Cut[]>();
-  const seen = new Set<string>();
   let start = 0;
   for (const value of inOrder) {
     while (startOf(start) < value.start) start += 1;
@@ -243,29 +124,10 @@ function readValues(
       isLong = EIGHT.test(readText.slice(start, end));
     }
     if (isLong) values.push({ start, end, kind: value.kind });
-    if (!isLong || !isWhole) written.push(value);
-    const one = text.slice(value.start, value.end);
-    // Without escapes, no copy ends in one, and reading them as text changes nothing.
-    const tail = hasEscapes && UNFINISHED.exec(one.slice(-5))?.[1];
-    if (!tail) continue;
-    count(STEPS_PER_UNFINISHED + one.length / 2);
-    if (!isWhole || HAS_ESCAPE_DIGITS.test(one)) unfinished.push(value);
-    if (!isLong) continue;
-    const cut = value.end - tail.length - 1;
-    while (endOf(end - 1) > cut) end -= 1;
-    // Values that differ only in where their backslashes are have the same copies here.
-    const asRead = `${readText.slice(start, end)}\\${tail}`;
-    if (seen.has(asRead)) continue;
-    count(STEPS_PER_CUT);
-    seen.add(asRead);
-    const key = readText.slice(Math.max(start, end - MIN_VALUE_LENGTH), end);
-    const same = cuts.get(key);
-    const place = { start, end, kind: value.kind, tail };
-    if (same) same.push(place);
-    else cuts.set(key, [place]);
+    const first = text.slice(value.start, value.start + 5);
+    if (!isLong || !isWhole || PART_OF_ESCAPE.test(first)) written.push(value);
   }
-  const others = { written, unfinished, cuts };
-  return { text: readText, values, ...others, startOf, endOf, toText };
+  return { read: { text: readText, values }, written, toText };
 }
 
 /** Counts the work on one log, and throws at the limit. */
@@ -289,9 +151,9 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
   const codes = new Uint16Array(text.length);
   for (let at = 0; at < codes.length; at++) codes[at] = text.charCodeAt(at);
   const groups = 2 ** Math.ceil(Math.log2(4 * values.length + 1));
-  const hashAt = (position: number, hash = 0, from = codes) => {
+  const hashAt = (position: number, hash = 0) => {
     for (let at = position; at < position + MIN_VALUE_LENGTH; at++) {
-      hash = Math.imul(hash ^ (from[at] ?? 0), 0x9e3779b1);
+      hash = Math.imul(hash ^ (codes[at] ?? 0), 0x9e3779b1);
     }
     return hash ^ (hash >>> 15);
   };
@@ -397,53 +259,16 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
     }
     return sorted[best];
   };
-  const isUsed = (hash: number) =>
-    (~(used[(hash & (groups - 1)) >>> 5] ?? 0) & bitsOf(hash)) === 0;
-  const longestOf = (hash: number, position: number) =>
-    isUsed(hash) ? longestIn(hash & (groups - 1), position) : undefined;
-  const longestAt = (position: number) => {
+  const longestOf = (hash: number, position: number) => {
+    const group = hash & (groups - 1);
+    const isUsed = (~(used[group >>> 5] ?? 0) & bitsOf(hash)) === 0;
+    return isUsed ? longestIn(group, position) : undefined;
+  };
+  return (position: number) => {
     const hash = hashAt(position);
     const long = longHashAt(position, hash);
     return longestOf(long, position) ?? longestOf(hash, position);
   };
-
-  // The longest value that starts at each character of an escape and goes on at a position.
-  const near = new Uint16Array(ESCAPE_LENGTH + 2 * MIN_VALUE_LENGTH);
-  // Most escapes have no character that a value starts with, so they need no hash.
-  const first = new Set(values.map(({ start }) => text[start]));
-  const longestInEscape = (escape: string, position: number) => {
-    const offsets = OFFSETS.filter((from) => first.has(escape[from]));
-    if (offsets.length === 0) return [];
-    for (let at = 0; at < near.length; at++) {
-      const code = codes[position + at - ESCAPE_LENGTH] ?? 0;
-      near[at] = at < ESCAPE_LENGTH ? escape.charCodeAt(at) : code;
-    }
-    return OFFSETS.map((from) => {
-      const head = escape.slice(from);
-      const hash = hashAt(from, 0, near);
-      const long = hashAt(from + MIN_VALUE_LENGTH, hash, near);
-      return (
-        longestWith(long, head, position) ?? longestWith(hash, head, position)
-      );
-    });
-  };
-  const longestWith = (hash: number, head: string, position: number) => {
-    if (!isUsed(hash)) return;
-    const first = firsts[hash & (groups - 1)] ?? NONE;
-    // The longest one comes last.
-    for (let index = (ends[first] ?? 0) - 1; index >= first; index--) {
-      count(STEPS_TO_COMPARE);
-      // Most values of another hash end here, which is much faster than a slice.
-      const start = starts[index] ?? 0;
-      if (codes[start] !== head.charCodeAt(0)) continue;
-      if (!text.startsWith(head, start)) continue;
-      const rest = (lengths[index] ?? 0) - head.length;
-      if (isCopy(text, start + head.length, rest, position, count))
-        return sorted[index];
-    }
-    return;
-  };
-  return { longestAt, longestInEscape };
 }
 
 /** The different values in alphabetical order. Of equal ones, it keeps the first. */

@@ -221,6 +221,9 @@ It stays visible on the other lines when it:
   `&amp;`;
 - has a backslash, is written another way there and has fewer than 8 characters without its
   backslashes;
+- makes a JSON escape with the text next to it, and starts after the `u` of that escape
+  (`beef12345678` in `DOMAIN\ubeef12345678`), is written another way after it, or ends in a part of
+  it (`\u37` before `cafe`);
 - was hidden together with a user name (`credentials: user:value`), with a first word that ends in
   `:` (`password: abc: value`), with more text after an unquoted `::add-mask::`, or in quotes that
   never close or that the shell joins (`'ab'\''cd'`);

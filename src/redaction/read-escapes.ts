@@ -16,13 +16,11 @@ export function readEscapes(text: string): string {
  * A text as it is read, to compare it with other texts: each escape is its character, and no
  * backslash counts, because \\\" is a quote in JSON inside JSON, or a backslash and a quote in JSON.
  * `starts` has where each character is in the original: at the first backslash, if it is a \u0026.
- * With `isDecoded` false, only the backslashes go, and \u0026 is u0026.
  */
-export function readLog(original: string, isDecoded = true) {
+export function readLog(original: string) {
   const codes = new Uint16Array(original.length);
   const starts = new Int32Array(original.length);
   let length = 0;
-  let hasEscapes = false;
   for (let at = 0; at < original.length; at++) {
     let start = at;
     let code = original.charCodeAt(at);
@@ -30,9 +28,8 @@ export function readLog(original: string, isDecoded = true) {
       do code = original.charCodeAt(++at);
       while (code === BACKSLASH);
       const hex = code === LETTER_U ? original.slice(at + 1, at + 5) : '';
-      const isEscape = isDecoded && FOUR_DIGITS.test(hex);
+      const isEscape = FOUR_DIGITS.test(hex);
       if (isEscape) code = parseInt(hex, 16);
-      hasEscapes ||= isEscape;
       if (isEscape) at += 4;
       else start = at;
       // The end of the text, or a backslash that is written \u005c.
@@ -45,5 +42,5 @@ export function readLog(original: string, isDecoded = true) {
     length += 1;
   }
   const text = Buffer.from(codes.buffer, 0, 2 * length).toString('utf16le');
-  return { text, starts: starts.subarray(0, length), hasEscapes };
+  return { text, starts: starts.subarray(0, length) };
 }

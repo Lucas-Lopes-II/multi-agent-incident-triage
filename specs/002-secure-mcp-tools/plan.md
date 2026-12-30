@@ -474,9 +474,13 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash at either end of a copy can stay visible.
   - **A value is also searched as it is written,** as before. Without this, 167 of those pairs that
     were hidden became visible.
-  - **A copy can make an escape with the text next to it,** and is found there too: a value that ends
-    in `\u37` before `cafe`, `ubeef496\Ix0q` in `DOMAIN\ubeef496\\Ix0q`, or `beef12345678` in
-    `DOMAIN\ubeef12345678`.
+  - **A copy can make an escape with the text next to it.** One that is written like its value and
+    starts at the `u` is found: `ubeef123` in `DOMAIN\ubeef123`. Three kinds stay visible, a known
+    miss: a copy that starts later in the escape (`beef12345678` in `DOMAIN\ubeef12345678`), one that
+    is written another way after it (`ubeef12&9` in `DOMAIN\ubeef12\u00269`), and a value that ends in
+    an unfinished escape, which the next text completes (`Kq7Zp2Xw\u37` in `xKq7Zp2Xw\u37cafe`).
+    Finding them took more time and memory than the limit of work could hold, and they need a rare
+    password and a rare copy together.
   - **The 8 characters** are counted on each form by itself: the written one as before, and the read
     one without its backslashes. A password with a real backslash that has fewer than 8 characters
     without its backslashes is a known miss when it is written another way elsewhere.
