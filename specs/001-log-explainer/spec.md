@@ -322,8 +322,8 @@ attack. The README's limitations section will say so.
 - 2026-12-28 — _Is a value hidden when a line writes it with JSON escapes, or puts other text right
   after it?_ Yes, on every line (GR-001, GR-002). A value ends at the next field of a JSON line and
   at a written `\n`, and `\u0026` and `&` are the same character. The exact rules are in spec 002's
-  plan, "Redaction". Until its tasks (T25k, T25n, T25o and T25p of spec 002) are merged, the code
-  misses these.
+  plan, "Redaction". Until its tasks (T25k, T25n, T25o, T25q and T25p of spec 002) are merged,
+  the code misses these.
 - 2026-12-28 — _What happens when hiding the secrets makes a log too large?_ The explainer stops at
   100 MB and asks for a shorter part of the log (FR-002). A marker is longer than a short secret, so
   a file of 9 MB can grow that much, but only one made of millions of very short lines or secrets.

@@ -502,16 +502,16 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       `{"token":"InvalidTokenError: \"db\" is down"}`, a letter comes after it, so the error stays
       visible on the other lines. Accepted: `{"token":"InvalidTokenError:","user":"bob"}` hides it
       there, as `token: "InvalidTokenError:"` already does.
-    - The hidden text of the value's own line can go on past that quote. A secret whose name is
-      inside that text, or right after it, is hidden too, on its own line and on the others (settled
-      on 2026-12-30):
-      `[{"name":"DB_PASSWORD","value":"<value>:"},{"name":"API_KEY","value":"<second value>"}]`.
-      Before T25o the second one was visible.
-    - The same holds after a value with a setting of its own and no such quote (settled on
-      2026-12-30). Python's `json.dumps` writes this form, with spaces after the commas, and the
-      second one was visible on every line:
+  - **A secret whose name is inside the hidden text of another one, or right after it** (T25q, settled
+    on 2026-12-30) is hidden too, on its own line and on the others. The hidden text never ends right
+    before the value of such a secret, or inside it. Before T25q, that value is visible:
+    - after a value that ends in such a quote:
+      `[{"name":"DB_PASSWORD","value":"<value>:"},{"name":"API_KEY","value":"<second value>"}]`;
+    - after a value with a setting of its own, in a list with spaces after its commas, as Python's
+      `json.dumps` writes it:
       `[{"name": "DB_URL_SECRET", "value": "Server=db;Password=<value>"}, {"name": "API_KEY", "value": "<second value>"}]`.
-      The hidden text never ends right before the value of such a secret, or inside it.
+    - The search for them counts in the limit of work. _Why:_ without it, a log of 400 KB made to be
+      slow took 18.6 s, against 3.1 s before, and the time grew with the size.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
