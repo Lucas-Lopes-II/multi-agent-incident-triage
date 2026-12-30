@@ -489,12 +489,19 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     backslash between two letters or digits counts as a character, unless it starts another escape.
     It can be written `\\` or `\u005c`. So the password `hunter\dogs`, which is `hunter\\dogs` in
     JSON, is not a plain word, and stays hidden on every line.
-  - **A quote after a backslash, a colon, `:b` or `\'`** (T25o) can close the value or belong to it,
-    so the hidden text goes on into the next fields: `{"password":"<value>\\","user":"bob"}`,
-    `{"password":"<value>:","user":"bob"}` or `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can
-    have spaces after it. The value's own line stays as it is, and the value up to that quote counts
-    on the other lines too. Without this, about 1.7% of random passwords with symbols, each before
-    another JSON field, stay visible there.
+  - **A quote after a backslash, a colon, `:b`, `:B`, `\'` or `'"`** (T25o) can close the value or
+    belong to it, so the hidden text goes on into the next fields:
+    `{"password":"<value>\\","user":"bob"}`, `{"password":"<value>:","user":"bob"}` or
+    `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can have spaces after it. The value's own line
+    stays as it is, and the value up to that quote counts on the other lines too. Without this,
+    about 1.7% of random passwords with symbols, each before another JSON field, stay visible there.
+    - It holds for every hidden text in quotes: a setting, an option, an `Authorization` header and
+      a quoted `::add-mask::`.
+    - Only a quote that can close the value counts: after it comes a space, a written line break,
+      the end, another quote, a closing bracket, `/>`, a backtick or one of `, ; . : & | >`. In
+      `{"token":"InvalidTokenError: \"db\" is down"}`, a letter comes after it, so the error stays
+      visible on the other lines. Accepted: `{"token":"InvalidTokenError:","user":"bob"}` hides it
+      there, as `token: "InvalidTokenError:"` already does.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
@@ -513,27 +520,70 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     the worst log still ends in under 20 seconds, with an answer or at the limit of work. Two full
     searches of the whole text took up to 23.1 s, so only a value with a backslash, or one that
     starts like an escape (`ubeef123`), may need the second one.
-- **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
+- **Rare forms** (T25p, settled on 2026-12-28 and 2026-12-30). These are hidden too:
   - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
   - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break
     (`{"password":"\"&<value>"}`): a value is empty only between two equal quotes;
-  - the value of an option after an empty setting (`DB_PASSWORD= --api_key <value>`). A short flag
-    there is still a known miss;
+  - the value of an option after an empty setting, with `=` or `:`
+    (`DB_PASSWORD= --api_key <value>`), when the option's name suggests a secret. The name stays
+    visible. A short flag there is still a known miss;
   - the mask command as the runner reads it: its name ends at the first space, and the rest up to
     `::` or `]` is ignored (`::add-mask ::<value>`, `::add-mask name=x::<value>`, `##[add-mask ]<value>`);
   - the rest of the line when the masked text holds `%s` (`printf '::add-mask::%s\n' <value>`), only
     on that line;
   - a quoted value that starts with a known token and goes on (`"password": "<token> and <value>"`),
-    only on that line: a marker is the whole value only when the quote closes after it;
+    only on that line: a marker is the whole value only when the quote closes after it. So is one
+    with the quote before its name (`'DB_PASSWORD=<token> and <value>'`), after an option, in name
+    and value fields, in an `Authorization` header, and after `Bearer` and the like. One marker is
+    shown, and both kinds are counted;
   - a header in separate fields whose value is a list
     (`{"name":"Authorization","value":["Bearer <value>"]}`), with the kind `secret-variable`;
-  - the quoted items of a list that starts with words in brackets (`tokens: [ [Error: boom], '<value>' ]`).
-    The words stay visible, and so does Terraform's `(known after apply)`.
-  - A known token alone after `Authorization:`, or as the user of a URL with no password, is one marker
-    of its own kind, counted once. It was a marker inside a marker, `[[REDACTED:authorization-header]`,
-    counted twice, and one test held that form.
-  - Known misses: a password that starts with two apostrophes, after `printf %q` and .NET's encoding,
-    and the text after a known token in an `Authorization` header, which is usually normal text.
+  - the quoted items of a list that starts with words in brackets
+    (`tokens: [ [Error: boom], '<value>' ]`). The words stay visible, and so does Terraform's
+    `(known after apply)`;
+  - a password in a URL that starts with `@` (`postgres://app:@<value>@db`), up to the last `@` as
+    for any other. So `https://user:@registry.npmjs.org/@types/node` loses its host. On the other
+    lines, the value ends at the first `@` after those that start it;
+  - a value that starts with a separator or a mix of them (`password: :<value>`,
+    `password: ><value>`, `DB_PASSWORD=:>=!:<value>`). These stay visible: `::` and then a letter, a
+    digit or `_` (`secret: ::name`), the marks of a YAML block (`password: >-`), separators with
+    nothing or a space after them, and the words that say "no value" (`password: :undefined`). Only
+    what was visible before stays so: `DB_PASSWORD=::<value>` and `password := <value>` are still
+    hidden;
+  - an item of an `Authorization` list that starts with a quote, also after its scheme or before a
+    comma (`["'<value>"]`, `["Bearer '<value>"]`, `["\",<value>"]`), and one after empty items
+    (`["","Bearer <value>"]`);
+  - on its own line, a value for the shell that starts with an apostrophe and then `&` or a space
+    (`DB_PASSWORD=''\''&<value>' ./deploy.sh`).
+  - A known token alone after `Authorization:`, or as the user of a URL, is one marker of its own
+    kind, counted once. A password after that user has a marker of its own, and is hidden on every
+    line. Any other value alone in a header is one marker too, also after `=` or `=>`, and what
+    follows its closing quote stays visible (`curl -H "Authorization: <value>" https://x/a`). It was
+    a marker inside a marker, `[[REDACTED:authorization-header]`, counted twice, and one test held
+    that form.
+  - Known misses: a password that starts with two apostrophes, after `printf %q` and .NET's
+    encoding, and the text after a known token in an `Authorization` header with no quote right
+    before the header or its value, which is usually normal text
+    (`{"log":"> Authorization: Bearer <token> and more\n"}`).
+  - **Known misses since 2026-12-30,** each run on the code before T25o. _Why:_ each needs a rare
+    password or a rare format, and the maintainer chose to name them.
+    - On the value's own line too: a later item of a list inside quotes
+      (`"TOKENS=["a","<value>"]"`); what comes after a quote and a bracket in an `Authorization`
+      item (`["Bearer ab\"]<value>"]`); an item after a nested list or object
+      (`--credentials [{} "," "<value>"]`); a value after a word that says "no value" and `&`
+      (`DB_PASSWORD=null&<value>`), since `?token=null&user=bob` must stay visible; the end of an
+      unquoted value with a pair of quotes near its start (`DB_PASSWORD='ab'*<value>`); and the
+      values after a masked `%q` or `%b`.
+    - On the other lines only: a private key written as a list of quoted lines; a value that starts
+      with a bracket and has only short pieces between its brackets, or that has a backslash before
+      n, r or t, each before a written line break; a value with a written `\uXXXX` or color code
+      that is written another way there; and the items after words in a single bracket
+      (`tokens: [Error: boom, '<value>']`).
+- **A log made by hand that is only slow or refused** is a limit that this plan names, not a bug
+  (settled on 2026-12-30). These are still bugs: a leak in a realistic case, a process that ends,
+  and a log under 1 MB that is refused and that the code before the change answered. `tokens: [ `
+  1,946 times, a line of 19 KB, was refused before T25o and is a limit. _Why:_ in T25n, each of four
+  fixes of the speed caused the next problem.
 
 ### Results
 
