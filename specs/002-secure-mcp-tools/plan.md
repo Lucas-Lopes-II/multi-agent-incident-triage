@@ -507,6 +507,11 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       on 2026-12-30):
       `[{"name":"DB_PASSWORD","value":"<value>:"},{"name":"API_KEY","value":"<second value>"}]`.
       Before T25o the second one was visible.
+    - The same holds after a value with a setting of its own and no such quote (settled on
+      2026-12-30). Python's `json.dumps` writes this form, with spaces after the commas, and the
+      second one was visible on every line:
+      `[{"name": "DB_URL_SECRET", "value": "Server=db;Password=<value>"}, {"name": "API_KEY", "value": "<second value>"}]`.
+      The hidden text never ends right before the value of such a secret, or inside it.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
