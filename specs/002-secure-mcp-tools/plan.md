@@ -588,8 +588,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
 - **A log made by hand that is only slow or refused** is a limit that this plan names, not a bug
   (settled on 2026-12-30). These are still bugs: a leak in a realistic case, a process that ends,
   and a log under 1 MB that is refused and that the code before the change answered. `tokens: [ `
-  1,946 times, a line of 19 KB, was refused before T25o and is a limit. _Why:_ in T25n, each of four
-  fixes of the speed caused the next problem.
+  1,946 times, a line of 19 KB, was refused before T25o and is a limit. So is a log with a new short
+  value that ends in `:` on every line, because each of them has two ends to search since T25o:
+  `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB. _Why:_ in T25n,
+  each of four fixes of the speed caused the next problem.
 
 ### Results
 
