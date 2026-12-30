@@ -511,8 +511,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     `Authorization` header, which reached it at 49.9 MB before this task: there, stop and ask. A
     `DB_PASSWORD` log takes 12.1 s and 1.2 GB (8.3 s, 0.76 GB before). But for the exception there,
     the worst log still ends in under 20 seconds, with an answer or at the limit of work. Two full
-    searches of the whole text took up to 23.1 s, so only a value with a backslash may need the
-    second one.
+    searches of the whole text took up to 23.1 s, so only a value with a backslash, or one that
+    starts like an escape (`ubeef123`), may need the second one.
 - **Rare forms** (T25o, settled on 2026-12-28). These are hidden too:
   - an email address with the at sign `＠` (U+FF20) or `﹫` (U+FE6B);
   - a value that starts with a quote and then a space, `&`, `,`, `;` or a written line break

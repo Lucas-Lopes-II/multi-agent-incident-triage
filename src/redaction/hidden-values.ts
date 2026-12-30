@@ -300,6 +300,7 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   // The quote can also open before the name, as in "token=value was refused".
   const inQuotes = place.quoted && startsWithQuote(hidden);
   // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
+  // `isOwn` only saves time: such a hidden text is all one value, so this would find nothing in it.
   const own = FIRST_VALUE.exec(inQuotes && !place.isOwn ? hidden : '')?.[0];
   if (own && own.length < hidden.length)
     return [place, { ...place, end: place.start + own.length }, ...items];
