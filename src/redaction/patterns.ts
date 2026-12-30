@@ -1,3 +1,6 @@
+import type { Place } from './find-values.ts';
+import type { HiddenPlace } from './hidden-values.ts';
+
 export type SecretKind =
   | 'private-key'
   | 'github-token'
@@ -588,53 +591,49 @@ function depthOfQuote(text: string, end: number): number {
 
 /** More than what can be between the name of a secret and the start of its value. */
 const MAX_TO_VALUE = 200;
+/** How far before the end of a hidden text a name can be, when the end is inside its long value. */
+const MAX_BEFORE = 10_000;
 
-type Found = NonNullable<ReturnType<typeof nextSecret>>;
+const CLOSED = new RegExp(`(?<=${QUOTE})(?=${AFTER_CLOSING.source})`, 'i');
+
+/** Where the value of a secret can end first: after any quote that can close it, or at its end. */
+export function firstEndOf(text: string, { start, end }: Place): number {
+  const closed = text.slice(start, end).search(CLOSED);
+  return closed === -1 ? end : start + closed;
+}
 
 /**
- * The secrets that no pattern would find after this one. After a quote that can close the value, the
- * hidden text can go on over the name of another secret and stop before its value ends, as in
- * API_KEY="value:" DB_PASSWORD="#other". That one can go over the name of a third one, and so on.
+ * The secret whose name is in this part of a hidden text and whose value goes on after it, as in
+ * API_KEY="value:" DB_PASSWORD="#other". No pattern finds it there. The text is the original one,
+ * because a marker can stand for the quote that closes a value.
  */
-export function secretsAfter(
+export function secretOver(
   text: string,
-  first: Found,
-  pattern: SecretPattern,
-) {
-  const secrets: (Found & { kind: SecretKind })[] = [];
-  // The patterns before this one have already seen the whole line.
-  const patterns = SECRET_PATTERNS.slice(SECRET_PATTERNS.indexOf(pattern));
-  let last = first;
-  for (;;) {
-    const { start, end, quote } = last;
-    const [closed] = quote ? unclearEndsOf(text.slice(start, end), quote) : [];
-    if (closed === undefined) return secrets;
-    // Only a name that is near the end can have its value after it. A line can be the whole log.
-    const from = Math.max(start + closed, end - MAX_TO_VALUE);
-    const rest = text.slice(from);
-    const near = rest.slice(0, end - from + MAX_TO_VALUE);
-    let next: (typeof secrets)[number] | undefined;
-    for (const { kind, regex } of patterns) {
-      const here = HERE.get(regex);
-      if (!here) continue;
-      regex.lastIndex = 0;
-      let found = nextSecret(regex, near);
-      while (found && from + found.end <= end) {
-        regex.lastIndex = found.start;
-        found = nextSecret(regex, near);
-      }
-      if (!found || from + found.index >= end) continue;
-      here.lastIndex = found.index;
-      // To read it again takes time, and what follows a secret can only change its end near the cut.
-      const isWhole = found.end + MAX_TO_VALUE / 2 < near.length;
-      const whole = isWhole ? found : nextSecret(here, rest);
-      if (!whole || from + whole.end <= end) continue;
-      const place = { start: from + whole.start, end: from + whole.end };
-      next = { ...whole, ...place, kind };
-      break;
+  start: number,
+  until: number,
+): HiddenPlace | undefined {
+  // A line can be the whole log.
+  const from = Math.max(start, until - MAX_BEFORE);
+  const rest = text.slice(from);
+  const near = rest.slice(0, until - from + MAX_TO_VALUE);
+  let first: (HiddenPlace & { index: number }) | undefined;
+  for (const { kind, regex } of IN_CONTEXT) {
+    const here = HERE.get(regex);
+    if (!here) continue;
+    regex.lastIndex = 0;
+    let found = nextSecret(regex, near);
+    while (found && from + found.end <= until) {
+      regex.lastIndex = found.start;
+      found = nextSecret(regex, near);
     }
-    if (!next) return secrets;
-    secrets.push(next);
-    last = next;
+    if (!found || from + found.index >= until) continue;
+    here.lastIndex = found.index;
+    // To read it again takes time, and what follows a secret can only change its end near the cut.
+    const isWhole = found.end + MAX_TO_VALUE / 2 < near.length;
+    const whole = isWhole ? found : nextSecret(here, rest);
+    if (!whole || (first && first.index <= whole.index)) continue;
+    const place = { start: from + whole.start, end: from + whole.end };
+    first = { ...whole, ...place, kind };
   }
+  return first;
 }

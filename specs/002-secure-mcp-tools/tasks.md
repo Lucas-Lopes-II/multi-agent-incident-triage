@@ -496,6 +496,9 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - A quoted value that ends in `\`, `:`, `:b`, `:B`, `\'` or `'"`, with more text after it, is
     hidden on every other line too. This holds for a setting, an option, an `Authorization` header
     and a quoted `::add-mask::` (plan, "Redaction", "A quote after a backslash, a colon").
+  - A secret whose name is inside the hidden text, or right after it, is hidden too, on its own line
+    and on the others. This also holds after a value with a setting of its own, as in
+    `Server=db;Password=<value>`.
   - An error message with quotes inside stays visible on the other lines, as in
     `{"token":"InvalidTokenError: \"db\" is down"}`.
   - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names

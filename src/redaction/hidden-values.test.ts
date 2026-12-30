@@ -354,28 +354,56 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'DB_PASSWORD="§" DB_PWD=x API_KEY="§" X_TOKEN="§" ./x',
     'x --password "§" --token "§" --secret="§" y',
     'x --token "§"; echo "::add-mask::§"; x --token "§" y',
+    // The marker of a setting inside the second value hides the quote that closes it.
+    '[{"name": "DB_PASSWORD", "value": "§"}, {"name": "DB_URL_SECRET", "value": "Server=db;Password=§"}, {"name": "API_KEY", "value": "§"}]',
+    '["run", "--password", "§", "--secret", "https://x.io/?token=§", "--api-key", "§"]',
+    // The second value can start with a quote that closes inside the third one.
+    '["PGPASSWORD=§","APP_SECRET=§","JWT_TOKEN=§"]',
+    'docker run -e "PGPASSWORD=§" -e "APP_SECRET=§" -e "JWT_TOKEN=§" img',
   ])('GR-001: hides each secret after an unclear quote: %s', (line) => {
+    const isJson = /^[[{]/.test(line);
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
     const write = (text: string) => {
       if (line.includes('\\"')) return json(json(text));
-      return /^[[{]/.test(line) ? json(text) : text.replaceAll('"', '');
+      return isJson ? json(text) : text;
     };
+    // The whole value counts for the other lines, with the setting that it starts with.
+    const [setting = ''] = /(?:Server|https)[^§]*/.exec(line) ?? [];
     const ends = ['a', ':', ': ', ':b', ':B', '\\', "\\'", `'"`];
-    const [long, third] = ['x'.repeat(200), fakeSecrets.password()];
+    const third = `${'x'.repeat(200)}" y${fakeSecrets.password()}`;
     const visible: string[] = [];
-    for (const start of ['', '#', ']', '[a, ', ', '])
+    for (const start of ['', '#', ']', '[a, ', ', ', '"'])
       for (const [n, end] of ends.entries())
         for (const other of ends) {
           const last = ends[(n + 3) % ends.length] ?? '';
-          const secrets = [first + end, start + second + other];
-          secrets.push(start + long + third + last);
+          const secrets = [first + end, setting + start + second + other];
+          secrets.push(start + third + last);
+          // A shell ends the text at the quote around it, so the value has the other one.
+          const values = secrets.map((one) =>
+            isJson ? one : one.replaceAll('"', "'"),
+          );
           let next = 0;
-          const own = line.replace(/§/g, () => write(secrets[next++] ?? ''));
-          const { text } = redact([own, ...secrets].join('\nx '));
-          if ([first, second, third].some((one) => text.includes(one)))
-            visible.push(own);
+          const own = line
+            .replace(setting, '')
+            .replace(/§/g, () => write(values[next++] ?? ''));
+          const { text } = redact([own, ...values].join('\nx '));
+          const shown = [first, second, third.slice(-20)];
+          if (shown.some((one) => text.includes(one))) visible.push(own);
         }
     expect(visible).toEqual([]);
+  });
+
+  it('GR-001: after a value with a setting of its own, only a secret is hidden', () => {
+    const line = (name: string, value: string) =>
+      `[{"name": "URL_SECRET", "value": "Server=db;Password=${first}"}, {"name": "${name}", "value": "${value}"}, {"name": "LOG_LEVEL", "value": "debug"}]`;
+    const hidden = '[REDACTED:secret-variable]';
+    const start = `[{"name": "URL_SECRET", "value": ${hidden}, "value": `;
+    const end = `}, {"name": "LOG_LEVEL", "value": "debug"}]`;
+    expect(redact(line('REGION', 'eu-1')).text).toBe(`${start}"eu-1"${end}`);
+    expect(redact(line('API_KEY', second)).text).toBe(start + hidden + end);
+    // Compact JSON has it too, when the value ends in the name of a secret.
+    const compact = `["--secret","a token:","--api-key","${second}","x"]`;
+    expect(redact(`${compact}\nx ${second}`).text).not.toContain(second);
   });
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
