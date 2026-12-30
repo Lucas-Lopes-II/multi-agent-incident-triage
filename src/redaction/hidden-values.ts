@@ -34,6 +34,9 @@ const STEPS_PER_CHARACTER = 10;
 /** Inside a longer quote that never closes, only the first such quote has its secrets searched. */
 const MAX_OPEN_QUOTE = 10_000;
 
+/** No password is longer, and to count a longer text for each quote that can close it takes too long. */
+const MAX_PASSWORD = 1_000;
+
 /** Shorter values are also common words of a log, so they stay hidden only where a pattern finds them. */
 const MIN_LENGTH = 8;
 
@@ -228,6 +231,8 @@ function valuesIn(log: Log, place: HiddenPlace): Place[] {
   const own = OWN_QUOTE.exec(hidden)?.[1] ?? place.quote;
   for (const quote of new Set([place.quote, own]))
     for (const length of unclearEndsOf(hidden, quote)) {
+      if (length > MAX_PASSWORD) continue;
+      log.count(STEPS_PER_MATCH);
       const cut = { ...place, end: place.start + length };
       const text = hidden.slice(0, length);
       for (const value of valuesUpTo(log, cut, text)) values.push(value);
