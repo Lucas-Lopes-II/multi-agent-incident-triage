@@ -492,9 +492,9 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   - **A quote after a backslash, a colon, `:b`, `:B`, `\'` or `'"`** (T25o) can close the value or
     belong to it, so the hidden text goes on into the next fields:
     `{"password":"<value>\\","user":"bob"}`, `{"password":"<value>:","user":"bob"}` or
-    `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can have spaces after it. The value's own line
-    stays as it is, and the value up to that quote counts on the other lines too. Without this,
-    about 1.7% of random passwords with symbols, each before another JSON field, stay visible there.
+    `DB_PASSWORD='<value>\' ./deploy.sh`. The colon can have spaces after it. The value up to that
+    quote counts on the other lines too. Without this, about 1.7% of random passwords with symbols,
+    each before another JSON field, stay visible there.
     - It holds for every hidden text in quotes: a setting, an option, an `Authorization` header and
       a quoted `::add-mask::`.
     - Only a quote that can close the value counts: after it comes a space, a written line break,
@@ -502,6 +502,11 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       `{"token":"InvalidTokenError: \"db\" is down"}`, a letter comes after it, so the error stays
       visible on the other lines. Accepted: `{"token":"InvalidTokenError:","user":"bob"}` hides it
       there, as `token: "InvalidTokenError:"` already does.
+    - The hidden text of the value's own line can go on past that quote. A secret whose name is
+      inside that text, or right after it, is hidden too, on its own line and on the others (settled
+      on 2026-12-30):
+      `[{"name":"DB_PASSWORD","value":"<value>:"},{"name":"API_KEY","value":"<second value>"}]`.
+      Before T25o the second one was visible.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
@@ -576,9 +581,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       values after a masked `%q` or `%b`.
     - On the other lines only: a private key written as a list of quoted lines; a value that starts
       with a bracket and has only short pieces between its brackets, or that has a backslash before
-      n, r or t, each before a written line break; a value with a written `\uXXXX` or color code
-      that is written another way there; and the items after words in a single bracket
-      (`tokens: [Error: boom, '<value>']`).
+      n, r or t, each before a written line break; a list item with a bracket or a quote in it,
+      after an item that ends in such a quote (`{"tokens":["<value>\\","a]<value>"],"n":1}`); a
+      value with a written `\uXXXX` or color code that is written another way there; and the items
+      after words in a single bracket (`tokens: [Error: boom, '<value>']`).
 - **A log made by hand that is only slow or refused** is a limit that this plan names, not a bug
   (settled on 2026-12-30). These are still bugs: a leak in a realistic case, a process that ends,
   and a log under 1 MB that is refused and that the code before the change answered. `tokens: [ `

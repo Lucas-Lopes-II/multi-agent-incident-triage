@@ -293,9 +293,10 @@ attack. The README's limitations section will say so.
     near its start, and the values after `printf '::add-mask::%q\n'`;
   - on the other lines of the log, added on 2026-12-30: a private key written as a list of quoted
     lines, a value that starts with a bracket and has only short pieces between its brackets, or
-    that has a backslash before n, r or t, each before a written line break, a value with a written
-    `\uXXXX` or color code that is written another way there, and the items after words in a single
-    bracket (`tokens: [Error: boom, 'value']`).
+    that has a backslash before n, r or t, each before a written line break, a list item with a
+    bracket or a quote in it, after an item that ends in `\` or `:`, a value with a written `\uXXXX`
+    or color code that is written another way there, and the items after words in a single bracket
+    (`tokens: [Error: boom, 'value']`).
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
