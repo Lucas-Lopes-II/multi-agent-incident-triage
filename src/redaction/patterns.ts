@@ -1,4 +1,3 @@
-import type { Place } from './find-values.ts';
 import type { HiddenPlace } from './hidden-values.ts';
 
 export type SecretKind =
@@ -596,9 +595,15 @@ const MAX_BEFORE = 10_000;
 
 const CLOSED = new RegExp(`(?<=${QUOTE})(?=${AFTER_CLOSING.source})`, 'i');
 
-/** Where the value of a secret can end first: after any quote that can close it, or at its end. */
-export function firstEndOf(text: string, { start, end }: Place): number {
-  const closed = text.slice(start, end).search(CLOSED);
+/**
+ * Where the value of a secret can end first: after any quote that can close it, or at its end. One
+ * without an opening quote ends before the next field already, and a log can have millions of them.
+ */
+export function firstEndOf(
+  text: string,
+  { start, end, quote }: HiddenPlace,
+): number {
+  const closed = quote ? text.slice(start, end).search(CLOSED) : -1;
   return closed === -1 ? end : start + closed;
 }
 
@@ -615,7 +620,10 @@ export function secretOver(
   // A line can be the whole log.
   const from = Math.max(start, until - MAX_BEFORE);
   const rest = text.slice(from);
-  const near = rest.slice(0, until - from + MAX_TO_VALUE);
+  // No secret goes on after a line break, and the next line costs time.
+  const near = rest
+    .slice(0, until - from + MAX_TO_VALUE)
+    .replace(/[\r\n][^]*/, '');
   let first: (HiddenPlace & { index: number }) | undefined;
   for (const { kind, regex } of IN_CONTEXT) {
     const here = HERE.get(regex);

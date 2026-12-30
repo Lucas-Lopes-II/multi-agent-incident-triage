@@ -359,8 +359,15 @@ function hideCopies(
     const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
     if (first?.start === start && first.end === end) last = first;
     else {
-      const shown = markLines(text.slice(start, end), kind);
-      last = { start, end, kind, shown };
+      // Only when it is written, because many places can grow into one that is as long as the log.
+      last = {
+        start,
+        end,
+        kind,
+        get shown() {
+          return markLines(text.slice(start, end), kind);
+        },
+      };
     }
   }
 

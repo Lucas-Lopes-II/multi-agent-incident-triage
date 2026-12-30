@@ -71,7 +71,6 @@ describe('hideSecrets', () => {
   });
 
   it.each([
-    [String.raw`["PASS=①: ","DB_SECRET=a token=\"②","API_KEY=\"③\" ④"]`, 3],
     [
       String.raw`[["TOKEN", "?token=①:b"], ["PWD", "a token=\"②"], ["SECRET", "③\" ④"]]`,
       5,

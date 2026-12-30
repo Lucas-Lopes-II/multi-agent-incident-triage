@@ -687,6 +687,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(() => formsOf(long, 10_000)).not.toThrow();
   });
 
+  it('GR-003: a marker that grows over many secrets is made once', () => {
+    const { text } = redact('pass=":" pass="#'.repeat(50_000));
+    expect(text).toBe('pass=[REDACTED:secret-variable]');
+  }, 8_000);
+
   it('GR-003: a long run of backslashes is read once', () => {
     expect(readEscapes(`${run}!\\u0061`)).toBe(`${run}!a`);
   }, 1_000);
