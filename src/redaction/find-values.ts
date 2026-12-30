@@ -83,6 +83,12 @@ function join(found: Place[], place: Place): Place[] {
   return found;
 }
 
+/**
+ * Values this long have half of the groups for themselves. One whose end is unclear can go on over
+ * most of a log and start with a short one, and a group with both is slow at each copy of that one.
+ */
+const VERY_LONG = 1_000;
+
 /** The start of a value that a backslash before it makes an escape, as in DOMAIN\ubeef1234. */
 const PART_OF_ESCAPE = /^u[\dA-Fa-f]{4}/;
 
@@ -150,7 +156,7 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
   // Numbers are much faster to compare than the characters of a string.
   const codes = new Uint16Array(text.length);
   for (let at = 0; at < codes.length; at++) codes[at] = text.charCodeAt(at);
-  const groups = 2 ** Math.ceil(Math.log2(4 * values.length + 1));
+  const groups = 2 ** Math.ceil(Math.log2(8 * values.length + 1));
   const hashAt = (position: number, hash = 0) => {
     for (let at = position; at < position + MIN_VALUE_LENGTH; at++) {
       hash = Math.imul(hash ^ (codes[at] ?? 0), 0x9e3779b1);
@@ -160,8 +166,12 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
   // Many values share their first 8 characters, such as sk_live_, so a long one counts by its first 16.
   const longHashAt = (position: number, hash = hashAt(position)) =>
     hashAt(position + MIN_VALUE_LENGTH, hash);
-  const hashOf = ({ start, end }: Place) =>
-    end - start < 2 * MIN_VALUE_LENGTH ? hashAt(start) : longHashAt(start);
+  const half = groups / 2;
+  const hashOf = ({ start, end }: Place) => {
+    const isLong = end - start >= 2 * MIN_VALUE_LENGTH;
+    const hash = isLong ? longHashAt(start) : hashAt(start);
+    return end - start < VERY_LONG ? hash & ~half : hash | half;
+  };
 
   // The number of the first value of each group and, for each value, of the next one in its group.
   const firsts = new Int32Array(groups).fill(NONE);
@@ -267,7 +277,11 @@ function indexValues(text: string, values: readonly Place[], count: Count) {
   return (position: number) => {
     const hash = hashAt(position);
     const long = longHashAt(position, hash);
-    return longestOf(long, position) ?? longestOf(hash, position);
+    return (
+      longestOf(long | half, position) ??
+      longestOf(long & ~half, position) ??
+      longestOf(hash & ~half, position)
+    );
   };
 }
 

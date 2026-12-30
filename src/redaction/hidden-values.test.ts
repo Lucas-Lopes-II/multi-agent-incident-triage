@@ -672,6 +672,15 @@ describe('redact: a value hidden once is hidden on every line', () => {
     expect(() => findValues(log, values, count)).not.toThrow();
   });
 
+  it.each([
+    ['an open quote', `{"password":"${`${first}:" `.repeat(5_000)}`],
+    ['objects', JSON.stringify(Array(5_000).fill({ password: `${first}:` }))],
+  ])('GR-003: a password with a colon, many times in %s', (_, log) => {
+    const count = countTo(20 * log.length);
+    const values = valuesOf(log, hideSecrets(log).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
+  });
+
   it('GR-003: a very long value gets an answer', () => {
     for (const part of ['Bearer ', 'a1']) {
       const { counts } = redact(`password="${part.repeat(5_000_000)}"`);
