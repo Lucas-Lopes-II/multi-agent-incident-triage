@@ -291,6 +291,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`password=/Ab3&efg\u37 | x«\/Ab3\u0026efg\u37»cafe`,
     String.raw`password=beef1234\u37 | \u«beef1234\u37»cafe`,
     String.raw`tokens=[ucccD9mLw\\u, x] | D\«ucccD9mLw\u»F00D9`,
+    String.raw`tokens=[zu\0026Kq7b\u3, x] | «z\u0026Kq7b\u3» x`,
+    // Two values that differ in their end, or that end at two escapes of one copy.
+    String.raw`tokens=[zb3defgh\u3, zb3defgh\u37] | x«zb3defgh\u37»cafe`,
+    String.raw`tokens=[Ab3defgh\u0, zAb3defghéf1\u3] | x«zAb3defgh\u00e9f1\u3»7fe`,
     // Too short when it is read, as anywhere else.
     String.raw`tokens: [Ab\3d\u37, ①] | xAb\\3d\u37cafe «①»`,
     // Without its unfinished end, it is another text, which can be a common word.

@@ -88,6 +88,8 @@ describe('findValues', () => {
   it('GR-001: finds a value whose place ends inside an escape', () => {
     const text = String.raw`abcdefgh\\u0022 abcdefgh`;
     expect(findValues(text, [at(0, 9)])).toEqual([at(0, 9), at(16, 24)]);
+    const unfinished = String.raw`zyxwvut\u0061 zyxwvutu`;
+    expect(findValues(unfinished, [at(0, 9)])).toEqual([at(0, 9), at(14, 22)]);
   });
 
   it('GR-001: finds a copy that starts in an escape among many values', () => {
@@ -107,6 +109,39 @@ describe('findValues', () => {
     const found = findValues(text, [at(2, 11), at(14, 23)]);
     expect(found.at(-1)?.end).toBe(23);
   });
+
+  it('GR-003: a value of backslashes that ends in an escape has no part before it', () => {
+    const text = `${'\\'.repeat(7)}u0061 abcdefgh`;
+    expect(findValues(text, [at(0, 8)])).toEqual([at(0, 8)]);
+  });
+
+  const letters = 'a'.repeat(9);
+  it.each([
+    ['match', (n: number) => `${letters}${'a'.repeat(n)}\\u006`, 9, 310_000],
+    ['start', (n: number) => 'u0061'.slice(n) + letters, 5, 145_000],
+    [
+      'are read the same',
+      (n: number) =>
+        `${letters}\\u006`.replace(/a/g, (a, i: number) =>
+          (n >> i) & 1 ? `\\${a}` : a,
+        ),
+      256,
+      200_000,
+    ],
+  ])(
+    'GR-003: many values that %s at each escape give one place there, soon',
+    (_, nth, length, maxSteps) => {
+      const listed = Array.from({ length }, (_, n) => `${nth(n)} `);
+      const values = listed.map((value, n) => {
+        const start = listed.slice(0, n).join('').length;
+        return at(start, start + value.length - 1);
+      });
+      const text = listed.join('') + '\\u0061'.repeat(1_000);
+
+      const found = findValues(text, values, countTo(maxSteps));
+      expect(found).toHaveLength(length + 1);
+    },
+  );
 
   it('GR-003: does not compare a long value again at each escape', () => {
     const value = `u0061${'a'.repeat(10_000)}1`;
@@ -160,7 +195,8 @@ describe('findValues', () => {
     ['values to read', `abcdefg\\${'a'.repeat(99)}`, ends, 4_700],
     ['escapes', '\\u0061'.repeat(1_000), [6_000], 42_000],
     ['second search', `\\bcdefg${'a'.repeat(3_000)}`, ends, 10_500],
-    ['values that end in an escape', unfinished, unfinishedEnds, 19_700],
+    ['values that end in an escape', unfinished, unfinishedEnds, 29_000],
+    ['places to put in order', String.raw`\\abcdefgh `.repeat(100), [8], 2_800],
     ['values that start in an escape', inEscapes, ends, 50_000],
     ['characters after an escape', inLong, [10_006], 2_000_000],
     ['characters before an escape', beforeEnd, [10_003], 3_000_000],
@@ -169,6 +205,18 @@ describe('findValues', () => {
     const values = ends.map((end) => ({ start: 0, end, kind: 'jwt' as const }));
     expect(() => findValues(text, values, countTo(maxSteps))).toThrow(/limit/);
   });
+
+  it.each([
+    ['no escape can start in', 'zyxwvut1\\u', '\\u0061', 14_000],
+    ['are in a log without escapes', '0zyxwvu1\\u', '', 7_000],
+  ])(
+    'GR-003: does not search again for values that %s',
+    (_, value, end, maxSteps) => {
+      const text = value.repeat(20) + ' '.repeat(1_000) + end;
+      const values = unfinishedEnds.map((end) => at(0, end));
+      expect(() => findValues(text, values, countTo(maxSteps))).not.toThrow();
+    },
+  );
 
   it.each([
     ['at its limit of work', 60_000],

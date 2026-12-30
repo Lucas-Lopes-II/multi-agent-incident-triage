@@ -27,6 +27,16 @@ const STEPS_PER_ESCAPE = 40;
 /** To put a value in its group. */
 const STEPS_PER_VALUE = 30;
 
+/** To see if the part of a value before its unfinished escape is a new one, and to keep a new one. */
+const STEPS_PER_UNFINISHED = 30;
+const STEPS_PER_CUT = 250;
+
+/** For each character of a text that is read and searched again. */
+const STEPS_TO_SEARCH_AGAIN = 3;
+
+/** To keep a place that was found, and to put it in order with those of the other searches. */
+const STEPS_PER_PLACE = 5;
+
 export type Count = (steps: number) => void;
 
 const NONE = -1;
@@ -67,7 +77,9 @@ export function findValues(
   found = found.concat(inEscapes);
   // Each of these reads the whole text again.
   if (unfinished.length > 0) {
-    count(text.length + STEPS_PER_VALUE * unfinished.length);
+    count(
+      STEPS_TO_SEARCH_AGAIN * text.length + STEPS_PER_VALUE * unfinished.length,
+    );
     const plain = readValues(text, unfinished, readLog(text, false), count);
     const again = indexValues(plain.text, plain.values, count);
     found = found.concat(search(plain.text, again).map(plain.toText));
@@ -76,6 +88,7 @@ export function findValues(
     count(text.length + STEPS_PER_VALUE * written.length);
     found = found.concat(search(text, indexValues(text, written, count)));
   }
+  count(STEPS_PER_PLACE * found.length);
   return found.sort((a, b) => a.start - b.start).reduce(join, []);
 }
 
@@ -92,11 +105,16 @@ function search(text: string, { longestAt }: Index) {
   return found;
 }
 
-/** Adds the next place, or makes the last one longer when they overlap. */
-function join(found: Place[], place: Place): Place[] {
-  const last = found.at(-1);
-  if (last && place.start < last.end) last.end = Math.max(last.end, place.end);
-  else found.push(place);
+/** Adds a place, joined with the last ones that it overlaps. The first of them in the text gives the kind. */
+function join(found: Place[], { start, end, kind }: Place): Place[] {
+  for (;;) {
+    const last = found.at(-1);
+    if (!last || start >= last.end) break;
+    if (last.start <= start) ({ start, kind } = last);
+    end = Math.max(end, last.end);
+    found.pop();
+  }
+  found.push({ start, end, kind });
   return found;
 }
 
@@ -123,6 +141,7 @@ function isCopy(
 /**
  * The copies that start or end inside an escape, because the text next to them makes one with a part of
  * them: DOMAIN\ubeef1234 for the value ubeef1234, or beef1234, and abcdefg\u37cafe for abcdefg\u37.
+ * Many values can match at one escape, so their copies are joined at once, or they fill the memory.
  */
 function searchInEscapes(
   text: string,
@@ -139,12 +158,6 @@ function searchInEscapes(
     if (!ESCAPE.test(escape)) continue;
     count(STEPS_PER_ESCAPE);
     while (startOf(after) < at + 6) after += 1;
-    for (const [from, value] of longestInEscape(escape, after).entries()) {
-      if (!value) continue;
-      const last = after + value.end - value.start - (ESCAPE_LENGTH - from) - 1;
-      found.push({ start: at + 1 + from, end: endOf(last), kind: value.kind });
-    }
-    if (cuts.size === 0) continue;
     // An escaped backslash is no character of the text as it is read.
     const before = endOf(after - 1) === at + 6 ? after - 1 : after;
     for (const length of lengths) {
@@ -155,8 +168,15 @@ function searchInEscapes(
         if (!escape.startsWith(tail)) continue;
         if (!isCopy(readText, start, end - start, from, count)) continue;
         const copy = toText({ start: from, end: before, kind });
-        found.push({ ...copy, end: at + 1 + tail.length });
+        join(found, { ...copy, end: at + 1 + tail.length });
       }
+    }
+    // After the copies that end here, because these start later.
+    for (const [from, value] of longestInEscape(escape, after).entries()) {
+      if (!value) continue;
+      const last = after + value.end - value.start - (ESCAPE_LENGTH - from) - 1;
+      const { kind } = value;
+      join(found, { start: at + 1 + from, end: endOf(last), kind });
     }
   }
   return found;
@@ -169,6 +189,9 @@ const OFFSETS = [0, 1, 2, 3, 4];
 /** The end of a value that hex digits after it make an escape, as in abcdefg\u37 before cafe. */
 const UNFINISHED = /\\(u[\dA-Fa-f]{0,3})$/;
 
+/** A value that another escape can start in, or that an escape is in when its backslash comes back. */
+const HAS_ESCAPE_DIGITS = /^[\da-f]|u(?:\\*[\da-f]){4}/i;
+
 /** The part of a value before its unfinished escape, and that end without its backslash. */
 type Cut = Place & { tail: string };
 type Reading = ReturnType<typeof readValues>;
@@ -176,13 +199,14 @@ type Reading = ReturnType<typeof readValues>;
 /**
  * The values as they are read, in the text as it is read. A search there also finds each copy that is
  * written like its value. Only a few need another one: those in `unfinished`, which end in a part of an
- * escape, and those in `written`, which are too short when they are read, or start or end in a backslash.
- * `cuts` has the unfinished ones too, by the last characters before that part.
+ * escape and can also start in one, and those in `written`, which are too short when they are read, or
+ * start or end in a backslash. `cuts` has each value that ends in a part of an escape, by the last
+ * characters before that part.
  */
 function readValues(
   text: string,
   inOrder: readonly Place[],
-  { text: readText, starts }: ReturnType<typeof readLog>,
+  { text: readText, starts, hasEscapes }: ReturnType<typeof readLog>,
   count: Count,
 ) {
   const startOf = (at: number) => starts[at] ?? text.length;
@@ -219,19 +243,26 @@ function readValues(
       isLong = EIGHT.test(readText.slice(start, end));
     }
     if (isLong) values.push({ start, end, kind: value.kind });
-    const one = text.slice(value.start, value.end);
-    const tail = UNFINISHED.exec(one.slice(-5))?.[1];
     if (!isLong || !isWhole) written.push(value);
-    if (tail === undefined) continue;
-    unfinished.push(value);
-    if (!isLong || seen.has(one)) continue;
-    seen.add(one);
+    const one = text.slice(value.start, value.end);
+    // Without escapes, no copy ends in one, and reading them as text changes nothing.
+    const tail = hasEscapes && UNFINISHED.exec(one.slice(-5))?.[1];
+    if (!tail) continue;
+    count(STEPS_PER_UNFINISHED + one.length / 2);
+    if (!isWhole || HAS_ESCAPE_DIGITS.test(one)) unfinished.push(value);
+    if (!isLong) continue;
     const cut = value.end - tail.length - 1;
     while (endOf(end - 1) > cut) end -= 1;
+    // Values that differ only in where their backslashes are have the same copies here.
+    const asRead = `${readText.slice(start, end)}\\${tail}`;
+    if (seen.has(asRead)) continue;
+    count(STEPS_PER_CUT);
+    seen.add(asRead);
     const key = readText.slice(Math.max(start, end - MIN_VALUE_LENGTH), end);
-    const same = cuts.get(key) ?? [];
-    same.push({ start, end, kind: value.kind, tail });
-    cuts.set(key, same);
+    const same = cuts.get(key);
+    const place = { start, end, kind: value.kind, tail };
+    if (same) same.push(place);
+    else cuts.set(key, [place]);
   }
   const others = { written, unfinished, cuts };
   return { text: readText, values, ...others, startOf, endOf, toText };
