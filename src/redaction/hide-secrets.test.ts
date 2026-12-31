@@ -114,7 +114,17 @@ describe('hideSecrets', () => {
   it.each([
     ['many lines', searches, 30_000],
     ['a long line', `pass="a:" ${'x '.repeat(50_000)}" y`, 50_000],
-    ['open quotes', `pass=":" pass='a"; `.repeat(500), 700_000],
+    ['open quotes', `pass=":" pass='a"; `.repeat(500), 2_700_000],
+    [
+      'a short secret',
+      `${`pass=":" pass='a"; `.repeat(20)}\n`.repeat(5),
+      500_000,
+    ],
+    [
+      'a long secret',
+      `pass="a:" pwd='#${'x '.repeat(600)}${'"--token","a:",'.repeat(500)}'`,
+      1_000_000,
+    ],
   ])('GR-003: a search in the markers of %s stays short', (_, one, steps) => {
     const count = countTo(steps);
     const { places } = hideSecrets(one, count);

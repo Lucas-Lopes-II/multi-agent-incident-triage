@@ -1,5 +1,5 @@
 import type { Count, Place } from './find-values.ts';
-import { type HiddenPlace, INSIDE } from './hidden-values.ts';
+import { type HiddenPlace, INSIDE, MAX_PASSWORD } from './hidden-values.ts';
 import {
   AFTER_CLOSING,
   nextSecret,
@@ -12,6 +12,8 @@ type Secret = NonNullable<ReturnType<typeof nextSecret>>;
 
 /** More than what can be between the name of a secret and the start of its value. */
 const MAX_TO_VALUE = 160;
+/** The same with the value, for a secret inside a long one that was found here. */
+const MAX_INSIDE = 400;
 /** How far before the end of a hidden text a name can be, when the end is inside its long value. */
 const MAX_BEFORE = 2_000;
 
@@ -80,22 +82,28 @@ export function coveredSecrets(
   };
   const covered: HiddenPlace[] = [];
   const hidden: Place[] = [];
-  // The markers inside a secret that was found here are hidden with it.
+  // The markers inside a secret that was found here are hidden with it. One that is too long for
+  // `valuesOf` to look inside has other secrets, which are looked for.
   let reached = 0;
+  let longReached = 0;
   for (const [index, { end }] of markers.entries()) {
     let from = firstEnds[index];
-    if (!from || end <= reached) continue;
+    const isInside = end <= reached;
+    if (!from || (isInside && end > longReached)) continue;
     let until = end;
     while (from < until) {
-      const next = secretOver(text, from, until, count);
+      const next = secretOver(text, from, until, isInside, count);
       if (!next) break;
       // One that a pattern found counts once.
       if (!isKnown(next)) covered.push(next);
       hidden.push({ start: until - 1, end: next.end, kind: next.kind });
       from = firstEndOf(text, next);
+      if (next.end - next.start > MAX_PASSWORD) longReached = next.end;
       until = next.end;
+      // Each one in a long secret would go on over all those that follow it.
+      if (isInside) break;
     }
-    reached = until;
+    reached = Math.max(reached, until);
   }
   return { covered, hidden };
 }
@@ -117,13 +125,14 @@ function secretOver(
   text: string,
   start: number,
   until: number,
+  isInside: boolean,
   count: Count,
 ): HiddenPlace | undefined {
   // A line can be the whole log.
   const from = Math.max(start, until - MAX_BEFORE);
   const rest = text.slice(from);
   // No secret goes on after a line break, and the next line costs time.
-  const length = until - from + MAX_TO_VALUE;
+  const length = until - from + (isInside ? MAX_INSIDE : MAX_TO_VALUE);
   const near = rest.slice(0, length).replace(/[\r\n][^]*/, '');
   count(STEPS_PER_SEARCH + STEPS_PER_CHARACTER * near.length);
   const over: { found: Secret; kind: SecretKind; here: RegExp }[] = [];
@@ -153,8 +162,12 @@ function secretOver(
   over.sort((a, b) => a.found.index - b.found.index);
   for (const { found, kind, here } of over) {
     if (found.start >= closedFrom || closed.has(found.start)) continue;
+    // One without quotes ends where the value around it does.
+    if (!found.quote && found.start > Math.min(...closed)) continue;
     // To read it again takes time, and what follows a secret can only change its end near the cut.
     const isCut = found.end + MAX_TO_VALUE / 2 >= length;
+    // Quotes that never close all go on up to the same place.
+    if (isCut && isInside) return;
     here.lastIndex = found.index;
     const whole = isCut ? nextSecret(here, rest) : found;
     if (!whole) continue;

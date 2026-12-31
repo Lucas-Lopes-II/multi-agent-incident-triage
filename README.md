@@ -260,6 +260,8 @@ It stays visible on the other lines when it:
   (`["value\\","va]lue"]`);
 - was in a mask command after a value with such an end on the same line, and has such an end too or
   no quotes around it (`--token "value:"; echo ::add-mask::value`);
+- came after two values with such an end in a line of more than about 1,000 characters, and has more
+  than about 300 characters itself;
 - was in a private key that is cut off, that is on one line with nothing between its base64 lines, or
   whose every line is in a JSON object of its own.
 

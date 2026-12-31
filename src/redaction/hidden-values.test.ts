@@ -328,6 +328,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"password":"①\", ②\\","user":"bob"} | «①» x | «①", ②» x`,
     `{"password":"①:', ②:","user":"bob"} | «①:', ②:» x | ①`,
     '{"password":"①:","api_key":"[②\\"ab","n":1} | «[②"ab» x',
+    // The text hidden for PWD goes on up to the end of the list, too long to look inside.
+    `[['TOKEN', 'a:'], ['PWD', "b\\'"], ['DB_SECRET', '①:b'], ['X_TOKEN', '${'②'.repeat(14)}'], ${"'x', ".repeat(300)}] | «①:b» x | -p «${'②'.repeat(14)}» x`,
     // The same start as a secret that a pattern found, with another end.
     String.raw`["--secret","a:","--passwd","\"b:b","--api-key","a token='②","x"] | -p «②» x`,
     `["--password","①:","--token","${'②'.repeat(70)}==","x"] | «${'②'.repeat(70)}==» x`,
@@ -485,6 +487,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // The quote that opens inside a value doesn't go on after the one that closes the value.
     `["PASS=①:","API_KEY=a token='②","MODE=debug"] → ["PASS=¤","MODE=debug"]`,
     'x -e "TOKEN=①:" -e "PASSWORD=②: " -e "API_KEY=ab" -e "MODE=debug" → x -e "TOKEN=¤" -e "MODE=debug"',
+    // And a value without quotes inside it ends there too.
+    'A_TOKEN="①:" B_PASSWORD="x token=②: " MODE="debug" STAGE="prod" ./x → A_TOKEN=¤ STAGE="prod" ./x',
     // Unless another quote can close the value too.
     String.raw`[["password", "a token=\"①;"], ["x-api-key", "\"a\"@b\\'"], ["DB_SECRET", "②"]] → [["password", ¤]]`,
     // A second value that says "no value" stays, in quotes too.

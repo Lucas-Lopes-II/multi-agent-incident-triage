@@ -40,7 +40,7 @@ const STEPS_PER_CHARACTER = 10;
 const MAX_OPEN_QUOTE = 10_000;
 
 /** No password is longer, and to count a longer text for each quote that can close it takes too long. */
-const MAX_PASSWORD = 1_000;
+export const MAX_PASSWORD = 1_000;
 
 /** Shorter values are also common words of a log, so they stay hidden only where a pattern finds them. */
 const MIN_LENGTH = 8;
