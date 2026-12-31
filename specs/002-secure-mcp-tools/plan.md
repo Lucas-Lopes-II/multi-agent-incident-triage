@@ -516,6 +516,11 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       such as `"type":"SecureString"`. What comes after it stays visible, unless it was hidden before
       T25q, and so does a second value that says "no value", such as `undefined`. _Why:_ in a log
       written as one line of JSON, hiding the rest of the line can hide the cause of the failure.
+    - Accepted: the second secret ends where it does when it is alone on the line, so a message that
+      reads like one can take the next field with it. This line loses `"cause": "disk full"`, which it
+      showed before T25q:
+      `{"password": "<value>:", "msg": "refresh token: Error: connect ECONNREFUSED", "cause": "disk full"}`.
+      Without the password, that field was hidden before too.
     - Nothing that was hidden before T25q becomes visible: every character on the value's own line, and
       the values and each part of them on the others. Field names, such as `"name":"API_KEY"`, may
       appear on the other lines. _Why:_ on its own line, nothing says whether the text after an unclear
@@ -526,10 +531,12 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       log that was refused still is, in at most twice the time; one that used up to half of the limit of
       work is still answered; and none takes more than 5 s or three times as long, whichever is longer.
       One that used more than half of the limit can be refused now, and that is a limit, not a bug.
-    - A log with one of T25q's own forms on every line is answered up to 20 MB. _Why not 40 MB:_
-      `["--password","<value>:","--api-key","<second value>"]` would use about 88% of the limit there
-      before T25q, estimated from 5 MB, and its second value is one more to search. The kinds of log
-      that have a size in "The search compares the text itself" keep their 40 MB.
+    - A log with one of T25q's own forms on every line is answered up to 12 MB. _Why not 40 MB:_ each
+      line has one more value to search, and a value that ends in `'"` has the most ends. With new
+      values of 8 characters, `["--password","<value>'\"","--api-key","<second value>'\""]` is refused
+      from about 13 MB, and the other pairs of ends get further. Such logs are rare, and nothing leaks
+      when one is refused. The kinds of log that have a size in "The search compares the text itself"
+      keep their 40 MB.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
