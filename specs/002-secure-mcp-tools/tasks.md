@@ -507,7 +507,7 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
   - A secret whose name is inside the hidden text of another one, or right after it, is hidden too,
     on its own line and on the others. This holds after a value that ends in an unclear quote and
     after one with a setting of its own, as in `Server=db;Password=<value>` (plan, "Redaction", "A
-    quote after a backslash, a colon").
+    secret whose name is inside the hidden text").
   - Nothing that is hidden before this task becomes visible, not even a part of a value.
   - The new search counts in the limit of work, so a log made to be slow is refused as early as
     before.
