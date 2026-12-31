@@ -234,7 +234,7 @@ It stays visible on the other lines when it:
 - was after a written line break in a quoted value (`"value\nvalue"`), after a tab inside a value, or
   before a list item without quotes (`["x --token=value",5]`);
 - ended in `\`, `:`, `:b`, `\'` or `'"` in quotes, with a character right after the quote that rarely
-  follows a value, such as a letter (`PASS='value:'x`), or with more than 1,000 characters before the
+  follows a value, such as a letter (`PASS='value:'x`), or with more than about 1,000 characters before the
   quote, or came after such a value in the same list or object and has a bracket or a quote in it
   (`["value\\","va]lue"]`);
 - was in a private key that is cut off, that is on one line with nothing between its base64 lines, or

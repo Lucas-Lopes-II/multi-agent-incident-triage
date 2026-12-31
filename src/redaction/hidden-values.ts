@@ -213,6 +213,7 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
       // The items of a list inside a text are enough, without the list.
       const isList =
         kind === 'secret-variable' &&
+        LIST.test(log.text.slice(match.start, match.end)) &&
         values.some(({ start }) => start !== match.start);
       for (const value of values)
         if (!isList || value !== match) parts.push(value);

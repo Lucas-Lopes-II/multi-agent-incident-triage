@@ -339,6 +339,8 @@ describe('redact: a value hidden once is hidden on every line', () => {
     '["PASS=①:","API_KEY=②","x"] | «①:» x | -p «②» x',
     'API_KEY="②" DB_PASSWORD="①:" ./x.sh | «①:» x | -p «②» x | ./x.sh is here',
     String.raw`DB_PASSWORD='①\' API_KEY='②' ./x.sh | «①»\ x | -p «②» x | ./x.sh is here`,
+    // A shorter end doesn't make a list of the whole value.
+    String.raw`{"credentials":[{"name":"Authorization","value":"①: \",②"}]} | «①: ",②» x`,
     // What is not a secret stays.
     'DB_PASSWORD="postgres:" ./x.sh | role postgres',
     String.raw`DB_PASSWORD='postgres\' ./x.sh | role postgres\ x`,
