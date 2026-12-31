@@ -13,7 +13,12 @@ import {
 import { readEscapes } from './read-escapes.ts';
 
 /** A place that a pattern hid, the quote that opened before the value, and if the hidden text is just that. */
-export type HiddenPlace = Place & { quote: string | undefined; isOwn: boolean };
+export type HiddenPlace = Place & {
+  quote: string | undefined;
+  isOwn: boolean;
+  /** Its name was inside the hidden text of another secret. */
+  isCovered?: boolean;
+};
 type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
@@ -125,7 +130,7 @@ const KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----$/;
 const WRITTEN_BREAK = /(?<!\\)\\+(?:[nrt]|u000[aAdD9])/;
 
 // The secrets that only the text around them shows, in the order in which their patterns run.
-const INSIDE = SECRET_PATTERNS.filter(({ kind }) =>
+export const INSIDE = SECRET_PATTERNS.filter(({ kind }) =>
   /^(?:authorization-header|url-password|secret-variable)$/.test(kind),
 );
 /** A text without this has none of these secrets, and most texts don't have it. */
@@ -207,12 +212,15 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
   }
   // Not flat() or push(...), because one is slow and the other fails on a long list.
   const parts = valuesIn(log, place);
+  // With an open quote, it can go on over the whole log, and so can each secret inside it.
+  if (place.isCovered && hidden.length > MAX_PASSWORD) return parts;
   for (const { kind, regex } of SIGN.test(hidden) ? INSIDE : []) {
     for (const match of matchesIn(log, { ...place, kind }, regex)) {
       const values = valuesIn(log, match);
-      // The items of a list inside a text are enough, without the list.
+      // The items of a list inside a text are enough, without the list. In quotes, it can be a password.
       const isList =
         kind === 'secret-variable' &&
+        (!match.quote || match.end - match.start > MAX_PASSWORD) &&
         LIST.test(log.text.slice(match.start, match.end)) &&
         values.some(({ start }) => start !== match.start);
       for (const value of values)

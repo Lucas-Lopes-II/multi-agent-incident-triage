@@ -327,6 +327,10 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // The one that is as escaped as the opening quote closes the value, and also the first one.
     String.raw`{"password":"①\", ②\\","user":"bob"} | «①» x | «①", ②» x`,
     `{"password":"①:', ②:","user":"bob"} | «①:', ②:» x | ①`,
+    '{"password":"①:","api_key":"[②\\"ab","n":1} | «[②"ab» x',
+    // The same start as a secret that a pattern found, with another end.
+    String.raw`["--secret","a:","--passwd","\"b:b","--api-key","a token='②","x"] | -p «②» x`,
+    `["--password","①:","--token","${'②'.repeat(70)}==","x"] | «${'②'.repeat(70)}==» x`,
     // One in an error message, and those after it, don't.
     String.raw`{"token":"InvalidTokenError: \"db\" is down"} | InvalidTokenError: «"db"» is up`,
     String.raw`{"token":"InvalidTokenError: \"/run/db\" is down"} | InvalidTokenError: «"/run/db"» is up`,
@@ -359,6 +363,54 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ...['/>', '\\/>', '\\u0022', '\\u0026', '\\u003e', '\\n', '\\\\u000A'],
   ])('GR-001: a quote before %s can close the value', (after) => {
     expectOtherLines(`'token=Error: a&①:'${after}x y | «Error: a&①:» y`);
+  });
+
+  // Each § is a secret. The text hidden for one can stop at the name of the next, or inside its value.
+  it.each([
+    '[{"name":"DB_PASSWORD","value":"§"},{"name":"API_KEY","value":"§"},{"name":"X_TOKEN","value":"§"}]',
+    '["run","--password","§","--token","§","--secret","§","x"]',
+    '{"password":"§","api_key":"§","token":"§","n":1}',
+    '[["Authorization","Bearer §"],["x-api-key","§"],["x-token","§"]]',
+    String.raw`{"log":"{\"password\":\"§\",\"token\":\"§\",\"pwd\":\"§\"}"}`,
+    'DB_PASSWORD="§" DB_PWD=x API_KEY="§" X_TOKEN="§" ./x',
+    'x --password "§" --token "§" --secret="§" y',
+    // The marker of a setting inside the second value hides the quote that closes it.
+    '[{"name": "DB_PASSWORD", "value": "§"}, {"name": "DB_URL_SECRET", "value": "Server=db;Password=§"}, {"name": "API_KEY", "value": "§"}]',
+    '["run", "--password", "§", "--secret", "https://x.io/?token=§", "--api-key", "§"]',
+    // The second value can start with a quote that closes inside the third one.
+    '["PGPASSWORD=§","APP_SECRET=§","JWT_TOKEN=§"]',
+    'docker run -e "PGPASSWORD=§" -e "APP_SECRET=§" -e "JWT_TOKEN=§" img',
+  ])('GR-001: hides each secret after an unclear quote: %s', (line) => {
+    const isJson = /^[[{]/.test(line);
+    const json = (text: string) => JSON.stringify(text).slice(1, -1);
+    const write = (text: string) => {
+      if (line.includes('\\"')) return json(json(text));
+      return isJson ? json(text) : text;
+    };
+    // The whole value counts for the other lines, with the setting that it starts with.
+    const [setting = ''] = /(?:Server|https)[^§]*/.exec(line) ?? [];
+    const ends = ['a', ':', ': ', ':b', ':B', '\\', "\\'", `'"`];
+    const third = `${'x'.repeat(200)}" y${fakeSecrets.password()}`;
+    const visible: string[] = [];
+    for (const start of ['', '#', ']', '[a, ', ', ', '"'])
+      for (const [n, end] of ends.entries())
+        for (const other of ends) {
+          const last = ends[(n + 3) % ends.length] ?? '';
+          const secrets = [first + end, setting + start + second + other];
+          secrets.push(start + third + last);
+          // A shell ends the text at the quote around it, so the value has the other one.
+          const values = secrets.map((one) =>
+            isJson ? one : one.replaceAll('"', "'"),
+          );
+          let next = 0;
+          const own = line
+            .replace(setting, '')
+            .replace(/§/g, () => write(values[next++] ?? ''));
+          const { text } = redact([own, ...values].join('\nx '));
+          const shown = [first, second, third.slice(-20)];
+          if (shown.some((one) => text.includes(one))) visible.push(own);
+        }
+    expect(visible).toEqual([]);
   });
 
   it('GR-001: a password in two of eight writings is hidden in both', () => {
@@ -425,6 +477,19 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'API_KEY="②" DB_PASSWORD="①:" ./x.sh → API_KEY=¤ DB_PASSWORD=¤',
     'curl -H "Authorization: Bearer ①:" -d "token=②" https://r/a → curl -H "Authorization: Bearer ¤" https://r/a',
     `["PASS='①:' x",{"n":1}] → ["PASS=¤",{"n":1}]`,
+    // Or up to the end of a secret whose name is in the hidden text, and what is between them goes too.
+    '[{"name":"PASS","value":"①:"},{"name":"API_KEY","type":"SecureString","value":"②"},{"name":"MODE","value":"debug"}] → [{"name":"PASS","value":¤},{"name":"MODE","value":"debug"}]',
+    '[{"name": "URL_SECRET", "value": "Server=db;Password=①"}, {"name": "API_KEY", "value": "②"}, {"name": "MODE", "value": "debug"}] → [{"name": "URL_SECRET", "value": ¤}, {"name": "MODE", "value": "debug"}]',
+    `['--password','①:','--api-key','②','--mode','debug'] → ['--password',¤,'--mode','debug']`,
+    'DB_PASSWORD="①:" API_KEY="#②" ./x.sh → DB_PASSWORD=¤ ./x.sh',
+    // The quote that opens inside a value doesn't go on after the one that closes the value.
+    `["PASS=①:","API_KEY=a token='②","MODE=debug"] → ["PASS=¤","MODE=debug"]`,
+    'x -e "TOKEN=①:" -e "PASSWORD=②: " -e "API_KEY=ab" -e "MODE=debug" → x -e "TOKEN=¤" -e "MODE=debug"',
+    // Unless another quote can close the value too.
+    String.raw`[["password", "a token=\"①;"], ["x-api-key", "\"a\"@b\\'"], ["DB_SECRET", "②"]] → [["password", ¤]]`,
+    // A second value that says "no value" stays, in quotes too.
+    '[{"name":"PASS","value":"①:"},{"name":"API_KEY","value":null},{"name":"MODE","value":"debug"}] → [{"name":"PASS","value":¤,"value":null},{"name":"MODE","value":"debug"}]',
+    '["--password","①:","--api-key","undefined","--token","②","x"] → ["--password",¤--api-key","undefined","--token",¤,"x"]',
   ])('GR-001: where a value ends on its own line: %s', (example) => {
     const [line = '', shown] = example
       .replaceAll('①', first)
@@ -697,7 +762,21 @@ describe('redact: a value hidden once is hidden on every line', () => {
       .replaceAll('②', () => fakeSecrets.awsAccessKey());
     // In 50 MB, that is 75% of the limit.
     const count = countTo(15 * log.length);
-    const values = valuesOf(log, hideSecrets(log).places, count);
+    const values = valuesOf(log, hideSecrets(log, count).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
+  });
+
+  it.each([
+    'pass="①:" pass="#②"',
+    '["--password","①:","--api-key","②"]',
+    '{"password":"①:","Authorization":"Bearer ②"}',
+    '[{"name": "DB_URL", "value": "Password=①"}, {"name": "API_KEY", "value": "②"}]',
+  ])('GR-003: 20 MB of lines with %s get an answer', (line) => {
+    const log = `${line}\n`
+      .repeat(1_000)
+      .replace(/[①②]/g, () => fakeSecrets.password().slice(-8));
+    const count = countTo((1_000_000_000 / (20 * 1024 * 1024)) * log.length);
+    const values = valuesOf(log, hideSecrets(log, count).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });
 
@@ -708,7 +787,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     });
     const log = `\\u0061\n${lines.join('')}`;
     const count = countTo(22 * log.length);
-    const values = valuesOf(log, hideSecrets(log).places, count);
+    const values = valuesOf(log, hideSecrets(log, count).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });
 
@@ -719,7 +798,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['a long text', `pass="a" "TOKEN=${', '.repeat(15_000)}\\"]|"`.repeat(3)],
   ])('GR-003: a password with a colon, many times in %s', (_, log) => {
     const count = countTo(20 * log.length);
-    const values = valuesOf(log, hideSecrets(log).places, count);
+    const values = valuesOf(log, hideSecrets(log, count).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });
 

@@ -85,6 +85,8 @@ What changed for people who use this project, newest first. The format follows
   credential that starts with an escape in a list, as in `{"Authorization":["Bearer \/value"]}`.
 - Redaction hides a value on every line also when it ends in a backslash or a colon and other text
   follows its closing quote, as in `{"password":"value:","user":"bob"}`.
+- Redaction hides a second secret also when the text hidden for the first one covers its name, as in
+  `["--password","value:","--token","value"]`, on its own line and on the others.
 
 ### Fixed
 

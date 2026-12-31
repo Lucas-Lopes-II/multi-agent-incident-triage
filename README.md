@@ -195,6 +195,8 @@ is incomplete:
 - a secret next to other text with only an invisible character or a color code between them, because
   removing it joins the two into one word;
 - a value before its name (`{"value":"value","name":"DB_PASSWORD"}`);
+- a value in separate fields with more than 100 characters between the two
+  (`{"name":"API_KEY","description":"<long text>","value":"value"}`);
 - the rest of an unquoted value with spaces, after its first word;
 - SQL (`PASSWORD 'value'`) and XML tags (`<password>value</password>`);
 - short flags and flags with one dash, such as `curl -u user:value` and `-p value`;
@@ -256,6 +258,8 @@ It stays visible on the other lines when it:
   follows a value, such as a letter (`PASS='value:'x`), or with more than about 1,000 characters before the
   quote, or came after such a value in the same list or object and has a bracket or a quote in it
   (`["value\\","va]lue"]`);
+- was in a mask command after a value with such an end on the same line, and has such an end too or
+  no quotes around it (`--token "value:"; echo ::add-mask::value`);
 - was in a private key that is cut off, that is on one line with nothing between its base64 lines, or
   whose every line is in a JSON object of its own.
 
