@@ -305,7 +305,9 @@ attack. The README's limitations section will say so.
     bracket or a quote in it, after an item that ends in `\` or `:`, a value with a written `\uXXXX`
     or color code that is written another way there, the items after words in brackets
     (`tokens: [Error: boom, 'value']`), a value that starts with a quote and then `&`, `,` or `;`,
-    and the password after a known token in a URL.
+    and the password after a known token in a URL;
+  - added on 2026-12-31: a value in separate fields with more than 100 characters between the two
+    (`{"name":"API_KEY","description":"<long text>","value":"value"}`).
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
