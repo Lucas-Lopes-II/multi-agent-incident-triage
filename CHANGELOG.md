@@ -83,6 +83,8 @@ What changed for people who use this project, newest first. The format follows
 - Redaction hides a value on every line also when one of them writes it with JSON escapes, such as
   `\u0026` for `&`, and in JSON inside JSON. This includes the lines of a private key. It also finds a
   credential that starts with an escape in a list, as in `{"Authorization":["Bearer \/value"]}`.
+- Redaction hides a value on every line also when it ends in a backslash or a colon and other text
+  follows its closing quote, as in `{"password":"value:","user":"bob"}`.
 
 ### Fixed
 

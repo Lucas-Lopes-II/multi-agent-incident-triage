@@ -8,11 +8,12 @@ import {
   QUOTE,
   SECRET_NAME_OR_PASS,
   SECRET_PATTERNS,
+  unclearEndsOf,
 } from './patterns.ts';
 import { readEscapes } from './read-escapes.ts';
 
-/** A place that a pattern hid, whether a quote opened before the value, and if the hidden text is just that. */
-export type HiddenPlace = Place & { quoted: boolean; isOwn: boolean };
+/** A place that a pattern hid, the quote that opened before the value, and if the hidden text is just that. */
+export type HiddenPlace = Place & { quote: string | undefined; isOwn: boolean };
 type Log = { text: string; count: Count };
 
 /** What each form costs in the limit of work, because it takes time and memory before the search. */
@@ -33,11 +34,15 @@ const STEPS_PER_CHARACTER = 10;
 /** Inside a longer quote that never closes, only the first such quote has its secrets searched. */
 const MAX_OPEN_QUOTE = 10_000;
 
+/** No password is longer, and to count a longer text for each quote that can close it takes too long. */
+const MAX_PASSWORD = 1_000;
+
 /** Shorter values are also common words of a log, so they stay hidden only where a pattern finds them. */
 const MIN_LENGTH = 8;
 
 const OPENING_QUOTE = `(?:[$b]?${QUOTE})?`;
 const FIRST_QUOTE = new RegExp(`^${OPENING_QUOTE}`, 'i');
+const OWN_QUOTE = new RegExp(`^[$b]?(${QUOTE})`, 'i');
 // No repeat without a limit here or in SIMPLE_VALUE: over megabytes, that fills V8's stack.
 const BEFORE_VALUE = new RegExp(
   `^${OPENING_QUOTE}(?:(?:bearer|basic|token)[ \\t]+){0,2}${OPENING_QUOTE}`,
@@ -60,6 +65,8 @@ const MAX_ESCAPED_NAME = 1_000;
 
 // The first word ends in ":", as in "refresh token: Error: connect ECONNREFUSED", and not in a list.
 const PHRASE = /^(?![{[(]\S*["'\\,{[(\])}])\S*:\s/;
+// No text after the first word, as in "Authorization: Bearer value: ", so it is no phrase.
+const WORD_AND_COLON = new RegExp(String.raw`^\S+:\s+b?${QUOTE}$`, 'i');
 // Some words in brackets with no quote or comma, as in Terraform's "(known after apply)".
 const PHRASE_IN_BRACKETS =
   /^[{[(](?=[^\])}]*[\])}])(?![^\])}]*(?:["',]|\\u002[27]))\s*(?!\{|[[(]\s)[^\s\])}]+\s+[^\s\])}][^\])}]*[\])}]/i;
@@ -156,7 +163,7 @@ export function valuesOf(
       // A header can be its own credential, which counts only once.
       if (before?.start === start && before.end === end) continue;
       before = part;
-      const { kind, quoted } = place;
+      const { kind, quote } = place;
       // Someone declared the whole text after ::add-mask:: a secret, and not each part of it.
       const isWhole = start === place.start;
       if (TOKEN.test(kind)) count(STEPS_PER_FORM);
@@ -164,7 +171,7 @@ export function valuesOf(
       else if (included > 0) included -= 1;
       else count(STEPS_PER_PART);
       addForms(text, { start, end, kind }, isWhole, values, count);
-      if (isWhole && kind === 'masked-value' && !quoted) continue;
+      if (isWhole && kind === 'masked-value' && !quote) continue;
       // The value can end earlier: at "&", or at the first "@" of a URL.
       const hidden = text.slice(start, end);
       const toHost = part.kind === 'url-password' ? hidden.indexOf('@') : -1;
@@ -206,6 +213,7 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
       // The items of a list inside a text are enough, without the list.
       const isList =
         kind === 'secret-variable' &&
+        LIST.test(log.text.slice(match.start, match.end)) &&
         values.some(({ start }) => start !== match.start);
       for (const value of values)
         if (!isList || value !== match) parts.push(value);
@@ -218,6 +226,23 @@ function partsOf(log: Log, place: HiddenPlace): Place[] {
 function valuesIn(log: Log, place: HiddenPlace): Place[] {
   const hidden = log.text.slice(place.start, place.end);
   if (isOneValue(hidden)) return [place];
+  const values = valuesUpTo(log, place, hidden);
+  if (!place.quote) return values;
+  // The value can have quotes of its own after the first one, as in "API_KEY='value:' ./deploy.sh".
+  const own = OWN_QUOTE.exec(hidden)?.[1] ?? place.quote;
+  for (const quote of new Set([place.quote, own]))
+    for (const length of unclearEndsOf(hidden, quote)) {
+      if (length > MAX_PASSWORD) continue;
+      log.count(STEPS_PER_MATCH);
+      const cut = { ...place, end: place.start + length };
+      const text = hidden.slice(0, length);
+      for (const value of valuesUpTo(log, cut, text)) values.push(value);
+    }
+  return values;
+}
+
+/** The values of a hidden text that ends where its place does. */
+function valuesUpTo(log: Log, place: HiddenPlace, hidden: string): Place[] {
   const values = valuesInPart(log, place);
   if (LIST.test(hidden))
     return values.concat(values.flatMap((one) => firstLineOf(log, one) ?? []));
@@ -225,7 +250,8 @@ function valuesIn(log: Log, place: HiddenPlace): Place[] {
   // When each value ends before the break already, as the first word of a text does, it cuts nothing.
   const isCut = ({ end }: Place) => end > (line?.end ?? end);
   if (!line || (values.length && !values.some(isCut))) return values;
-  return values.concat(valuesIn(log, line));
+  const text = hidden.slice(0, line.end - line.start);
+  return values.concat(isOneValue(text) ? line : valuesUpTo(log, line, text));
 }
 
 /**
@@ -268,15 +294,15 @@ function* matchesIn(log: Log, place: Place, regex: RegExp) {
   regex.lastIndex = 0;
   let found = nextSecret(regex, part);
   for (; found; found = nextSecret(regex, part)) {
-    const { quoted } = found;
+    const { quote } = found;
     const length = found.end - found.start;
     const end = start + found.end;
     const readAgain = Math.max(0, Math.min(read, end) - (end - length));
     // The end of a value without quotes takes a search of its own.
-    const searched = quoted || isKey ? 0 : length;
+    const searched = quote || isKey ? 0 : length;
     log.count(steps + STEPS_PER_CHARACTER * (readAgain + searched));
     // Quotes that never close end at the same place, and each one is read up to there.
-    const isOpen = quoted && end === read && length > MAX_OPEN_QUOTE;
+    const isOpen = quote && end === read && length > MAX_OPEN_QUOTE;
     read = Math.max(read, end);
     if (length >= MIN_LENGTH)
       yield { ...found, start: end - length, end, kind };
@@ -295,10 +321,10 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   const before = BEFORE_VALUE.exec(hidden)?.[0].length ?? 0;
   const value = hidden.slice(before);
   const start = place.start + before;
-  if (!place.quoted && isPhrase(value)) return [];
+  if (!place.quote && isPhrase(value)) return [];
   const items = itemsOf(log, { ...place, start });
   // The quote can also open before the name, as in "token=value was refused".
-  const inQuotes = place.quoted && startsWithQuote(hidden);
+  const inQuotes = place.quote && startsWithQuote(hidden);
   // Or before a value with quotes of its own, as in "API_KEY='value' ./deploy.sh".
   // `isOwn` only saves time: such a hidden text is all one value, so this would find nothing in it.
   const own = FIRST_VALUE.exec(inQuotes && !place.isOwn ? hidden : '')?.[0];
@@ -308,7 +334,7 @@ function variableOf(log: Log, place: HiddenPlace): Place[] {
   const isObject = /^[{[(]\S*["',:=]/.test(value);
   if (inQuotes || !/\s/.test(value) || isObject || isPhrase(value))
     return [place, ...items];
-  const whole = place.quoted ? [place] : [];
+  const whole = place.quote ? [place] : [];
   if (NAME_FIRST.test(value)) return [...whole, ...items];
   const word = FIRST_WORD.exec(value)?.[0] ?? '';
   return [...whole, { ...place, end: start + word.length }, ...items];
@@ -343,7 +369,7 @@ function itemsOf({ text, count }: Log, place: Place): Place[] {
 }
 
 /** A header is hidden with all that comes after its credential, so the credential counts alone too. */
-function credentialsOf(log: Log, place: Place): Place[] {
+function credentialsOf(log: Log, place: HiddenPlace): Place[] {
   const field = VALUE_FIELD.exec(log.text.slice(place.start, place.end));
   const start = place.start + (field?.[0].length ?? 0);
   const hidden = log.text.slice(start, place.end);
@@ -352,7 +378,8 @@ function credentialsOf(log: Log, place: Place): Place[] {
   const written = visible + hidden;
   const inBrackets = written.startsWith('[');
   const [, firstItem = ''] = /^\[\s*(?!b?["'\\])([^\]]*)/.exec(written) ?? [];
-  if (isPhrase(inBrackets ? firstItem : hidden)) return [];
+  const isWord = place.quote && WORD_AND_COLON.test(hidden);
+  if (!isWord && isPhrase(inBrackets ? firstItem : hidden)) return [];
   // Without quotes, the commas are between the pairs of one credential.
   const isList = inBrackets && (/["'\\]/.test(visible) || !PAIRS.test(written));
   const all = { ...place, start: start - visible.length };

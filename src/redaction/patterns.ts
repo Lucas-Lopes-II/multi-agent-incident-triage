@@ -131,6 +131,9 @@ const NOT_A_MISSING_NAME =
   String.raw`(?!(?<=:[ ])${QUOTE}?${VARIABLE_NAME}${QUOTE}?[ ](?:(?:is|was|are)[ ])?${MISSING})`;
 const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=${MISSING}[^\r\n:="']{0,80}:[ ][^\r\n:=]{0,400})${QUOTE}${VARIABLE_NAME}${QUOTE})`;
 
+// Before a quote that can close the value or belong to it: a backslash, \', '" or a colon.
+const UNCLEAR_BEFORE = String.raw`\\|\\'|'\\*"|:[ \t]{0,3}b?`;
+
 // The quote that closes a value is not an escaped one, nor one right after ": ", which opens another
 // value. It has none of these after it:
 // - a letter, a digit or another quoted text, which the shell joins to the value, unless it is part
@@ -139,7 +142,7 @@ const NOT_A_MISSING_NAME_IN_A_LIST = String.raw`(?!(?<=${MISSING}[^\r\n:="']{0,8
 // - the rest of '\'' or '"'"', which is how the shell and Python write a quote inside a value. The
 //   escaped forms end in 7, the last digit of \u0027.
 const CLOSING_QUOTE =
-  String.raw`(?<!\\|\\'|'\\*"|:[ \t]{0,3}b?|\k<quote>\\+\k<quote>(?<=7)|\k<quote>${DOUBLE_QUOTE}(?=\\+u0027(?:${DOUBLE_QUOTE}\\+u0027|[^\s\\"',;:)\]}&|]))|(?:\k<quote>${DOUBLE_QUOTE}){2}(?=\\+u0027))\k<quote>` +
+  String.raw`(?<!${UNCLEAR_BEFORE}|\k<quote>\\+\k<quote>(?<=7)|\k<quote>${DOUBLE_QUOTE}(?=\\+u0027(?:${DOUBLE_QUOTE}\\+u0027|[^\s\\"',;:)\]}&|]))|(?:\k<quote>${DOUBLE_QUOTE}){2}(?=\\+u0027))\k<quote>` +
   String.raw`(?!(?!\\*${WRITTEN_ESCAPE})\\*["']?[a-z0-9]|${ESCAPED_QUOTE}[a-z0-9]|[ \t]*${ASSIGNS_OR_ARROW}[ \t]*b?${QUOTE}` +
   String.raw`|\\+''|\\+\k<quote>\k<quote>(?<=7)|${DOUBLE_QUOTE}(?:'|\k<quote>(?<=7))${DOUBLE_QUOTE})`;
 
@@ -462,8 +465,7 @@ export function nextSecret(regex: RegExp, text: string) {
     if (at > 0) regex.lastIndex = start + at;
   }
   const isOwn = own !== undefined;
-  const quoted = isOwn || quote !== undefined;
-  return { start, end: regex.lastIndex, quoted, isOwn };
+  return { start, end: regex.lastIndex, quote: own ?? quote, isOwn };
 }
 
 /**
@@ -533,4 +535,43 @@ function depthOf(backslashes: number, escaped: boolean): number {
   if (!escaped) return lowestBit(backslashes + 1);
   const later = lowestBit(backslashes);
   return later + lowestBit((backslashes >> later) + 1);
+}
+
+const UNCLEAR_START = new RegExp(`(?<=${UNCLEAR_BEFORE})`, 'iy');
+// The end of the text is left out, because the whole hidden text counts already.
+const AFTER_CLOSING = new RegExp(
+  String.raw`[\s)\]},;.:&|>\x60]|${QUOTE}|${SLASH}>|\\+(?:[nrt]|u00(?:0[ad9]|26|3e))`,
+  'iy',
+);
+
+/**
+ * Where a hidden text can end before its last character: after each quote that can close it or belong
+ * to it. The first one that is as escaped as the opening quote is the last one. Of the others, only
+ * the first counts: where \" can't close the text, it is an escape, and so are the ones after it.
+ */
+export function unclearEndsOf(hidden: string, quote: string): number[] {
+  const ends: number[] = [];
+  const depth = depthOfQuote(quote, quote.length);
+  let isFirstOther = true;
+  let end = 0;
+  for (;;) {
+    const start = hidden.indexOf(quote, end);
+    if (start === -1) return ends;
+    end = start + quote.length;
+    const isSame = depthOfQuote(hidden, end) === depth;
+    if (!isSame && !isFirstOther) continue;
+    isFirstOther &&= isSame;
+    if (!isAt(UNCLEAR_START, hidden, start)) continue;
+    if (!isAt(AFTER_CLOSING, hidden, end)) continue;
+    ends.push(end);
+    if (isSame) return ends;
+  }
+}
+
+function depthOfQuote(text: string, end: number): number {
+  const isEscaped = /\d/.test(text.charAt(end - 1));
+  const last = end - (isEscaped ? 'u0022' : '"').length;
+  let first = last;
+  while (text[first - 1] === '\\') first -= 1;
+  return depthOf(last - first, isEscaped);
 }

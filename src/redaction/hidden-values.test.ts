@@ -302,6 +302,65 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{"m":"tokens: [\u000a①\u000Dq=\u0022②\u0022]"} | -p «①» | q=«②»`,
   ])('GR-001: a value that is read the same: %s', expectOtherLines);
 
+  it.each([
+    // After a backslash, a colon, ":b", "\'" or "'\"", a quote can close the value or belong to it.
+    String.raw`{"password":"①\\","user":"bob"} | «①»\ x | bob is here`,
+    '{"password":"①:","user":"bob"} | «①:» x',
+    '{"password":"①: ","user":"bob"} | «①: »x',
+    String.raw`{\"password\":\"① :b\",\"user\":\"bob\"} | «① :b» x`,
+    '{"password":"①:B","user":"bob"} | «①:B» x',
+    String.raw`{"password":"①!\\'","user":"bob"} | «①!»\' x`,
+    String.raw`{"password":"①\"a'\"","user":"bob"} | «①"a»'" x`,
+    String.raw`{\u0022password\u0022:\u0022①\\\\\u0022,\u0022user\u0022:1} | «①» x`,
+    String.raw`DB_PASSWORD='①\' ./deploy.sh | «①»\ x | ./deploy.sh`,
+    String.raw`DB_PASSWORD='①!\'' ./deploy.sh | «①!»\' x`,
+    // In an option, a header, a masked value, and with the quote before the name.
+    '{"cmd":"run --password \'①:\'","level":"info"} | «①:» x',
+    'curl -H "Authorization: Bearer ab, ①:" https://r/a | «ab, ①:» x | https://r/a',
+    '{"Authorization":"ApiKey ab,①:","n":1} | «ab,①:» x',
+    '{"Authorization":"Bearer ①: ","n":1} | «①: »x',
+    'echo "::add-mask::①:"; npm test | «①:» x | ; npm test',
+    `["PASS='①:' x",{"n":1}] | «①:» x`,
+    '["API_KEY=①:","x"] | «①:» x',
+    `'DB_PASSWORD="①:' x | «①:» y`,
+    String.raw`{"cmd":"API_KEY=\"①:\" ./x.sh","n":1} | «①:» x | ./x.sh is here`,
+    // The one that is as escaped as the opening quote closes the value, and also the first one.
+    String.raw`{"password":"①\", ②\\","user":"bob"} | «①» x | «①", ②» x`,
+    `{"password":"①:', ②:","user":"bob"} | «①:', ②:» x | ①`,
+    // One in an error message, and those after it, don't.
+    String.raw`{"token":"InvalidTokenError: \"db\" is down"} | InvalidTokenError: «"db"» is up`,
+    String.raw`{"token":"InvalidTokenError: \"/run/db\" is down"} | InvalidTokenError: «"/run/db"» is up`,
+    String.raw`{\u0022token\u0022:\u0022DbError: \\\u0022db\\\u0022 is down\u0022} | DbError: "db" is up`,
+    'password="ConnectError" = "x y" | ConnectError: x',
+    'Authorization: ConnectionError: " | ConnectionError: x',
+    '{"token":"InvalidTokenError:","n":1} | got «InvalidTokenError:»',
+    // Another secret of the line is still hidden, before such a value or after it.
+    '{"password":"①:","api_key":"②","n":1} | «①:» x | -p «②» x',
+    '["PASS=①:","API_KEY=②","x"] | «①:» x | -p «②» x',
+    'API_KEY="②" DB_PASSWORD="①:" ./x.sh | «①:» x | -p «②» x | ./x.sh is here',
+    String.raw`DB_PASSWORD='①\' API_KEY='②' ./x.sh | «①»\ x | -p «②» x | ./x.sh is here`,
+    // A shorter end doesn't make a list of the whole value.
+    String.raw`{"credentials":[{"name":"Authorization","value":"①: \",②"}]} | «①: ",②» x`,
+    // What is not a secret stays.
+    'DB_PASSWORD="postgres:" ./x.sh | role postgres',
+    String.raw`DB_PASSWORD='postgres\' ./x.sh | role postgres\ x`,
+    '{"password":"undefined:","user":"bob"} | undefined is not a function',
+    String.raw`{"password":"NPM_TOKEN\\","user":"bob"} | NPM_TOKEN\ is not set`,
+    'DB_PASSWORD="$NPM_TOKEN:" ./x.sh | -p $NPM_TOKEN',
+    // The value has at least 8 characters, with the colon and without the backslash.
+    '{"password":"abcd1ef:","user":"bob"} | «abcd1ef:» x',
+    '{"password":"abcd1e:","user":"bob"} | abcd1e: x',
+    String.raw`{"password":"abcd1efg\\","user":"bob"} | «abcd1efg»\ x`,
+    String.raw`{"password":"abcd1ef\\","user":"bob"} | abcd1ef\ x`,
+  ])('GR-001: a quote that can close the value: %s', expectOtherLines);
+
+  it.each([
+    ...Array.from(` "'\`)]}>,;.:&|`),
+    ...['/>', '\\/>', '\\u0022', '\\u0026', '\\u003e', '\\n', '\\\\u000A'],
+  ])('GR-001: a quote before %s can close the value', (after) => {
+    expectOtherLines(`'token=Error: a&①:'${after}x y | «Error: a&①:» y`);
+  });
+
   it('GR-001: a password in two of eight writings is hidden in both', () => {
     const json = (text: string) => JSON.stringify(text).slice(1, -1);
     const hex = (c: string) => `\\u00${c.charCodeAt(0).toString(16)}`;
@@ -360,6 +419,12 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{\"Authorization\":[\"Bearer \"],\"a\":1} → {\"Authorization\":[\"Bearer \"],\"a\":1}`,
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
+    // And after a quote that can belong to it, up to one that closes it or to the end of the line.
+    '{"password":"①:","api_key":"②","n":1} → {"password":¤,"n":1}',
+    String.raw`DB_PASSWORD='①\' API_KEY='②' ./x.sh → DB_PASSWORD=¤ ./x.sh`,
+    'API_KEY="②" DB_PASSWORD="①:" ./x.sh → API_KEY=¤ DB_PASSWORD=¤',
+    'curl -H "Authorization: Bearer ①:" -d "token=②" https://r/a → curl -H "Authorization: Bearer ¤" https://r/a',
+    `["PASS='①:' x",{"n":1}] → ["PASS=¤",{"n":1}]`,
   ])('GR-001: where a value ends on its own line: %s', (example) => {
     const [line = '', shown] = example
       .replaceAll('①', first)
@@ -407,6 +472,18 @@ describe('redact: a value hidden once is hidden on every line', () => {
       ].join('\n'),
       counts: { 'masked-value': 3, 'secret-variable': 3 },
     });
+  });
+
+  it.each([
+    ['DB_PASSWORD="①:" ./x.sh', 'secret-variable'],
+    ['{"Authorization":"ApiKey ab,①:","n":1}', 'authorization-header'],
+    ['echo "::add-mask::①:"; npm test', 'masked-value'],
+  ])('GR-001: each copy counts once, with the kind of %s', (example, kind) => {
+    const line = example.replace('①', first);
+    const { text, counts } = redact(`${line}\nx ab,${first}: y\nab,${first}:`);
+    const [, ...copies] = text.replaceAll('ab,', '').split('\n');
+    expect(copies).toEqual([`x [REDACTED:${kind}] y`, `[REDACTED:${kind}]`]);
+    expect(counts).toEqual({ [kind]: 3 });
   });
 
   it('GR-001: a copy in JSON escapes gets one marker of the first kind, counted once', () => {
@@ -528,6 +605,11 @@ describe('redact: a value hidden once is hidden on every line', () => {
     // Two parts of a text can have the same form.
     expect(formsOf(String.raw`pass=ab${first}&x\n`)).toHaveLength(3);
     expect(formsOf(String.raw`Authorization: ab${first}!\n`)).toHaveLength(2);
+    // It can end at the first of these quotes, and at the end.
+    expect(formsOf(`pass="${first}:" x:" y:" z:"!`)).toHaveLength(2);
+    // A longer text than any password ends only once.
+    expect(formsOf(`pass="${'x1'.repeat(450)}:" y`)).toHaveLength(2);
+    expect(formsOf(`pass="${'x1'.repeat(550)}:" y`)).toHaveLength(1);
     // Backslashes alone are no item.
     expect(formsOf(`tokens: [${run}, ${run} , abcdefg1]`)).toHaveLength(3);
     // A list in another one counts by its items only, or its copies cost too much to search.
@@ -546,6 +628,7 @@ describe('redact: a value hidden once is hidden on every line', () => {
     ['forms of a value', `password="Bearer ${first})"\n`.repeat(10), 4_500],
     ['tokens', `${fakeSecrets.awsAccessKey()}\n`.repeat(100), 4_000],
     ['values before &', 'pass=abcdefg1&\n'.repeat(100), 44_000],
+    ['values before a quote', 'pass="abc:" x\n'.repeat(100), 36_000],
     ['simple values', `password=${first},\n`.repeat(10), 3_500],
     ['hidden texts', 'pass: ab: c d e f\n'.repeat(100), 3_000],
     ['matches', `token: Error: ${'pass=x '.repeat(1_000)}`, 15_000],
@@ -625,6 +708,17 @@ describe('redact: a value hidden once is hidden on every line', () => {
     });
     const log = `\\u0061\n${lines.join('')}`;
     const count = countTo(22 * log.length);
+    const values = valuesOf(log, hideSecrets(log).places, count);
+    expect(() => findValues(log, values, count)).not.toThrow();
+  });
+
+  it.each([
+    ['an open quote', `{"password":"${`${first}:" `.repeat(5_000)}`],
+    ['objects', JSON.stringify(Array(5_000).fill({ password: `${first}:` }))],
+    // Its copies are not compared at each quote that can close it.
+    ['a long text', `pass="a" "TOKEN=${', '.repeat(15_000)}\\"]|"`.repeat(3)],
+  ])('GR-003: a password with a colon, many times in %s', (_, log) => {
+    const count = countTo(20 * log.length);
     const values = valuesOf(log, hideSecrets(log).places, count);
     expect(() => findValues(log, values, count)).not.toThrow();
   });
