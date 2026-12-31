@@ -334,6 +334,22 @@ describe('redact: a value hidden once is hidden on every line', () => {
     'password="ConnectError" = "x y" | ConnectError: x',
     'Authorization: ConnectionError: " | ConnectionError: x',
     '{"token":"InvalidTokenError:","n":1} | got «InvalidTokenError:»',
+    // Another secret of the line is still hidden, before such a value or after it.
+    '{"password":"①:","api_key":"②","n":1} | «①:» x | -p «②» x',
+    '["PASS=①:","API_KEY=②","x"] | «①:» x | -p «②» x',
+    'API_KEY="②" DB_PASSWORD="①:" ./x.sh | «①:» x | -p «②» x | ./x.sh is here',
+    String.raw`DB_PASSWORD='①\' API_KEY='②' ./x.sh | «①»\ x | -p «②» x | ./x.sh is here`,
+    // What is not a secret stays.
+    'DB_PASSWORD="postgres:" ./x.sh | role postgres',
+    String.raw`DB_PASSWORD='postgres\' ./x.sh | role postgres\ x`,
+    '{"password":"undefined:","user":"bob"} | undefined is not a function',
+    String.raw`{"password":"NPM_TOKEN\\","user":"bob"} | NPM_TOKEN\ is not set`,
+    'DB_PASSWORD="$NPM_TOKEN:" ./x.sh | -p $NPM_TOKEN',
+    // The value has at least 8 characters, with the colon and without the backslash.
+    '{"password":"abcd1ef:","user":"bob"} | «abcd1ef:» x',
+    '{"password":"abcd1e:","user":"bob"} | abcd1e: x',
+    String.raw`{"password":"abcd1efg\\","user":"bob"} | «abcd1efg»\ x`,
+    String.raw`{"password":"abcd1ef\\","user":"bob"} | abcd1ef\ x`,
   ])('GR-001: a quote that can close the value: %s', expectOtherLines);
 
   it.each([
@@ -401,6 +417,12 @@ describe('redact: a value hidden once is hidden on every line', () => {
     String.raw`{\"Authorization\":[\"Bearer \"],\"a\":1} → {\"Authorization\":[\"Bearer \"],\"a\":1}`,
     // On its own line, a value goes on after a written line break.
     String.raw`{"log":"token=①\nDone","n":1} → {"log":"token=¤","n":1}`,
+    // And after a quote that can belong to it, up to one that closes it or to the end of the line.
+    '{"password":"①:","api_key":"②","n":1} → {"password":¤,"n":1}',
+    String.raw`DB_PASSWORD='①\' API_KEY='②' ./x.sh → DB_PASSWORD=¤ ./x.sh`,
+    'API_KEY="②" DB_PASSWORD="①:" ./x.sh → API_KEY=¤ DB_PASSWORD=¤',
+    'curl -H "Authorization: Bearer ①:" -d "token=②" https://r/a → curl -H "Authorization: Bearer ¤" https://r/a',
+    `["PASS='①:' x",{"n":1}] → ["PASS=¤",{"n":1}]`,
   ])('GR-001: where a value ends on its own line: %s', (example) => {
     const [line = '', shown] = example
       .replaceAll('①', first)
@@ -448,6 +470,18 @@ describe('redact: a value hidden once is hidden on every line', () => {
       ].join('\n'),
       counts: { 'masked-value': 3, 'secret-variable': 3 },
     });
+  });
+
+  it.each([
+    ['DB_PASSWORD="①:" ./x.sh', 'secret-variable'],
+    ['{"Authorization":"ApiKey ab,①:","n":1}', 'authorization-header'],
+    ['echo "::add-mask::①:"; npm test', 'masked-value'],
+  ])('GR-001: each copy counts once, with the kind of %s', (example, kind) => {
+    const line = example.replace('①', first);
+    const { text, counts } = redact(`${line}\nx ab,${first}: y\nab,${first}:`);
+    const [, ...copies] = text.replaceAll('ab,', '').split('\n');
+    expect(copies).toEqual([`x [REDACTED:${kind}] y`, `[REDACTED:${kind}]`]);
+    expect(counts).toEqual({ [kind]: 3 });
   });
 
   it('GR-001: a copy in JSON escapes gets one marker of the first kind, counted once', () => {
