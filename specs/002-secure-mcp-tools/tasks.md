@@ -515,18 +515,6 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     is refused below 40 MB.
   - The README lists the new known misses of this task.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
-- [ ] **T25p · Rare forms of a secret** — `fix(001): hide rare forms of a secret`
-  - The forms that the reviews of T25c, T25d, T25l and T25m left open, and those found before T25o,
-    are hidden, as the plan lists them ("Redaction", "Rare forms"). The words that explain a failure
-    stay visible.
-  - A known token alone after `Authorization:`, or as the user of a URL, is one marker, counted
-    once. The test that held the marker inside a marker changes with it, with the maintainer's OK.
-  - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
-    is refused below 40 MB.
-  - The README lists the new known misses of this task.
-  - If it is expected to pass 400 lines, it becomes two pull requests: `Authorization` headers and
-    URLs, and then settings, masks and lists.
-  - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
 
 ### The first run
 
