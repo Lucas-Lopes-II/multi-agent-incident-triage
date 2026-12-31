@@ -512,8 +512,24 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
     - after a value with a setting of its own, in a list with spaces after its commas, as Python's
       `json.dumps` writes it:
       `[{"name": "DB_URL_SECRET", "value": "Server=db;Password=<value>"}, {"name": "API_KEY", "value": "<second value>"}]`.
+    - The hidden text goes on up to the end of that secret, so a field between the two can disappear,
+      such as `"type":"SecureString"`. What comes after it stays visible, unless it was hidden before
+      T25q, and so does a second value that says "no value", such as `undefined`. _Why:_ in a log
+      written as one line of JSON, hiding the rest of the line can hide the cause of the failure.
+    - Nothing that was hidden before T25q becomes visible: every character on the value's own line, and
+      the values and each part of them on the others. Field names, such as `"name":"API_KEY"`, may
+      appear on the other lines. _Why:_ on its own line, nothing says whether the text after an unclear
+      quote belongs to the password.
     - The search for them counts in the limit of work. _Why:_ without it, a log of 400 KB made to be
       slow took 18.6 s, against 3.1 s before, and the time grew with the size.
+    - For a log under 1 MB, compared with the code before T25q at the same time on the same computer: a
+      log that was refused still is, in at most twice the time; one that used up to half of the limit of
+      work is still answered; and none takes more than 5 s or three times as long, whichever is longer.
+      One that used more than half of the limit can be refused now, and that is a limit, not a bug.
+    - A log with one of T25q's own forms on every line is answered up to 20 MB. _Why not 40 MB:_
+      `["--password","<value>:","--api-key","<second value>"]` would use about 88% of the limit there
+      before T25q, estimated from 5 MB, and its second value is one more to search. The kinds of log
+      that have a size in "The search compares the text itself" keep their 40 MB.
   - **A credential that starts with an escape, in an `Authorization` list,** is hidden on its own line,
     as it is without the list: `{"Authorization":["Bearer \/<value>"]}`. PHP writes `/` as `\/`, and
     .NET writes `+` as `\u002B`.
@@ -574,17 +590,21 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       after an item that ends in such a quote (`{"tokens":["<value>\\","a]<value>"],"n":1}`); a
       value with a written `\uXXXX` or color code that is written another way there; and the items
       after words in a single bracket (`tokens: [Error: boom, '<value>']`).
+  - **Known miss since 2026-12-31,** on every line, run on the code before T25q: a value in separate
+    fields with more than 100 characters between the two
+    (`{"name":"API_KEY","description":"<long text>","value":"<value>"}`).
 - **A log made by hand that is only slow or refused** is a limit that this plan names, not a bug
   (settled on 2026-12-30). These are still bugs: a leak in a realistic case, a process that ends,
   and a log under 1 MB that is refused and that the code before the change answered. `tokens: [ `
   1,946 times, a line of 19 KB, was refused before T25o and is a limit. So is a log with a new short
   value that ends in `:` on every line, because each of them has two ends to search since T25o:
-  `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB. A log that was
-  almost at the limit of work can pass it too: one of 200 KB, found by a random search, used 992 of
-  the 1,000 million steps before T25o and needs 1,022 now. Two logs of 50 MB can pass the 20 seconds:
-  name and value fields whose first value ends in `:` (22.2 s, and 13.2 s before), and `\\" \\"pass=`
-  on one line, which is refused (20.1 s, and 18.7 s before). Each ran once, on a computer that wasn't
-  idle. _Why:_ in T25n, each of four fixes of the speed caused the next problem.
+  `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB, and
+  `["-H","Authorization: <value>:"]` is refused from about 15 MB. A log that was almost at the limit
+  of work can pass it too: one of 200 KB, found by a random search, used 992 of the 1,000 million
+  steps before T25o and needs 1,022 now. Two logs of 50 MB can pass the 20 seconds: name and value
+  fields whose first value ends in `:` (22.2 s, and 13.2 s before), and `\\" \\"pass=` on one line,
+  which is refused (20.1 s, and 18.7 s before). Each ran once, on a computer that wasn't idle.
+  _Why:_ in T25n, each of four fixes of the speed caused the next problem.
 
 ### Results
 
