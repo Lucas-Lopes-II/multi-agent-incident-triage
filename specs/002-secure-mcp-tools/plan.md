@@ -502,6 +502,8 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
       `{"token":"InvalidTokenError: \"db\" is down"}`, a letter comes after it, so the error stays
       visible on the other lines. Accepted: `{"token":"InvalidTokenError:","user":"bob"}` hides it
       there, as `token: "InvalidTokenError:"` already does.
+    - A text of more than about 1,000 characters before such a quote doesn't count alone, so that
+      reading many long texts again stays within the limit of work. A password is shorter than that.
   - **A secret whose name is inside the hidden text of another one, or right after it** (T25q, settled
     on 2026-12-30) is hidden too, on its own line and on the others. The hidden text never ends right
     before the value of such a secret, or inside it. Before T25q, that value is visible:
@@ -579,8 +581,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   value that ends in `:` on every line, because each of them has two ends to search since T25o:
   `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB. A log that was
   almost at the limit of work can pass it too: one of 200 KB, found by a random search, used 992 of
-  the 1,000 million steps before T25o and needs 1,022 now. _Why:_ in T25n, each of four fixes of the
-  speed caused the next problem.
+  the 1,000 million steps before T25o and needs 1,022 now. Two logs of 50 MB can pass the 20 seconds:
+  name and value fields whose first value ends in `:` (22.2 s, and 13.2 s before), and `\\" \\"pass=`
+  on one line, which is refused (20.1 s, and 18.7 s before). Each ran once, on a computer that wasn't
+  idle. _Why:_ in T25n, each of four fixes of the speed caused the next problem.
 
 ### Results
 
