@@ -1,5 +1,6 @@
 import { splitLines } from '../context/select.ts';
-import { countTo, findValues, type Place } from './find-values.ts';
+import { coveredSecrets } from './covered-secrets.ts';
+import { type Count, countTo, findValues, type Place } from './find-values.ts';
 import { type HiddenPlace, valuesOf } from './hidden-values.ts';
 import {
   nextSecret,
@@ -131,8 +132,9 @@ export function redact(text: string): RedactionResult {
     const counts: Partial<Record<SecretKind, number>> = {};
     const original = new StepText();
     original.add(removeHiddenCharacters(text));
-    const hidden = hideSecrets(original.text);
-    const { text: redacted, copies } = hideCopies(original.text, hidden);
+    const count = countTo();
+    const hidden = hideSecrets(original.text, count);
+    const { text: redacted, copies } = hideCopies(original.text, hidden, count);
     for (const { kind } of [...hidden.places, ...copies]) {
       counts[kind] = (counts[kind] ?? 0) + 1;
     }
@@ -162,6 +164,8 @@ export type HiddenSecrets = {
   text: string;
   /** Where each secret was in the original text, also one that is inside a longer one. */
   places: readonly HiddenPlace[];
+  /** Where a hidden text must go on, up to the end of a secret whose name is in it. `text` doesn't yet. */
+  covered: readonly Place[];
   /** What changed in the original text, in order. */
   replacements: readonly Replacement[];
 };
@@ -170,12 +174,16 @@ export type HiddenSecrets = {
  * Replaces every secret of a text without hidden characters, and says where it was. Only `redact`
  * may call it: the places show where the secrets are.
  */
-export function hideSecrets(text: string): HiddenSecrets {
-  return SECRET_PATTERNS.reduce(replaceSecrets, {
+export function hideSecrets(text: string, count = countTo()): HiddenSecrets {
+  const found = SECRET_PATTERNS.reduce<HiddenSecrets>(replaceSecrets, {
     text,
     places: [],
+    covered: [],
     replacements: [],
   });
+  const { places, replacements } = found;
+  const { covered, hidden } = coveredSecrets(text, places, replacements, count);
+  return { ...found, places: places.concat(covered), covered: hidden };
 }
 
 function replaceSecrets(
@@ -245,6 +253,7 @@ function replaceSecrets(
   return {
     text: output.text,
     places: before.places.concat(added),
+    covered: before.covered,
     replacements: replacements.concat(before.replacements.slice(next)),
   };
 }
@@ -260,11 +269,12 @@ const NEVER_CHANGED =
  */
 function hideCopies(
   text: string,
-  { text: shownBefore, places, replacements }: HiddenSecrets,
+  { text: shownBefore, places, covered, replacements }: HiddenSecrets,
+  count: Count,
 ): { text: string; copies: readonly Place[] } {
-  const count = countTo();
   const values = valuesOf(text, places, count);
-  if (values.length === 0) return { text: shownBefore, copies: [] };
+  if (values.length + covered.length === 0)
+    return { text: shownBefore, copies: [] };
 
   // No value has a line break in it, so one stands for each character that stays.
   const canChange = text.replace(NEVER_CHANGED, ({ length }) =>
@@ -278,6 +288,7 @@ function hideCopies(
       return { ...place, start, end: start + part.length };
     });
   });
+  const hidden = found.concat(covered).sort((a, b) => a.start - b.start);
   const copies: Place[] = [];
   const output = new StepText();
   let copied = 0;
@@ -289,7 +300,7 @@ function hideCopies(
   let next = 0;
   // Not written yet, because the next place can touch it.
   let last: Replacement | undefined;
-  for (const place of found) {
+  for (const place of hidden) {
     const touched: Replacement[] = [];
     const pass = (earlier: Replacement) => {
       if (earlier.end > place.start) touched.push(earlier);
@@ -308,8 +319,15 @@ function hideCopies(
     const end = Math.max(place.end, touched.at(-1)?.end ?? 0);
     if (first?.start === start && first.end === end) last = first;
     else {
-      const shown = markLines(text.slice(start, end), kind);
-      last = { start, end, kind, shown };
+      // Only when it is written, because many places can grow into one that is as long as the log.
+      last = {
+        start,
+        end,
+        kind,
+        get shown() {
+          return markLines(text.slice(start, end), kind);
+        },
+      };
     }
   }
 

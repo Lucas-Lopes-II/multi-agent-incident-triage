@@ -465,7 +465,8 @@ export function nextSecret(regex: RegExp, text: string) {
     if (at > 0) regex.lastIndex = start + at;
   }
   const isOwn = own !== undefined;
-  return { start, end: regex.lastIndex, quote: own ?? quote, isOwn };
+  const { index } = match;
+  return { index, start, end: regex.lastIndex, quote: own ?? quote, isOwn };
 }
 
 /**
@@ -539,7 +540,7 @@ function depthOf(backslashes: number, escaped: boolean): number {
 
 const UNCLEAR_START = new RegExp(`(?<=${UNCLEAR_BEFORE})`, 'iy');
 // The end of the text is left out, because the whole hidden text counts already.
-const AFTER_CLOSING = new RegExp(
+export const AFTER_CLOSING = new RegExp(
   String.raw`[\s)\]},;.:&|>\x60]|${QUOTE}|${SLASH}>|\\+(?:[nrt]|u00(?:0[ad9]|26|3e))`,
   'iy',
 );

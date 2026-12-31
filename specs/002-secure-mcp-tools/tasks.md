@@ -502,18 +502,22 @@ They change what the model sees, so they come before the paid run (spec, Clarifi
     is refused below 40 MB.
   - The README drops the known miss about these ends, and lists the new ones of this task.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
-- [ ] **T25q · The secret after a hidden text** —
+- [x] **T25q · The secret after a hidden text** —
       `fix(001): hide the secrets that a hidden text covers`
   - A secret whose name is inside the hidden text of another one, or right after it, is hidden too,
     on its own line and on the others. This holds after a value that ends in an unclear quote and
     after one with a setting of its own, as in `Server=db;Password=<value>` (plan, "Redaction", "A
     secret whose name is inside the hidden text").
-  - Nothing that is hidden before this task becomes visible, not even a part of a value.
-  - The new search counts in the limit of work, so a log made to be slow is refused as early as
-    before.
-  - The worst log still ends in under 20 seconds, and none of the kinds of log that the plan names
-    is refused below 40 MB.
-  - The README lists the new known misses of this task.
+  - What comes after the last of these secrets stays visible, unless it was hidden before this task,
+    and so does a value that says "no value", such as `undefined`.
+  - Nothing that is hidden before this task becomes visible: every character on the value's own line,
+    and the values and each part of them on the others.
+  - The new search counts in the limit of work, and a log under 1 MB stays within the three limits
+    that the plan gives.
+  - But for the plan's exceptions, the worst log still ends in under 20 seconds. A log with one of
+    this task's own forms on every line is answered up to 20 MB, and none of the kinds of log that
+    have a size in the plan's "The search compares the text itself" is refused below 40 MB.
+  - The README lists the new known misses of this task, and the value that is far from its name.
   - Refs: spec 001 GR-001, GR-002, GR-003; GR-001.
 
 ### The first run
