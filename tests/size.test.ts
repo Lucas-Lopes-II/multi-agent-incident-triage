@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { MAX_LOG_BYTES } from '../src/input/read-log.ts';
+import { redact, RedactionError } from '../src/redaction/redact.ts';
 import { fakeSecrets } from './support/fake-secrets.ts';
 import { runCli } from './support/run-cli.ts';
 
@@ -61,4 +62,49 @@ it('NFR-001: a 50 MB log is read, redacted and selected well within the time bud
   );
   expect(stdout).toContain(`${String(lineCount)}\t${FAILURE}`);
   expect(elapsedMs).toBeLessThan(BUDGET_MS);
+}, 60_000);
+
+it('GR-001: a 50 MB log of different JWTs, each printed twice, gets an answer', () => {
+  const line = () => {
+    const jwt = fakeSecrets.jwt();
+    return `token=${jwt}. The token was ${jwt}\n`;
+  };
+  const count = Math.ceil(MAX_LOG_BYTES / line().length);
+  const log = Array.from({ length: count }, line).join('');
+
+  expect(redact(log).counts.jwt).toBe(2 * count);
+}, 120_000);
+
+it.each([
+  ['quotes', '"'],
+  ['commas', ','],
+  ['brackets', ']'],
+  ['backslashes', '\\'],
+  ['fields', '","'],
+  ['short secrets before a field', 'pass=a","'],
+  ['short headers before a field', 'Authorization: a","'],
+  ['short masked values before a field', '::add-mask::a","'],
+  ['short passwords of a URL before a field', 'https://x:a@","@'],
+])('spec 002, FR-011: many %s end soon', { timeout: 60_000 }, (_, text) => {
+  // A tenth of the largest log, so that a slow computer passes too. A search that reads the line again
+  // from each value, quote or backslash would take hours.
+  const many = text.repeat(MAX_LOG_BYTES / 10 / text.length);
+  for (const before of ['', 'token=a: ', 'x ::add-mask::a', 'password="a']) {
+    const startedAt = performance.now();
+    try {
+      redact(before + many);
+    } catch (error) {
+      expect(error).toBeInstanceOf(RedactionError);
+    }
+    expect(performance.now() - startedAt).toBeLessThan(20_000);
+  }
+});
+
+it('spec 002, FR-011: a 50 MB log with a secret on every line stops at the size limit', () => {
+  const log = 'pwd=x\n'.repeat(Math.floor(MAX_LOG_BYTES / 6));
+
+  const startedAt = performance.now();
+  expect(() => redact(log)).toThrow(new RedactionError('too-large'));
+  // The most that the worst log may take (spec 002's plan, "Redaction").
+  expect(performance.now() - startedAt).toBeLessThan(20_000);
 }, 60_000);

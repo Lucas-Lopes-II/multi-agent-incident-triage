@@ -7,17 +7,39 @@ export type EventName =
   | 'log.redacted'
   | 'context.selected'
   | 'model.call.finished'
+  | 'model.call.retrying'
+  | 'tool.call.finished'
   | 'run.finished';
 
 /** Sizes, counts and ids only: never secrets, log text, prompts or model answers. */
 export type LogFields = Record<string, unknown>;
 
+/** What the code that writes events needs. A run's logger and a call's logger both fit it. */
 export type RunLogger = {
   readonly runId: string;
   debug(event: EventName, fields?: LogFields): void;
   info(event: EventName, fields?: LogFields): void;
   warn(event: EventName, fields?: LogFields): void;
   error(event: EventName, fields?: LogFields): void;
+};
+
+/** The logger of one tool call: its events carry the run id and the call id. */
+export type CallLogger = RunLogger & {
+  readonly callId: string;
+  /**
+   * Writes the record of the call whatever the logger's level says, so `warn` can't hide a good
+   * call (GR-007). The record keeps its own level, so it looks the same at every level.
+   */
+  record(level: 'info' | 'warn', event: EventName, fields?: LogFields): void;
+};
+
+/** What `createLogger` returns: the logger of a run, which can also make one for each call. */
+export type ServerLogger = RunLogger & {
+  /**
+   * A server runs many calls in one process, so each call gets its own id, and all its events
+   * carry it next to the run id.
+   */
+  forCall(): CallLogger;
 };
 
 export type LoggerOptions = {
@@ -30,7 +52,7 @@ export type LoggerOptions = {
 export function createLogger({
   level = 'info',
   destination,
-}: LoggerOptions = {}): RunLogger {
+}: LoggerOptions = {}): ServerLogger {
   const runId = randomUUID();
   const logger = pino(
     {
@@ -47,17 +69,36 @@ export function createLogger({
     destination ?? pino.destination({ dest: 2, sync: true }),
   );
 
-  const at =
-    (method: Level) =>
-    (event: EventName, fields: LogFields = {}) => {
-      logger[method](fields, event);
-    };
+  const writersOf = (target: pino.Logger) => ({
+    debug: (event: EventName, fields: LogFields = {}) => {
+      target.debug(fields, event);
+    },
+    info: (event: EventName, fields: LogFields = {}) => {
+      target.info(fields, event);
+    },
+    warn: (event: EventName, fields: LogFields = {}) => {
+      target.warn(fields, event);
+    },
+    error: (event: EventName, fields: LogFields = {}) => {
+      target.error(fields, event);
+    },
+  });
 
   return {
     runId,
-    debug: at('debug'),
-    info: at('info'),
-    warn: at('warn'),
-    error: at('error'),
+    ...writersOf(logger),
+    forCall() {
+      const callId = randomUUID();
+      // `info` is the lowest level that a record uses.
+      const records = logger.child({ callId }, { level: 'info' });
+      return {
+        runId,
+        callId,
+        ...writersOf(logger.child({ callId })),
+        record: (recordLevel, event, fields = {}) => {
+          records[recordLevel](fields, event);
+        },
+      };
+    },
   };
 }

@@ -3,3 +3,5 @@ coverage/
 .env
 .env.*
 !.env.example
+# Notes from one agent window to the next (the handoff skill)
+.handoff/

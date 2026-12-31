@@ -40,13 +40,15 @@ const plants: Record<SecretKind, () => Plant> = {
   'github-token': () => {
     const classic = fakeSecrets.githubToken();
     const fineGrained = fakeSecrets.githubFineGrainedToken();
+    const installation = fakeSecrets.githubInstallationToken();
     return {
       lines: [
         `remote: Invalid username or token: ${classic}`,
         `Using the release token ${fineGrained}`,
+        `git clone https://x-access-token:${installation}@github.com/example/shop.git`,
       ],
-      secrets: [classic, fineGrained],
-      count: 2,
+      secrets: [classic, fineGrained, installation],
+      count: 3,
     };
   },
   'aws-access-key': () => {
@@ -75,6 +77,20 @@ const plants: Record<SecretKind, () => Plant> = {
       count: 1,
     };
   },
+  'masked-value': () => {
+    const traced = fakeSecrets.password();
+    const escaped = fakeSecrets.password();
+    const inHeader = `${fakeSecrets.password()} ${fakeSecrets.password()}`;
+    return {
+      lines: [
+        `+ echo '::add-mask::${traced}'`,
+        `##[group]Run echo "::add-mask::${inHeader}" && ./deploy.sh`,
+        `{"run":"echo \\u0022::add-mask::a ${escaped}\\u0022"}`,
+      ],
+      secrets: [traced, escaped, ...inHeader.split(' ')],
+      count: 3,
+    };
+  },
   'authorization-header': () => {
     const credential = fakeSecrets.password();
     return {
@@ -97,22 +113,29 @@ const plants: Record<SecretKind, () => Plant> = {
     const password = fakeSecrets.password();
     const apiKey = fakeSecrets.password();
     const awsSecret = fakeSecrets.awsSecretKey();
+    const token = fakeSecrets.password();
     return {
       lines: [
         `DB_PASSWORD=${password}`,
         `{ "api_key": "${apiKey}" }`,
         `AWS_SECRET_ACCESS_KEY: ${awsSecret}`,
+        `{"msg":"using token=${token}","level":"info"}`,
+        `curl -u deploy:${token} https://registry.example.com/v2/`,
       ],
-      secrets: [password, apiKey, awsSecret],
-      count: 3,
+      secrets: [password, apiKey, awsSecret, token],
+      count: 5,
     };
   },
   email: () => {
     const email = fakeSecrets.email();
+    const [customer = ''] = fakeSecrets.email().split('@');
     return {
-      lines: [`Author: Jane Doe <${email}>`],
-      secrets: [email],
-      count: 1,
+      lines: [
+        `Author: Jane Doe <${email}>`,
+        `GET /api/v1/customers?email=${customer}%40example.com 404 12ms`,
+      ],
+      secrets: [email, customer],
+      count: 2,
     };
   },
 };
@@ -321,5 +344,7 @@ describe('the secret cases of the eval set', () => {
         expect(everything).not.toContain(secret);
       }
     }
-  });
+    // It starts the command once per case, so on a busy computer it needs more than the default 5
+    // seconds. No requirement depends on this time.
+  }, 60_000);
 });

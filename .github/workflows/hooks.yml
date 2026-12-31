@@ -1,0 +1,30 @@
+# The hooks read a format that belongs to Claude Code, and a new version can change it. A pull request
+# that touches them runs with the version below. Every Monday, the newest version runs: if it fails,
+# read its changelog and fix the hooks before you update.
+name: Hooks
+
+on:
+  pull_request:
+    paths: ['.claude/**', '.github/workflows/hooks.yml']
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ github.event_name == 'pull_request' && '2.1.353' || 'latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global "@anthropic-ai/claude-code@$VERSION"
+      - run: node .claude/hooks/check-contract.js

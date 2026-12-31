@@ -7,7 +7,7 @@ import type {
 
 /** One scripted call: the answer to return, or the error to throw. */
 export type FakeReply =
-  { answer: unknown; usage?: ModelUsage } | { error: ModelCallError };
+  { answer: unknown; usage?: ModelUsage } | { error: ModelCallError | Error };
 
 export type FakeModel = ModelClient & {
   /** Every request received, in order, so tests can check what would have been sent. */

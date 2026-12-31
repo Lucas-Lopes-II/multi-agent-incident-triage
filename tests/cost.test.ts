@@ -68,9 +68,9 @@ it.each([
       },
     });
 
-    await expect(explainLog(log, { model, logger })).rejects.toThrow(
-      /no valid answer/,
-    );
+    await expect(
+      explainLog(log, { model, logger, wait: () => Promise.resolve() }),
+    ).rejects.toThrow(/no valid answer/);
 
     expect(inputTokens).toHaveLength(MAX_MODEL_CALLS);
     expect(Math.max(...inputTokens)).toBeLessThan(LONG_PROMPT_TOKENS);

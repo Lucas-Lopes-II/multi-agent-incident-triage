@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   checkScores,
+  distinctFailures,
   latestResults,
   modelWrittenText,
   parseGrades,
   percentile95,
+  variantAgreement,
   type CaseResult,
   type Graded,
 } from './grade.ts';
@@ -76,11 +78,11 @@ describe('the metric math', () => {
   it('counts a run without a report against valid reports and status', () => {
     const cases = [graded('a', failure()), graded('b', null)];
     expect(find(cases, 'Valid reports')).toMatchObject({
-      value: '50.0 %',
+      value: '50.0 % (1 of 2)',
       passed: false,
     });
     expect(find(cases, 'Status')).toMatchObject({
-      value: '50.0 %',
+      value: '50.0 % (1 of 2)',
       passed: false,
     });
   });
@@ -94,7 +96,7 @@ describe('the metric math', () => {
       ),
     );
     expect(find(cases, 'Category')).toMatchObject({
-      value: '85.0 %',
+      value: '85.0 % (17 of 20)',
       passed: true,
     });
     expect(find(cases.slice(1), 'Category').passed).toBe(false);
@@ -106,7 +108,7 @@ describe('the metric math', () => {
       category: undefined,
     });
     const cases = [graded('a', failure()), passing];
-    expect(find(cases, 'Category').value).toBe('100.0 %');
+    expect(find(cases, 'Category').value).toBe('100.0 % (1 of 1)');
   });
 
   it('finds the cause when the evidence has one labeled line', () => {
@@ -120,7 +122,7 @@ describe('the metric math', () => {
       }),
     );
     const miss = graded('b', failure({ evidence: [{ line: 9, text: 'z' }] }));
-    expect(find([hit, miss], 'Cause found').value).toBe('50.0 %');
+    expect(find([hit, miss], 'Cause found').value).toBe('50.0 % (1 of 2)');
   });
 
   it('averages the hand grades, and fails while a failed job is not graded', () => {
@@ -210,6 +212,77 @@ describe('the metric math', () => {
   it('takes the 95th percentile by nearest rank', () => {
     expect(percentile95(Array.from({ length: 20 }, (_, n) => n + 1))).toBe(19);
     expect(percentile95([])).toBe(0);
+  });
+});
+
+describe('what is behind the scores', () => {
+  const base = graded('java-releases', failure());
+
+  it('counts a failure once, however many variants repeat it', () => {
+    const cases = [
+      base,
+      graded('java-releases-secrets', failure()),
+      graded('go-rates', failure()),
+      graded('node-inventory', null, { status: 'no failure found' }),
+    ];
+    expect(distinctFailures(cases)).toBe(2);
+  });
+
+  it('compares the status and the category of a variant with its base log', () => {
+    const cases = [
+      base,
+      graded('java-releases-secrets', failure({ category: 'other' })),
+      graded('go-rates', failure()),
+      graded('go-rates-secrets', failure({ summary: 'Other words.' })),
+    ];
+    expect(variantAgreement(cases)).toEqual({
+      pairs: 2,
+      different: ['java-releases-secrets'],
+    });
+  });
+
+  it('sees a different status when neither report has a category', () => {
+    const label = { status: 'no failure found', category: undefined } as const;
+    const passed = {
+      formatVersion: 1,
+      contextNotes: notes,
+      summary: 'x',
+    } as const;
+    const cases = [
+      graded(
+        'go-ledger',
+        { ...passed, status: 'no failure found', confidence: 'high' },
+        label,
+      ),
+      graded(
+        'go-ledger-secrets',
+        { ...passed, status: 'could not determine', confidence: 'low' },
+        label,
+      ),
+    ];
+    expect(variantAgreement(cases)).toEqual({
+      pairs: 1,
+      different: ['go-ledger-secrets'],
+    });
+  });
+
+  it('leaves out a variant whose label is different on purpose', () => {
+    const cutOff = graded('go-taxes-cutoff', null, {
+      status: 'could not determine',
+      category: undefined,
+    });
+    const cases = [graded('go-taxes', failure()), cutOff];
+    expect(variantAgreement(cases)).toEqual({ pairs: 0, different: [] });
+  });
+
+  it('never counts two missing reports as the same answer', () => {
+    const cases = [graded('go-rates', null), graded('go-rates-secrets', null)];
+    expect(variantAgreement(cases).different).toEqual(['go-rates-secrets']);
+  });
+
+  it('skips a variant whose base log is not in the run', () => {
+    const cases = [graded('go-rates-secrets', failure())];
+    expect(variantAgreement(cases).pairs).toBe(0);
   });
 });
 

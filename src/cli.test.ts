@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fakeSecrets } from '../tests/support/fake-secrets.ts';
 import { runCli } from '../tests/support/run-cli.ts';
 import { Report } from './report/schema.ts';
 
@@ -92,6 +93,20 @@ describe('the explain-log command', () => {
     expect(events.at(-1)).toBe('run.finished');
   });
 
+  it('FR-005: quotes an evidence line whole, timestamp included, even with 20,000 characters', async () => {
+    reply = { status: 200, body: message };
+    const line = `2026-12-23T10:15:42.1234567Z ${'x'.repeat(20_000)}`;
+    const longLog = failedLog.replace(/failed\.log$/, 'long.log');
+    await writeFile(longLog, `##[group]Run npm ci\n${line}\n`);
+
+    const { status, stdout } = await runCli([longLog], apiEnv());
+
+    expect(status).toBe(0);
+    expect(Report.parse(JSON.parse(stdout))).toMatchObject({
+      evidence: [{ line: 2, text: line }],
+    });
+  });
+
   it('FR-010: exits with 1 and prints nothing on stdout when no report is made', async () => {
     reply = {
       status: 401,
@@ -115,6 +130,29 @@ describe('the explain-log command', () => {
     expect(stdout).toBe('');
     expect(stderr).toContain(`No file at ${missingLog}.`);
   });
+
+  it.each([[[]], [['--preview']]])(
+    'FR-002: exits with 1 when hiding the secrets makes the log over 100 MB: %j',
+    async (flags) => {
+      const file = failedLog.replace(/failed\.log$/, 'short-lines.log');
+      const [begin = ''] = fakeSecrets.privateKeyLines();
+      await writeFile(file, `${begin}\n${'x\n'.repeat(4_700_000)}`);
+
+      const { status, stdout, stderr } = await runCli(
+        [file, ...flags],
+        apiEnv(),
+      );
+
+      expect(status).toBe(1);
+      expect(stdout).toBe('');
+      expect(stderr).toContain(
+        'Error: Hiding the secrets of this log made it larger than 100 MB, so it was not used. ' +
+          'Cut the log to the part with the failure and try again.\n',
+      );
+      expect(stderr).not.toContain('model.call');
+    },
+    30_000,
+  );
 
   it('stops before any work when ANTHROPIC_API_KEY is not set, and names the setting', async () => {
     const { status, stdout, stderr } = await runCli([failedLog]);

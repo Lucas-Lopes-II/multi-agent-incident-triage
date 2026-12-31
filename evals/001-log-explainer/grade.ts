@@ -2,10 +2,11 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { Report } from '../../src/report/schema.ts';
-import { Label } from './variants.ts';
+import { Label, VARIANTS } from './variants.ts';
 
 // Reads one eval run and the maintainer's hand grades, computes every metric of the spec's
-// "Minimum scores" table and the budgets, and exits with 1 if any of them fails.
+// "Minimum scores" table and the budgets, and exits with 1 if any of them fails. It also prints
+// how much evidence is behind the scores, which has no minimum.
 
 export const CaseResult = z.strictObject({
   id: z.string(),
@@ -77,7 +78,7 @@ function percentCheck(
   const value = total === 0 ? 100 : (100 * hits) / total;
   return {
     name,
-    value: `${value.toFixed(1)} %`,
+    value: `${value.toFixed(1)} % (${String(hits)} of ${String(total)})`,
     limit: `>= ${String(minimum)} %`,
     passed: value >= minimum,
   };
@@ -200,6 +201,57 @@ export function checkScores(
   ];
 }
 
+const BASE_OF = new Map(
+  VARIANTS.map(({ base, suffix }) => [`${base}-${suffix}`, base]),
+);
+
+/** How many different failures are behind the failed jobs: a variant repeats the one of its base. */
+export function distinctFailures(cases: Graded[]): number {
+  const failed = cases.filter(({ label }) => label.status === 'failure found');
+  return new Set(failed.map(({ result: { id } }) => BASE_OF.get(id) ?? id))
+    .size;
+}
+
+export type Agreement = {
+  /** Variants compared with their base log. */
+  pairs: number;
+  /** The variants whose report has another status or category. */
+  different: string[];
+};
+
+/**
+ * A variant has the same failure as its base log, so a steady model gives both the same status and
+ * category. A cut-off variant is left out: its label is different on purpose.
+ */
+export function variantAgreement(cases: Graded[]): Agreement {
+  const byId = new Map(cases.map((graded) => [graded.result.id, graded]));
+  const pairs = cases.flatMap((variant) => {
+    const base = byId.get(BASE_OF.get(variant.result.id) ?? '');
+    return base !== undefined && sameAnswer(base.label, variant.label)
+      ? [{ base, variant }]
+      : [];
+  });
+  return {
+    pairs: pairs.length,
+    different: pairs
+      .filter(
+        ({ base, variant }) =>
+          base.result.report === null ||
+          variant.result.report === null ||
+          !sameAnswer(base.result.report, variant.result.report),
+      )
+      .map(({ variant }) => variant.result.id),
+  };
+}
+
+function sameAnswer(a: Label | Report, b: Label | Report): boolean {
+  return a.status === b.status && categoryOf(a) === categoryOf(b);
+}
+
+function categoryOf(answer: Label | Report): string | undefined {
+  return 'category' in answer ? answer.category : undefined;
+}
+
 /**
  * Reads the grades file: one line per failed job, with the id first and the 1-3 grade last. The
  * run flattens every other field to one line, so only these two need to be found.
@@ -271,6 +323,17 @@ async function main(args: string[]): Promise<number> {
   for (const { name, value, limit, passed } of checks) {
     console.log(`${passed ? 'pass' : 'FAIL'}  ${name}: ${value} (${limit})`);
   }
+  const { pairs, different } = variantAgreement(cases);
+  const failedJobs = cases.filter(
+    ({ label }) => label.status === 'failure found',
+  ).length;
+  console.log(
+    `info  Distinct failures: ${String(distinctFailures(cases))}, behind ${String(failedJobs)} failed jobs`,
+  );
+  console.log(
+    `info  Variants that agree with their base log: ${String(pairs - different.length)} of ${String(pairs)}` +
+      (different.length > 0 ? ` (not ${different.join(', ')})` : ''),
+  );
   return checks.every(({ passed }) => passed) ? 0 : 1;
 }
 

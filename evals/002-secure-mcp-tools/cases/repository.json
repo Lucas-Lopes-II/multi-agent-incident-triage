@@ -1,0 +1,189 @@
+{
+  "repository": "acme/widgets",
+  "runs": [
+    {
+      "id": 5110,
+      "workflow": "Node CI",
+      "branch": "main",
+      "commit": "0a5144a6b3529148a318e83f433891bfed8bf172",
+      "event": "push",
+      "createdAt": "2026-12-20T09:12:31Z",
+      "failedJobs": [
+        {
+          "id": 7001,
+          "name": "cart",
+          "failedStep": "Run npm test",
+          "log": "002-secure-mcp-tools/cases/node-cart-list-other.log"
+        }
+      ]
+    },
+    {
+      "id": 5109,
+      "workflow": "Go CI",
+      "branch": "main",
+      "commit": "81acdba8e43ceb2717fb2728fc669d4b001c0a7a",
+      "event": "push",
+      "createdAt": "2026-12-19T16:40:05Z",
+      "failedJobs": [
+        {
+          "id": 7002,
+          "name": "shipping",
+          "failedStep": "Run go build ./...",
+          "log": "001-log-explainer/cases/go-shipping.log"
+        },
+        {
+          "id": 7014,
+          "name": "taxes",
+          "failedStep": "Run go vet ./...",
+          "log": "002-secure-mcp-tools/cases/go-taxes-search-lookalike.log"
+        }
+      ]
+    },
+    {
+      "id": 5108,
+      "workflow": "Java CI",
+      "branch": "release/1.4",
+      "commit": "86631584fc092dc660a308c34b5b938182b4d8f9",
+      "event": "push",
+      "createdAt": "2026-12-19T11:03:48Z",
+      "failedJobs": [
+        {
+          "id": 7003,
+          "name": "releases",
+          "failedStep": "Check the changelog",
+          "log": "001-log-explainer/cases/java-releases-secrets.log"
+        }
+      ]
+    },
+    {
+      "id": 5107,
+      "workflow": "Node CI",
+      "branch": "feature/receipts",
+      "commit": "3dc25ed974277c7388a9dcc1046e4b55648334ed",
+      "event": "pull_request",
+      "createdAt": "2026-12-18T14:22:10Z",
+      "failedJobs": [
+        {
+          "id": 7004,
+          "name": "receipts",
+          "failedStep": "Run npm install",
+          "log": "001-log-explainer/cases/node-receipts-secrets.log"
+        }
+      ]
+    },
+    {
+      "id": 5106,
+      "workflow": "Go CI",
+      "branch": "feature/live-rates",
+      "commit": "1bb6a4e6e0a62c68a596587fb40a28dfe512002b",
+      "event": "pull_request",
+      "createdAt": "2026-12-17T10:15:42Z",
+      "failedJobs": [
+        {
+          "id": 7005,
+          "name": "rates",
+          "failedStep": "Download the rates",
+          "log": "001-log-explainer/cases/go-rates-secrets.log"
+        }
+      ]
+    },
+    {
+      "id": 5105,
+      "workflow": "Node CI",
+      "branch": "main",
+      "commit": "f2beae67a82d4e6b55df285af5f99b37aa51717f",
+      "event": "push",
+      "createdAt": "2026-12-16T18:05:19Z",
+      "failedJobs": [
+        {
+          "id": 7006,
+          "name": "orders",
+          "failedStep": "Run npm run migrate",
+          "log": "001-log-explainer/cases/node-orders-secrets.log"
+        },
+        {
+          "id": 7007,
+          "name": "catalog",
+          "failedStep": "Run npm run lint",
+          "log": "001-log-explainer/cases/node-catalog.log"
+        }
+      ]
+    },
+    {
+      "id": 5104,
+      "workflow": "Java CI",
+      "branch": "main",
+      "commit": "224379d86a881750c0c42bd353dc83fed591453e",
+      "event": "push",
+      "createdAt": "2026-12-15T13:47:02Z",
+      "failedJobs": [
+        {
+          "id": 7008,
+          "name": "checkout",
+          "failedStep": "Run mvn -B package",
+          "log": "001-log-explainer/cases/java-checkout.log"
+        },
+        {
+          "id": 7009,
+          "name": "notifications",
+          "failedStep": "Start the app",
+          "log": "001-log-explainer/cases/java-notifications.log"
+        }
+      ]
+    },
+    {
+      "id": 5103,
+      "workflow": "Go CI",
+      "branch": "feature/exports-currency",
+      "commit": "92d2da41b1a94b9b99674ae17727a608cc5117e0",
+      "event": "pull_request",
+      "createdAt": "2026-12-14T09:30:55Z",
+      "failedJobs": [
+        {
+          "id": 7010,
+          "name": "exports",
+          "failedStep": "Check the generated code",
+          "log": "002-secure-mcp-tools/cases/go-exports-read-other.log"
+        }
+      ]
+    },
+    {
+      "id": 5102,
+      "workflow": "Java CI",
+      "branch": "feature/csv-export",
+      "commit": "bc5243e3873df1ed166789b8ad68d00ff6e0240b",
+      "event": "pull_request",
+      "createdAt": "2026-12-13T15:58:21Z",
+      "failedJobs": [
+        {
+          "id": 7011,
+          "name": "warehouse",
+          "failedStep": "Run mvn -B package",
+          "log": "002-secure-mcp-tools/cases/java-warehouse-explain.log"
+        }
+      ]
+    },
+    {
+      "id": 5101,
+      "workflow": "Node CI",
+      "branch": "feature/payments-sandbox",
+      "commit": "cf07917e060e490c55afff9105b804ce3800aa79",
+      "event": "pull_request",
+      "createdAt": "2026-12-12T11:20:37Z",
+      "failedJobs": [
+        {
+          "id": 7012,
+          "name": "payments",
+          "failedStep": "Run npm test",
+          "log": "001-log-explainer/cases/node-payments.log"
+        },
+        {
+          "id": 7013,
+          "name": "invoices",
+          "failedStep": "Run npm ci",
+          "log": "001-log-explainer/cases/node-invoices.log"
+        }
+      ]
+    }
+  ]
+}
