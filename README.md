@@ -204,12 +204,25 @@ is incomplete:
 - a password in a URL that starts like a port, such as `http://user:8080/x@host`;
 - Terraform changes (`"old" -> "new"`), table cells, and values in backticks with a space;
 - values next to color codes that lost their escape character;
-- an email address whose at sign is written another way: `%2540`, `&#64;`, `\u0040` or `[at]`;
+- an email address whose at sign is written another way: `%2540`, `&#64;`, `\u0040`, `[at]` or
+  `＠`;
 - the part of an email address before a JSON escape in it (`jos\u00e9.silva@example.com` shows `jos`);
 - a value without a known format whose separator or quotes are written for a URL
   (`DB_PASSWORD%3Dvalue`);
 - the end of a password with `","` in it and no quotes around it (`--password=va","lue`), or a later
   item of a list with text right before its bracket (`tokens: Array[u"x","value"]`);
+- a value that starts with a separator (`password: :value`), with `@` in a URL
+  (`postgres://app:@value@db`) or, in the shell, with an apostrophe (`DB_PASSWORD=''\''&value'`);
+- the value of an option after an empty setting (`DB_PASSWORD= --api_key value`), or after `null&` or
+  a word like it (`DB_PASSWORD=null&value`);
+- a value after a mask command with something before its second `::` (`::add-mask name=x::value`), or
+  after a masked `%s`, `%q` or `%b` (`printf '::add-mask::%s\n' value`);
+- the rest of a quoted value that starts with a known token (`"password": "ghp_… and value"`), or of
+  an unquoted one with a pair of quotes near its start (`'ab'*value`);
+- in an `Authorization` list, an item that starts with a quote, that has a quote and a bracket in it,
+  or that comes after an empty one; and a header in separate fields whose value is a list
+  (`{"name":"Authorization","value":["Bearer value"]}`);
+- a later item of a list inside quotes (`"TOKENS=["a","value"]"`), or after a nested list or object;
 - cookies, and tokens of other services (such as npm or Slack) printed without a name.
 
 A value that is hidden on one line is hidden on every other line too, even in a shape of this list.
@@ -221,6 +234,12 @@ It stays visible on the other lines when it:
   `&amp;`;
 - has a backslash, is written another way there and has fewer than 8 characters without its
   backslashes;
+- starts with a quote and then `&`, `,` or `;` (`"\"&value"`), or holds a written `\uXXXX` or a color
+  code that is written another way there;
+- starts with a bracket and has only short pieces between its brackets, or has a backslash before n, r
+  or t, each before a written line break;
+- was after words in brackets (`tokens: [Error: boom, 'value']`), after a known token in a URL
+  (`https://ghp_…:value@host`), or in a private key written as a list of quoted lines;
 - makes a JSON escape with the text next to it, and starts after the `u` of that escape
   (`beef12345678` in `DOMAIN\ubeef12345678`), is written another way after it, or ends in a part of
   it (`\u37` before `cafe`);
