@@ -577,8 +577,10 @@ gaps in it, which spec 001's GR-001 and GR-002 already ask to close (2026-12-25)
   and a log under 1 MB that is refused and that the code before the change answered. `tokens: [ `
   1,946 times, a line of 19 KB, was refused before T25o and is a limit. So is a log with a new short
   value that ends in `:` on every line, because each of them has two ends to search since T25o:
-  `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB. _Why:_ in T25n,
-  each of four fixes of the speed caused the next problem.
+  `{"cmd":"pass='<value>:' x:"}` is refused from about 21 MB, and was from 55 MB. A log that was
+  almost at the limit of work can pass it too: one of 200 KB, found by a random search, used 992 of
+  the 1,000 million steps before T25o and needs 1,022 now. _Why:_ in T25n, each of four fixes of the
+  speed caused the next problem.
 
 ### Results
 
