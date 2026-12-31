@@ -291,12 +291,21 @@ attack. The README's limitations section will say so.
     after a quote and a bracket in an `Authorization` item, an item after a nested list or object, a
     value after a word such as `null` and `&`, the end of an unquoted value with a pair of quotes
     near its start, and the values after `printf '::add-mask::%q\n'`;
+  - added on 2026-12-30, when the task that was going to hide them was cancelled: an email address
+    with the at sign `＠`, an option after an empty setting (`DB_PASSWORD= --api_key value`), a value
+    after a mask command with something before its second `::`, a header in separate fields whose
+    value is a list, an item of an `Authorization` list that starts with a quote or comes after an
+    empty one, a password in a URL that starts with `@`, a value that starts with a separator
+    (`password: :value`), and one for the shell that starts with an apostrophe. On its own line too,
+    the values after `printf '::add-mask::%s\n'` and the rest of a quoted value that starts with a
+    known token;
   - on the other lines of the log, added on 2026-12-30: a private key written as a list of quoted
     lines, a value that starts with a bracket and has only short pieces between its brackets, or
     that has a backslash before n, r or t, each before a written line break, a list item with a
     bracket or a quote in it, after an item that ends in `\` or `:`, a value with a written `\uXXXX`
-    or color code that is written another way there, and the items after words in a single bracket
-    (`tokens: [Error: boom, 'value']`).
+    or color code that is written another way there, the items after words in brackets
+    (`tokens: [Error: boom, 'value']`), a value that starts with a quote and then `&`, `,` or `;`,
+    and the password after a known token in a URL.
 - 2026-12-15 — _Which category does a label get when two fit?_ Two rules. A host or service the
   runner can't reach (DNS, connection refused, timeout) is **infrastructure**, even when its
   cause is a setup choice, such as a host that only resolves inside the company network. A
@@ -322,8 +331,8 @@ attack. The README's limitations section will say so.
 - 2026-12-28 — _Is a value hidden when a line writes it with JSON escapes, or puts other text right
   after it?_ Yes, on every line (GR-001, GR-002). A value ends at the next field of a JSON line and
   at a written `\n`, and `\u0026` and `&` are the same character. The exact rules are in spec 002's
-  plan, "Redaction". Until its tasks (T25k, T25n, T25o, T25q and T25p of spec 002) are merged,
-  the code misses these.
+  plan, "Redaction". Until its tasks (T25k, T25n, T25o and T25q of spec 002) are merged, the code
+  misses these.
 - 2026-12-28 — _What happens when hiding the secrets makes a log too large?_ The explainer stops at
   100 MB and asks for a shorter part of the log (FR-002). A marker is longer than a short secret, so
   a file of 9 MB can grow that much, but only one made of millions of very short lines or secrets.
